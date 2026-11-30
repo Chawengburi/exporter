@@ -4,6 +4,7 @@ import { addDaysISO } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import { createRedactor } from './redact.ts';
 import { isLoginFailureReason, loginFailureDetail } from './run-record.ts';
+import { isInfraKind, kindOfFailure } from './failure-kind.ts';
 import { baseOfRefresh, isRefreshId, retakeRound, type DayView, type FailedReport, type SiteView, type StatusReport } from './status.ts';
 import { thaiClock } from './thai-time.ts';
 import { isUnresolvedDocumentTypeReason } from './uploader.ts';
@@ -99,6 +100,18 @@ const firstLine = (s: string) => {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** ผลล้มที่ไม่ใช่ login ล้มทั้งรอบ — login ล้มเล่าเป็นเรื่องเดียวจาก `SiteView.loginFailure` (ใบ 02) ไม่ไล่ทีละรายงาน */
 const notLogin = (failed: readonly FailedReport[]) => failed.filter((f) => !isLoginFailureReason(f.error));
+const INFRA_TEXT = { dns: 'DNS failure', network: 'network failure' } as const;
+/** Split failures into those with an infrastructure cause (counted per cause: one line says it all) and the rest (listed one by one as before). */
+function splitInfra(failed: readonly FailedReport[]): { readonly infra: Record<'dns' | 'network', number>; readonly rest: readonly FailedReport[] } {
+  const infra = { dns: 0, network: 0 };
+  const rest: FailedReport[] = [];
+  for (const f of failed) {
+    const kind = kindOfFailure(f);
+    if (isInfraKind(kind)) infra[kind]++;
+    else rest.push(f);
+  }
+  return { infra, rest };
+}
 
 /** วันของข้อมูลล่าสุดที่ถึงกำหนดของ Site (เมื่อวาน หลัง 07:00) */
 const latestDataDay = (site: SiteView): DayView | undefined => [...site.days].reverse().find((d) => d.perDay !== null);
@@ -242,8 +255,15 @@ function exportFailures(report: StatusReport, today: string): { readonly label: 
     if (site.loginFailure !== null && notLogin([...perDay, ...pictures]).length < perDay.length + pictures.length) {
       out.push({ label, reason: `login failed — ${firstLine(site.loginFailure.detail)}` });
     }
-    for (const f of notLogin(perDay)) out.push({ label: `${label}: ${f.report}`, reason: firstLine(f.error) });
-    for (const f of notLogin(pictures)) out.push({ label: `${label}: ${isRefreshId(f.report) ? `${baseOfRefresh(f.report)} (${retakeRound(f.report) === 'evening' ? 'evening' : `${retakeRound(f.report)}:00`} re-take)` : `${f.report} (snapshot)`}`, reason: firstLine(f.error) });
+    // dns / network: one entry per site and cause, with a count — not one entry per report
+    const a = splitInfra(notLogin(perDay));
+    const b = splitInfra(notLogin(pictures));
+    for (const kind of ['dns', 'network'] as const) {
+      const n = a.infra[kind] + b.infra[kind];
+      if (n > 0) out.push({ label: `${label}: ${plural(n, 'report')}`, reason: INFRA_TEXT[kind] });
+    }
+    for (const f of a.rest) out.push({ label: `${label}: ${f.report}`, reason: firstLine(f.error) });
+    for (const f of b.rest) out.push({ label: `${label}: ${isRefreshId(f.report) ? `${baseOfRefresh(f.report)} (${retakeRound(f.report) === 'evening' ? 'evening' : `${retakeRound(f.report)}:00`} re-take)` : `${f.report} (snapshot)`}`, reason: firstLine(f.error) });
   }
   return out;
 }
@@ -279,7 +299,12 @@ function alertsOf(report: StatusReport, today: string): Alert[] {
         out.push({ key: `state@${site.site}@${d.day}`, line: `${at}: ${d.state === 'running' ? 'run did not finish' : '_run.json unreadable'}` });
         continue;
       }
-      for (const f of notLogin(d.perDay?.failed ?? [])) {
+      const perDay = splitInfra(notLogin(d.perDay?.failed ?? []));
+      for (const kind of ['dns', 'network'] as const) {
+        // one cause for many failures: one alert per day and cause, with a count
+        if (perDay.infra[kind] > 0) out.push({ key: `failed@${site.site}@${d.day}@${kind}`, line: `${at}: ${plural(perDay.infra[kind], 'report')} failed — ${INFRA_TEXT[kind]}`, covered: d === latestDataDay(site) });
+      }
+      for (const f of perDay.rest) {
         out.push({ key: `failed@${site.site}@${d.day}@${f.report}`, line: `${at}: ${f.report} failed — ${firstLine(f.error)}`, covered: d === latestDataDay(site) });
       }
       // โหมดพนักงานกด: ยังไม่ได้ดึง = เรื่อง "ไม่ได้กด" (เตือนแยก) ไม่ใช่ปัญหาของวันนั้น
@@ -291,7 +316,11 @@ function alertsOf(report: StatusReport, today: string): Alert[] {
         for (const h of d.pictures?.roundsMissed ?? []) out.push({ key: `round@${site.site}@${d.day}@${h}`, line: `${at}: round ${h}:00 left no result (did not run, or died before recording)${h === '23' ? ' — no end-of-day snapshot' : ''}` });
       }
       if (d.day === today && d.pictures && (site.mode === 'auto' || time >= MANUAL_PICTURE_ALERT_AT)) {
-        for (const f of notLogin(d.pictures.failed)) out.push({ key: `picture@${site.site}@${d.day}@${f.report}`, line: `${at}: snapshot ${f.report} could not be taken — ${firstLine(f.error)}`, covered: true });
+        const pics = splitInfra(notLogin(d.pictures.failed));
+        for (const kind of ['dns', 'network'] as const) {
+          if (pics.infra[kind] > 0) out.push({ key: `picture@${site.site}@${d.day}@${kind}`, line: `${at}: ${plural(pics.infra[kind], 'snapshot report')} could not be taken — ${INFRA_TEXT[kind]}`, covered: true });
+        }
+        for (const f of pics.rest) out.push({ key: `picture@${site.site}@${d.day}@${f.report}`, line: `${at}: snapshot ${f.report} could not be taken — ${firstLine(f.error)}`, covered: true });
         for (const id of d.pictures.missing) out.push({ key: `picture@${site.site}@${d.day}@${id}`, line: `${at}: snapshot ${id} not taken yet` });
       }
     }

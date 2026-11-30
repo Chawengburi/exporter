@@ -9,6 +9,7 @@ import {
   CATCH_UP_CAP_DAYS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, parseRounds, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
+import { isInfraKind, kindOfFailure, type ErrorKind } from './failure-kind.ts';
 import { isLoginFailureReason, loginFailureDetail, type RunRecord } from './run-record.ts';
 import { thaiClock, thaiDateOf, thaiToday, type ThaiClock } from './thai-time.ts';
 import type { UploadBacklogView } from './uploader.ts';
@@ -52,7 +53,7 @@ const WEBHOOK_ENV: Readonly<Record<WebhookChannel, string>> = { export: WEBHOOK_
 export const TWOCAPTCHA_KEY_ENV = 'TWOCAPTCHA_API_KEY';
 export const ROUNDS_ENV = 'HOTELTIME_ROUNDS';
 
-export type FailedReport = { readonly report: string; readonly error: string };
+export type FailedReport = { readonly report: string; readonly error: string; readonly errorKind?: ErrorKind };
 /** `running` = มีโฟลเดอร์แต่ยังไม่มี `_run.json` (กำลังรัน หรือรอบนั้นตายกลางทาง) · `unreadable` = `_run.json` เสีย/ผิดรูป */
 export type RunState = 'running' | 'unreadable';
 /** โฟลเดอร์รายวันหนึ่งโฟลเดอร์ · `day` = วันของโฟลเดอร์ (วันของข้อมูล / วันที่ถ่ายรายงาน snapshot / วันสุดท้ายของงวด) */
@@ -359,15 +360,16 @@ function siteView(
 
   const split = (ids: readonly string[], day: string) => {
     const of = (s: DayStatus) => ids.filter((id) => state.get(stateKey(id, day)) === s);
-    const error = (id: string) => {
+    const failureOf = (id: string): { readonly error: string; readonly errorKind?: ErrorKind } => {
       const reports = recordOf.get(day)?.reports;
       const o = reports?.[id] ?? reports?.[roundId(id, '23')]; // snapshot ของวันในรอบดึงอยู่ใต้ `@round-23` (ADR-0014)
-      return o?.status === 'failed' ? o.error : '';
+      if (o?.status !== 'failed') return { error: '' };
+      return { error: o.error, errorKind: kindOfFailure(o) }; // recorded kind, or worked out from the text for files written before `errorKind` existed
     };
     return {
       data: of('data').length,
       empty: of('empty'),
-      failed: of('failed').map((id) => ({ report: id, error: error(id) })),
+      failed: of('failed').map((id) => ({ report: id, ...failureOf(id) })),
       notDone: ids.filter((id) => !state.has(stateKey(id, day))),
     };
   };
@@ -573,9 +575,16 @@ class SectionBuilder {
 
 /** ผลล้มในบรรทัดของวัน — ที่ล้มเพราะ login ทั้งรอบนับรวมเป็นตัวเลขเดียว (สาเหตุอยู่ในบรรทัด login บรรทัดเดียว ไม่โชว์ตัวบอกภายใน) */
 function failedParts(failed: readonly FailedReport[]): string {
-  const other = failed.filter((f) => !isLoginFailureReason(f.error));
-  const login = failed.length - other.length;
-  return (other.length > 0 ? ` · ล้ม ${other.length} (${failSummary(other)})` : '') + (login > 0 ? ` · ล้มเพราะ login ${login}` : '');
+  const notLoginWrapper = failed.filter((f) => !isLoginFailureReason(f.error));
+  const login = failed.length - notLoginWrapper.length;
+  // dns / network: one cause explains many failures → a count, without repeating the report names and the raw error text
+  const dns = notLoginWrapper.filter((f) => kindOfFailure(f) === 'dns').length;
+  const network = notLoginWrapper.filter((f) => kindOfFailure(f) === 'network').length;
+  const other = notLoginWrapper.filter((f) => !isInfraKind(kindOfFailure(f)));
+  return (other.length > 0 ? ` · ล้ม ${other.length} (${failSummary(other)})` : '')
+    + (dns > 0 ? ` · ล้มเพราะ DNS ${dns}` : '')
+    + (network > 0 ? ` · ล้มเพราะเครือข่าย ${network}` : '')
+    + (login > 0 ? ` · ล้มเพราะ login ${login}` : '');
 }
 
 function perDayPart(v: PerDayView): string {

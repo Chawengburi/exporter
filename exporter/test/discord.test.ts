@@ -483,3 +483,26 @@ test('🔴 รอบที่ควรรันแต่ไม่มีผลเ
   assert.ok(ms.some((m) => /round 23:00 left no result/.test(m.content) && /no end-of-day snapshot/.test(m.content)));
   assert.deepEqual(keysOf(discordMessages(r, { summary: false, alreadySent: new Set(keys) })), []); // ส่งแล้วไม่ส่งซ้ำ
 });
+
+// ── failures with an infrastructure cause are one entry per site and cause, not one per report (ticket 07 of run-record v2) ──
+const DNS_TEXT = 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/pms/login/login.aspx';
+const dnsDown = (): StoreSnapshot => {
+  const s = healthy();
+  return { ...s, hoteltime: [s.hoteltime[0]!, folder('2026-10-13', { postings: ['failed', DNS_TEXT], invoices: ['failed', DNS_TEXT], cancelled: ['failed', DNS_TEXT] }, { arrivals: 'data', 'trial-balance': 'data' }), s.hoteltime[2]!] };
+};
+
+test('summary: failures caused by DNS are one "Failed" entry with a count and the cause', () => {
+  const r = buildStatus(dnsDown(), thai('2026-10-14T18:30'), SETUP);
+  const [summary] = discordMessages(r, { summary: true, alreadySent: NONE });
+  assert.match(summary!.content, /\*\*Failed \(1\)\*\*\n• HotelTime: 3 reports: DNS failure/);
+  assert.doesNotMatch(summary!.content, /postings: page\.goto/);
+});
+
+test('alert: failures caused by DNS are one alert per day and cause, with a count', () => {
+  const r = buildStatus(dnsDown(), thai('2026-10-14T18:30'), SETUP);
+  const ms = discordMessages(r, { summary: false, alreadySent: NONE });
+  assert.equal(ms.length, 1);
+  assert.match(ms[0]!.content, /HotelTime[^\n]*2026-10-13[^\n]*3 reports failed[^\n]*DNS failure/);
+  assert.deepEqual(ms[0]!.keys, ['failed@hoteltime@2026-10-13@dns@2026-10-14']);
+  assert.deepEqual(keysOf(discordMessages(r, { summary: false, alreadySent: new Set(ms[0]!.keys) })), []); // sent once
+});

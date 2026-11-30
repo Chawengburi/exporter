@@ -291,7 +291,7 @@ test('🔴 --json: ต่อ Site × วันของข้อมูล มี
     EVENING_14, SETUP);
   const ht = r.sites.find((x) => x.site === 'hoteltime')!;
   const d13 = ht.days.find((d) => d.day === '2026-10-13')!;
-  assert.deepEqual(d13.perDay, { total: 3, data: 1, empty: [], failed: [{ report: 'postings', error: 'x' }], notFetched: ['cancelled'] });
+  assert.deepEqual(d13.perDay, { total: 3, data: 1, empty: [], failed: [{ report: 'postings', error: 'x', errorKind: 'other' }], notFetched: ['cancelled'] });
   assert.deepEqual(d13.pictures, { total: 2, taken: 1, empty: [], failed: [], refreshFailed: [], missing: ['trial-balance'] });
   assert.equal(ht.days.find((d) => d.day === '2026-10-14')!.perDay, null); // วันนี้ยังไม่ถึงกำหนด
   assert.deepEqual(r.setup, { goLive: '2026-10-08', webhookExport: true, webhookUpload: true, foodstoryScheduled: false });
@@ -749,4 +749,52 @@ test('readSetupValues อ่าน HOTELTIME_ROUNDS: ไม่ตั้ง = ค
   assert.deepEqual(readSetupValues('/nonexistent/.env', {}).rounds, ['08', '12', '16', '20', '23']);
   assert.deepEqual(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '12,23' }).rounds, ['12', '23']);
   assert.equal(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '99' }).rounds, undefined);
+});
+
+// ── failures with an infrastructure cause (dns / network) read as one count, not one line per report (ticket 07 of run-record v2) ──
+const DNS_TEXT = 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/pms/login/login.aspx';
+const withPerDay = (perDay: Record<string, Result>, day = '2026-10-13'): StoreSnapshot => {
+  const s = healthy();
+  return { ...s, hoteltime: replace(s.hoteltime, folder(day, { perDay, pictures: PICS_HT })) };
+};
+const lineOf = (r: ReturnType<typeof buildStatus>, day: string) => text(r).split('\n').find((l) => l.includes(day)) ?? '';
+
+test('failures caused by DNS collapse into one count; the raw error text and the report names are not repeated', () => {
+  const r = buildStatus(withPerDay({ postings: ['failed', DNS_TEXT], invoices: ['failed', DNS_TEXT], cancelled: ['failed', DNS_TEXT] }), EVENING_14, SETUP);
+  const line = lineOf(r, '2026-10-13');
+  assert.match(line, /ล้มเพราะ DNS 3/);
+  assert.doesNotMatch(line, /ERR_NAME_NOT_RESOLVED/);
+  assert.doesNotMatch(line, /ล้ม 3 \(/);
+});
+
+test('a mixed day shows the infrastructure failures as a count and keeps the other failures as before', () => {
+  const r = buildStatus(withPerDay({ postings: ['failed', DNS_TEXT], invoices: ['failed', DNS_TEXT], cancelled: ['failed', 'Timeout 60000ms exceeded'] }), EVENING_14, SETUP);
+  const line = lineOf(r, '2026-10-13');
+  assert.match(line, /ล้ม 1 \(cancelled — Timeout 60000ms exceeded\)/);
+  assert.match(line, /ล้มเพราะ DNS 2/);
+});
+
+test('connection problems read as a network count', () => {
+  const r = buildStatus(withPerDay({ postings: ['failed', 'page.goto: net::ERR_CONNECTION_TIMED_OUT at https://th07.hoteltime.com/'], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
+  assert.match(lineOf(r, '2026-10-13'), /ล้มเพราะเครือข่าย 1/);
+});
+
+test('a failure with a recorded errorKind uses it, even when the text alone would not say what it is', () => {
+  const s = withPerDay({ postings: ['failed', 'something unrecognisable'], invoices: 'data', cancelled: 'empty' });
+  const day = s.hoteltime.find((f) => f.day === '2026-10-13')!;
+  assert.ok(typeof day.record === 'object');
+  (day.record.reports as Record<string, unknown>)['postings'] = { ...(day.record.reports['postings'] as object), errorKind: 'network' };
+  const r = buildStatus(s, EVENING_14, SETUP);
+  assert.match(lineOf(r, '2026-10-13'), /ล้มเพราะเครือข่าย 1/);
+});
+
+test('the failed report in the JSON view carries its errorKind (recorded, or worked out from the text for old files)', () => {
+  const r = buildStatus(withPerDay({ postings: ['failed', DNS_TEXT], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
+  const failed = r.sites[0]!.days.find((d) => d.day === '2026-10-13')!.perDay!.failed;
+  assert.equal(failed[0]!.errorKind, 'dns');
+});
+
+test('failures that are neither dns nor network keep today\'s wording (names and the first error line)', () => {
+  const r = buildStatus(withPerDay({ postings: ['failed', 'Timeout 60000ms exceeded'], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
+  assert.match(lineOf(r, '2026-10-13'), /ล้ม 1 \(postings — Timeout 60000ms exceeded\)/);
 });
