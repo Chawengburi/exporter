@@ -67,7 +67,7 @@ async function sendAndLog(dataDir: string, url: string, messages: readonly Disco
     try {
       await postDiscord(url, m);
     } catch (err) {
-      failure = { at: now.toISOString(), keys: m.keys, error: err instanceof DiscordError ? err.message : 'ส่ง Discord ไม่ได้ (ไม่ทราบสาเหตุ)' };
+      failure = { at: now.toISOString(), keys: m.keys, error: err instanceof DiscordError ? err.message : 'could not send to Discord (unknown cause)' };
       break;
     }
     for (const k of m.keys) sent[k] = now.toISOString();
@@ -111,7 +111,7 @@ export async function notifyDiscord(opts: {
   try {
     const url = readWebhookUrl(envFile, 'export');
     if (url !== null) redact = webhookRedactor(url);
-    if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'ยังไม่ได้ตั้ง DISCORD_WEBHOOK_URL_EXPORT ใน exporter/.env — ข้ามการส่ง Discord' };
+    if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'DISCORD_WEBHOOK_URL_EXPORT is not set in exporter/.env — skipping Discord' };
     const log = await readNotifyLog(dataDir);
     // สรุปทุกรอบรายวัน (2026-10-21) · `exporter notify` เปล่า ๆ ไม่ส่งสรุป ต้องสั่ง --summary
     const summary = opts.summary ?? opts.trigger !== 'manual';
@@ -134,7 +134,7 @@ export async function notifyDiscord(opts: {
     return await sendAndLog(dataDir, url, messages, now);
   } catch (err) {
     // ห้ามทำให้รอบ export ล้ม · redact เผื่อไว้ (ตัวส่งเป็นจุดเดียวที่ถือ URL และ redact เองแล้ว)
-    return { status: 'failed', sent: 0, error: redact(`แจ้ง Discord ไม่สำเร็จ — ${err instanceof Error ? err.message : String(err)}`) };
+    return { status: 'failed', sent: 0, error: redact(`Discord notification failed — ${err instanceof Error ? err.message : String(err)}`) };
   }
 }
 
@@ -214,7 +214,7 @@ export async function notifyUpload(opts: {
   try {
     const url = readWebhookUrl(envFile, 'upload');
     if (url !== null) redact = webhookRedactor(url);
-    if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'ยังไม่ได้ตั้ง DISCORD_WEBHOOK_URL_UPLOAD ใน exporter/.env — ข้ามการส่ง Discord' };
+    if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'DISCORD_WEBHOOK_URL_UPLOAD is not set in exporter/.env — skipping Discord' };
     const log = await readNotifyLog(dataDir);
     const messages = uploadDiscordMessages(opts.result, {
       at: now.toISOString(),
@@ -226,7 +226,7 @@ export async function notifyUpload(opts: {
     if (url === null || messages.length === 0) return { status: 'sent', messages: 0 };
     return await sendAndLog(dataDir, url, messages, now);
   } catch (err) {
-    return { status: 'failed', sent: 0, error: redact(`แจ้ง Discord ไม่สำเร็จ — ${err instanceof Error ? err.message : String(err)}`) };
+    return { status: 'failed', sent: 0, error: redact(`Discord notification failed — ${err instanceof Error ? err.message : String(err)}`) };
   }
 }
 
@@ -257,17 +257,17 @@ export async function notifyCaptchaBalance(opts: {
   const now = opts.now ?? new Date();
   const dataDir = opts.dataDir ?? defaultDataDir();
   const envFile = opts.envFile ?? defaultEnvFile();
-  if (opts.getBalance === undefined) return { status: 'skipped', reason: 'ไม่มีคีย์ 2captcha — ไม่เช็คยอดเงิน' };
+  if (opts.getBalance === undefined) return { status: 'skipped', reason: 'no 2captcha key — not checking the balance' };
   let redact = (s: string) => s;
   try {
     const url = readWebhookUrl(envFile, 'export');
     if (url !== null) redact = webhookRedactor(url);
-    if (url === null) return { status: 'skipped', reason: 'ยังไม่ได้ตั้ง DISCORD_WEBHOOK_URL_EXPORT ใน exporter/.env — ข้ามการเตือนยอดเงิน 2captcha' };
+    if (url === null) return { status: 'skipped', reason: 'DISCORD_WEBHOOK_URL_EXPORT is not set in exporter/.env — skipping the 2captcha balance alert' };
     let balance: number;
     try {
       balance = await opts.getBalance();
     } catch {
-      return { status: 'skipped', reason: 'ดึงยอดเงิน 2captcha ไม่ได้ — ข้ามรอบนี้' };
+      return { status: 'skipped', reason: 'could not read the 2captcha balance — skipping this round' };
     }
     const message = lowBalanceMessage(balance, formatISO(thaiToday(now)), opts.threshold);
     if (message === null) return { status: 'sent', messages: 0 };
@@ -275,16 +275,16 @@ export async function notifyCaptchaBalance(opts: {
     if (message.keys.every((k) => k in log.sent)) return { status: 'sent', messages: 0 }; // เตือนวันนี้ไปแล้ว
     return await sendAndLog(dataDir, url, [message], now);
   } catch (err) {
-    return { status: 'failed', sent: 0, error: redact(`แจ้ง Discord ไม่สำเร็จ — ${err instanceof Error ? err.message : String(err)}`) };
+    return { status: 'failed', sent: 0, error: redact(`Discord notification failed — ${err instanceof Error ? err.message : String(err)}`) };
   }
 }
 
 /** บรรทัดเดียวสำหรับท้ายรอบ export / คำสั่ง notify */
 export function describeNotify(r: NotifyResult): string {
   if (r.status === 'skipped') return `Discord: ${r.reason}`;
-  if (r.status === 'dry-run') return `Discord (dry run): จะส่ง ${r.messages.length} ข้อความ — ยังไม่ได้ส่งและไม่ได้บันทึก`;
+  if (r.status === 'dry-run') return `Discord (dry run): would send ${r.messages.length} message(s) — nothing sent or recorded`;
   if (r.status === 'failed') {
-    return `⚠ Discord: ส่งไม่ได้ (ส่งได้ ${r.sent} ข้อความ) — ${r.error} · บันทึกไว้ใน data/_notify/discord.json แล้ว ครั้งถัดไปส่งต่อเอง`;
+    return `⚠ Discord: could not send (${r.sent} message(s) sent) — ${r.error} · recorded in data/_notify/discord.json; the next run sends the rest by itself`;
   }
-  return r.messages === 0 ? 'Discord: ไม่มีเรื่องใหม่ต้องแจ้ง' : `Discord: ส่งแล้ว ${r.messages} ข้อความ`;
+  return r.messages === 0 ? 'Discord: nothing new to report' : `Discord: sent ${r.messages} message(s)`;
 }

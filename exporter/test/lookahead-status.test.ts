@@ -70,19 +70,19 @@ test('🔴 ล้ม (รายงานอื่นสำเร็จ): บร�
   }), NOW, SETUP);
   const line = hotelLines(r).filter((l) => l.includes('arrival-ahead'));
   assert.equal(line.length, 1);
-  assert.match(line[0]!, /ล้ม/);
+  assert.match(line[0]!, /failed/);
   assert.match(line[0]!, /48/); // ครั้งล่าสุดที่สำเร็จ
   assert.deepEqual(hotelLines(r).filter((l) => !l.includes('arrival-ahead')), hotelLines(base));
   assert.equal(r.verdict, base.verdict);
   assert.deepEqual([r.problems, r.actions], [base.problems, base.actions]);
-  assert.ok(!hotelLines(r).some((l) => l.includes('ไม่ครบ') && !l.includes('arrival-ahead')));
+  assert.ok(!hotelLines(r).some((l) => l.includes('incomplete') && !l.includes('arrival-ahead')));
 });
 
 test('0 แถว = "ว่าง" ไม่ใช่ล้ม', () => {
   const r = buildStatus(snapshotWith({ 'arrival-ahead@round-12': ok('arrival-ahead@round-12', '2026-10-14T05:10:00.000Z', 0, AHEAD_RANGE) }), NOW, SETUP);
   const line = hotelLines(r).find((l) => l.includes('arrival-ahead'))!;
-  assert.match(line, /ว่าง/);
-  assert.doesNotMatch(line, /ล้ม/);
+  assert.match(line, /empty/);
+  assert.doesNotMatch(line, /failed/);
 });
 
 test('ผลใหม่สุดชนะ: ล้มแล้วรอบถัดไปสำเร็จ → บรรทัดบอกสำเร็จ ไม่ค้างว่าล้ม', () => {
@@ -92,7 +92,7 @@ test('ผลใหม่สุดชนะ: ล้มแล้วรอบถั
   }), NOW, SETUP);
   const line = hotelLines(r).find((l) => l.includes('arrival-ahead'))!;
   assert.match(line, /40/);
-  assert.doesNotMatch(line, /ล้ม/);
+  assert.doesNotMatch(line, /failed/);
 });
 
 test('🔴 ไม่ถูกเก็บตก: arrival-ahead ที่ล้มไม่โผล่ใน catchUp/redo/today ของผังรอบใด — รอบถัดไปถ่ายใหม่เอง (id ต่อรอบ)', () => {
