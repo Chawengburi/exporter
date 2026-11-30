@@ -70,3 +70,18 @@ test('preflightEnabled: on by default, off with EXPORTER_PREFLIGHT=off', () => {
   assert.equal(preflightEnabled({ EXPORTER_PREFLIGHT: 'off' }), false);
   assert.equal(preflightEnabled({ EXPORTER_PREFLIGHT: ' OFF ' }), false);
 });
+
+test('a fetch failure whose cause is an AggregateError with an empty message (dual-stack refused) still gives a readable reason', async () => {
+  const cause = Object.assign(new AggregateError([new Error('connect ECONNREFUSED 127.0.0.1:443'), new Error('connect ECONNREFUSED ::1:443')], ''), { code: 'ECONNREFUSED' });
+  const r = await checkReachable(TARGET, deps({ get: async () => { throw new TypeError('fetch failed', { cause }); } }), FAST);
+  assert.equal(r.ok, false);
+  assert.ok(!r.ok && r.detail.includes('connect ECONNREFUSED 127.0.0.1:443'), !r.ok ? r.detail : '');
+  assert.equal(!r.ok && kindOf(r.detail), 'network');
+});
+
+test('a cause with no message but a code reads as the code; with nothing at all it reads as the error name, never as an empty reason', async () => {
+  const withCode = await checkReachable(TARGET, deps({ get: async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error(''), { code: 'EHOSTUNREACH' }) }); } }), FAST);
+  assert.ok(!withCode.ok && withCode.detail.includes('EHOSTUNREACH'));
+  const bare = await checkReachable(TARGET, deps({ get: async () => { throw new TypeError('fetch failed', { cause: new Error('') }); } }), FAST);
+  assert.ok(!bare.ok && !bare.detail.includes('—  ['), !bare.ok ? bare.detail : '');
+});

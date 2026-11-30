@@ -51,11 +51,23 @@ async function within<T>(task: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-/** The text of the real cause: node's fetch wraps the system error in `cause`. */
-const causeText = (err: unknown): string => {
-  const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
-  return cause instanceof Error ? cause.message : String(cause);
-};
+/**
+ * A readable reason for a failed probe. Node's fetch wraps the system error in `cause`, and on a dual-stack host that cause is an AggregateError with an
+ * EMPTY message (one error per address), so the message alone is not enough: message, then the first sub-error's message, then the code, then the name.
+ */
+function describe(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  if (err.message !== '') return err.message;
+  if (err instanceof AggregateError) {
+    for (const sub of err.errors) {
+      const text = describe(sub);
+      if (text !== '' && text !== 'Error') return text;
+    }
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && code !== '' ? code : err.name;
+}
+const causeText = (err: unknown): string => describe(err instanceof Error && err.cause !== undefined ? err.cause : err);
 
 export async function checkReachable(
   target: PreflightTarget,
