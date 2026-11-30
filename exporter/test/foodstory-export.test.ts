@@ -300,3 +300,45 @@ test('publishReport: empty มีไฟล์เดิมของใบนี�
   assert.equal(await readFile(path.join(outDir, 'foodstory__2026-09__sales__salebybilldetail_part1.xlsx'), 'utf8'), 'old');
   assert.equal((await publishReport({ ...empty, id: 'order' }, outDir, '2026-09')).status, 'empty');
 });
+
+// ticket 04 of run-record v2: how a FoodStory report fetched in parts / found empty is recorded, and what kind its failures get.
+test('FoodStory outcomes carry chunks: ok = one chunk, empty = one empty chunk with its range, split = one chunk per part file', async () => {
+  const { toReportOutcomes } = await import('../src/sites/foodstory/export.ts');
+  const base = { label: 'x', group: 'sales', path: '/th/x', rowCountReported: null, note: null };
+  const results: FoodStoryReportResult[] = [
+    { ...base, id: 'a', status: 'ok', rowsExported: 10, files: ['/o/a.xlsx'] },
+    { ...base, id: 'b', status: 'empty', rowsExported: 0, files: [] },
+    { ...base, id: 'c', status: 'split', rowsExported: 3000, files: ['/o/c_part1.xlsx', '/o/c_part2.xlsx', '/o/c_part3.xlsx'] },
+  ];
+  const range = { from: utcDate(2026, 8, 1), to: utcDate(2026, 8, 31) };
+  const okOnly = (o: ReturnType<typeof toReportOutcomes>[number] | undefined) => {
+    assert.ok(o !== undefined && o.status === 'ok');
+    return o;
+  };
+  const got = toReportOutcomes(results, range, () => 'sha');
+  const [a, b, c] = [okOnly(got[0]), okOnly(got[1]), okOnly(got[2])];
+  assert.deepEqual(a.chunks, { total: 1, withData: 1, empty: 0 });
+  assert.equal('emptyRanges' in a, false);
+  assert.deepEqual(b.chunks, { total: 1, withData: 0, empty: 1 });
+  assert.deepEqual(b.emptyRanges, [{ from: '2026-08-01', to: '2026-08-31' }]);
+  assert.deepEqual(c.chunks, { total: 3, withData: 3, empty: 0 });
+});
+
+test('FoodStory failed and truncated reports carry no chunks and get an errorKind through recordRun', async () => {
+  const { toReportOutcomes } = await import('../src/sites/foodstory/export.ts');
+  const { classifyFailure } = await import('../src/core/failure-kind.ts');
+  const base = { label: 'x', group: 'sales', path: '/th/x', rowCountReported: null, rowsExported: null, files: [] as string[] };
+  const results: FoodStoryReportResult[] = [
+    { ...base, id: 'dns', status: 'failed', note: 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://owner.foodstory.co/' },
+    { ...base, id: 'login', status: 'failed', note: 'LoginError: still on the login page after Submit' },
+    { ...base, id: 'cap', status: 'truncated', note: 'row cap reached and the range cannot be split further' },
+    { ...base, id: 'timeout', status: 'failed', note: 'locator.click: Timeout 60000ms exceeded.' },
+  ];
+  const range = { from: utcDate(2026, 8, 1), to: utcDate(2026, 8, 31) };
+  const got = toReportOutcomes(results, range, () => 'sha');
+  const kinds = got.map((o) => {
+    assert.ok(o.status === 'failed');
+    return [o.report, classifyFailure(o.error)];
+  });
+  assert.deepEqual(kinds, [['dns', 'dns'], ['login', 'login'], ['cap', 'other'], ['timeout', 'other']]);
+});

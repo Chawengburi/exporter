@@ -12,6 +12,7 @@ import {
   dismissInterstitial,
   selectShowNRows,
   setDateRangeByTyping,
+  setDateRangeViaApi,
   setPeriodFilter,
   triggerExportAndCaptureDownload,
   waitForReady,
@@ -72,6 +73,17 @@ export const ALL_REPORTS = 'all';
  * ผลรายใบของ FoodStory → บันทึกผลรอบชุดเดียวกับ HotelTime (core/run-record.ts, ticket 03) · ok/empty/split = ผ่าน · failed/truncated =
  * ล้ม (truncated = ชนเพดานแล้วผ่าต่อไม่ได้ ข้อมูลไม่ครบ ต้องให้คนดู) · `shaOf` ใส่จากผู้เรียก (อ่านไฟล์) ให้ฟังก์ชันนี้ไม่แตะดิสก์
  */
+/**
+ * How a report that went fine was fetched, for `_run.json`: a report found empty is one empty chunk (its whole range is the empty range);
+ * otherwise one chunk per file — FoodStory only splits when it hits the row cap, and an empty part leaves no file, so empty parts of a split are not countable.
+ * Shared by the range path (below) and the daily path (daily.ts).
+ */
+export function chunkSummaryOf(status: FoodStoryReportStatus, fileCount: number, span: { readonly from: string; readonly to: string }): Pick<Extract<ReportOutcome, { status: 'ok' }>, 'chunks' | 'emptyRanges'> {
+  if (status === 'empty') return { chunks: { total: 1, withData: 0, empty: 1 }, emptyRanges: [span] };
+  const n = Math.max(1, fileCount);
+  return { chunks: { total: n, withData: n, empty: 0 } };
+}
+
 export function toReportOutcomes(
   results: readonly FoodStoryReportResult[],
   range: DateRange,
@@ -94,6 +106,7 @@ export function toReportOutcomes(
         ...(r.files.length === 1 && r.rowsExported !== null ? { rows: r.rowsExported } : {}),
         sha256: shaOf(f),
       })),
+      ...chunkSummaryOf(r.status, r.files.length, span),
       attempts,
     };
   });
@@ -420,7 +433,15 @@ export async function resetSessionDateRange(page: Page, cfg: Config, range: Date
   if (!salebysumdate) throw new Error('ไม่เจอ salebysumdate ใน REPORTS — ใช้ตั้งช่วงวันที่ระดับ session ไม่ได้');
   await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
   await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
-  await setDateRangeByTyping(page, range);
+  // ทางหลัก: POST /api/setDate ตรง ๆ (เร็ว ~150ms ไม่พึ่งปุ่มใน picker) · ล้ม → ถอยไปพิมพ์ใน picker แบบเดิม (ยืนยันจริง 2026-11-25)
+  try {
+    await setDateRangeViaApi(page, range);
+  } catch (err) {
+    if (!(err instanceof InteractionError)) throw err;
+    await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
+    await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
+    await setDateRangeByTyping(page, range);
+  }
 }
 
 /**

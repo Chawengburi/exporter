@@ -16,7 +16,7 @@ import { loadConfig, loadCredentials, type Config } from './config.ts';
 import { foodstoryDailySteps, loginFailedSteps, type ReportStep } from './daily-steps.ts';
 import { DateRangeNotAppliedError } from './interactions.ts';
 import {
-  closeSessionWithTimeout, exportOneReport, exportReservationReport, exportSaleByChannel, groupOf, resetSessionDateRange,
+  chunkSummaryOf, closeSessionWithTimeout, exportOneReport, exportReservationReport, exportSaleByChannel, groupOf, resetSessionDateRange,
   type FoodStoryExportOptions, type FoodStoryReportResult,
 } from './export.ts';
 import { ID as RESERVATION_ID } from './reservation-report.ts';
@@ -255,6 +255,7 @@ async function finish(
         range: { from: d.step.day, to: d.step.day },
         actualRange: null,
         files: placed.map((p) => ({ file: p.entry.file, ...(p.entry.rows !== undefined ? { rows: p.entry.rows } : {}), sha256: p.entry.sha256 })),
+        ...chunkSummaryOf(status, placed.length, { from: d.step.day, to: d.step.day }),
         attempts,
       });
     }
