@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { PlannedReport } from '../src/core/run-planner.ts';
 import { loginFailureReason, type RunRecord } from '../src/core/run-record.ts';
-import { buildStatus, renderStatus, type Folder, type MonthRun, type StatusSetup, type StoreSnapshot } from '../src/core/status.ts';
+import { buildStatus, readSetupValues, renderStatus, type Folder, type MonthRun, type StatusSetup, type StoreSnapshot } from '../src/core/status.ts';
 
 // `exporter status` (Ubuntu ticket 05 → ใบ 07 ของ exporter-daily-per-day-raw) — สรุปภาษาไทยหน้าเดียว ตามโมเดลใหม่: สถานะต่อ **วันของข้อมูล**
 // (มีข้อมูล / ว่าง / ล้ม / ยังไม่ได้ดึง) + รายงาน snapshot ของแต่ละวัน + snapshot ปิดงวดแยก + สิ่งที่ต้องทำ (seam S2: ฟังก์ชันล้วน "คลัง + เวลา + ค่าตั้ง" → สรุป
@@ -700,4 +700,53 @@ test('🔴 วันนี้ก่อนรอบ 23:00: snapshot ของร�
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { 'arrivals@round-12': 'data', 'trial-balance@round-12': 'data' } })),
   }, EVENING_14, SETUP);
   assert.match(text(past), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ได้ 0\/2/);
+});
+
+// ── รอบที่ไม่มีผลเลย (27–28/11/2026: Windmill ไม่สั่งรัน → ไม่มี _run.json ไม่มี Discord · status เห็นแค่ "0/N" ของฉบับ 23:00) ──
+const ROUNDED = { ...SETUP, rounds: ['08', '12', '16', '20', '23'] } as StatusSetup;
+const roundPics = (hours: readonly string[]) => Object.fromEntries(hours.flatMap((h) => [[`arrivals@round-${h}`, 'data'], [`trial-balance@round-${h}`, 'data']])) as Record<string, Result>;
+const withRounds = (byDay: Record<string, readonly string[]>, perDay = true): StoreSnapshot => {
+  const s = healthy();
+  let ht = s.hoteltime;
+  for (const [day, hours] of Object.entries(byDay)) ht = replace(ht, folder(day, { ...(perDay && day < '2026-10-14' ? { perDay: ALL_HT } : {}), pictures: roundPics(hours) }));
+  return { ...s, hoteltime: ht };
+};
+const dayOf = (r: ReturnType<typeof buildStatus>, day: string) => r.sites[0]!.days.find((d) => d.day === day)!;
+
+test('🔴 รอบที่เปิดอยู่แต่ไม่มีผลเลย = ปัญหา ระบุชื่อรอบ · รอบ 23:00 ขาดบอกว่าไม่มีฉบับสิ้นวัน แต่ยังมีผลรอบเช้า (ไม่ใช่ "ไม่มีข้อมูลเลย")', () => {
+  // เหมือน 27/11: รันแค่รอบ 08 กับ 12 · วันก่อนหน้ารันครบ
+  const r = buildStatus(withRounds({ '2026-10-12': ['08', '12', '16', '20', '23'], '2026-10-13': ['08', '12'], '2026-10-14': ['08', '12'] }), EVENING_14, ROUNDED);
+  assert.equal(r.verdict, 'problem', text(r));
+  assert.deepEqual(dayOf(r, '2026-10-13').pictures?.roundsMissed, ['16', '20', '23']);
+  assert.deepEqual(dayOf(r, '2026-10-13').pictures?.roundsRan, ['08', '12']);
+  assert.equal(dayOf(r, '2026-10-13').level, 'problem');
+  assert.match(text(r), /2026-10-13[^\n]*snapshot ฉบับสิ้นวัน \(รอบ 23:00\) ไม่มี · มีผลรอบ 08, 12 · 16, 20, 23 ไม่มีผล/);
+  assert.match(text(r), /2026-10-13[^\n]*รอบที่ควรรันไม่มีผล[^\n]*HOTELTIME_ROUNDS/);
+  assert.deepEqual(dayOf(r, '2026-10-12').pictures?.roundsMissed, []); // ครบ
+  // วันนี้ 20:05: รอบ 16 พ้นหน้าต่าง (16–18) ไม่มีผล = ขาด · รอบ 20 ยังอยู่ในหน้าต่าง (20–22) · รอบ 23 ยังไม่ถึง
+  assert.deepEqual(dayOf(r, '2026-10-14').pictures?.roundsMissed, ['16']);
+});
+
+test('รอบที่ปิดไว้ใน HOTELTIME_ROUNDS ไม่ถูกนับว่าขาด · ไม่ตั้ง rounds ใน setup = ไม่ตรวจ · วันก่อนเริ่มใช้ตารางรอบ ไม่ตรวจ', () => {
+  const snap = withRounds({ '2026-10-12': ['12', '23'], '2026-10-13': ['12', '23'] });
+  const only = buildStatus(snap, EVENING_14, { ...SETUP, rounds: ['12', '23'] } as StatusSetup);
+  assert.deepEqual(dayOf(only, '2026-10-13').pictures?.roundsMissed, []);
+  const off = buildStatus(withRounds({ '2026-10-13': ['08'] }), EVENING_14, SETUP);
+  assert.equal(dayOf(off, '2026-10-13').pictures?.roundsMissed, undefined);
+  // 10-12 ไม่มีผลรอบเลย (ก่อนเริ่มใช้ตารางรอบ) → ไม่ถูกนับ · 10-13 วันแรกที่มีรอบ: รอบเช้ากว่ารอบแรกที่มีผล (08) ไม่นับว่าขาด
+  const first = buildStatus(withRounds({ '2026-10-13': ['12', '16', '20', '23'] }), EVENING_14, ROUNDED);
+  assert.equal(dayOf(first, '2026-10-12').pictures?.roundsMissed, undefined);
+  assert.deepEqual(dayOf(first, '2026-10-13').pictures?.roundsMissed, ['08'].filter(() => false));
+});
+
+test('รอบขาดของวันที่เก่ากว่าเมื่อวาน = บอกเฉย ๆ (ย้อนถ่ายไม่ได้) ไม่ใช่ปัญหา', () => {
+  const r = buildStatus(withRounds({ '2026-10-12': ['08', '12', '16', '20', '23'], '2026-10-13': ['08', '12'] }), thai('2026-10-16T09:00'), ROUNDED);
+  assert.equal(dayOf(r, '2026-10-13').level, 'info');
+  assert.match(dayOf(r, '2026-10-13').note, /ย้อนถ่ายไม่ได้/);
+});
+
+test('readSetupValues อ่าน HOTELTIME_ROUNDS: ไม่ตั้ง = ค่าเริ่ม · ตั้ง = ตามนั้น · ผิดรูปแบบ = ไม่ตรวจ (ไม่โยน)', () => {
+  assert.deepEqual(readSetupValues('/nonexistent/.env', {}).rounds, ['08', '12', '16', '20', '23']);
+  assert.deepEqual(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '12,23' }).rounds, ['12', '23']);
+  assert.equal(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '99' }).rounds, undefined);
 });

@@ -6,7 +6,7 @@ import { parse as parseDotenv } from 'dotenv';
 import { addDaysISO, formatISO, utcDate } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import {
-  CATCH_UP_CAP_DAYS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, roundId, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
+  CATCH_UP_CAP_DAYS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, parseRounds, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
 import { isLoginFailureReason, loginFailureDetail, type RunRecord } from './run-record.ts';
@@ -50,6 +50,7 @@ const WEBHOOK_ENV: Readonly<Record<WebhookChannel, string>> = { export: WEBHOOK_
  * ไม่มี = พนักงานกด (exporter-foodstory-scheduled-daily ใบ 01) · ความลับ: status ดูแค่ว่ามีหรือไม่ ไม่เคยอ่านค่าออกมาใช้
  */
 export const TWOCAPTCHA_KEY_ENV = 'TWOCAPTCHA_API_KEY';
+export const ROUNDS_ENV = 'HOTELTIME_ROUNDS';
 
 export type FailedReport = { readonly report: string; readonly error: string };
 /** `running` = มีโฟลเดอร์แต่ยังไม่มี `_run.json` (กำลังรัน หรือรอบนั้นตายกลางทาง) · `unreadable` = `_run.json` เสีย/ผิดรูป */
@@ -80,6 +81,8 @@ export type StatusSetup = {
   readonly webhookUpload: boolean;
   /** FoodStory รันตามเวลาบน Windmill (เครื่องมีคีย์ 2captcha) · false = พนักงานกด */
   readonly foodstoryScheduled: boolean;
+  /** รอบดึงของ HotelTime ที่เปิดอยู่ (`HOTELTIME_ROUNDS`) — ไม่ใส่ = ไม่ตรวจว่ารอบไหนไม่มีผล */
+  readonly rounds?: readonly RoundHour[];
 };
 
 export type StatusLevel = 'ok' | 'info' | 'wait' | 'action' | 'problem';
@@ -103,6 +106,10 @@ export type PictureView = {
   readonly missing: readonly string[];
   /** snapshot ถ่ายซ้ำรอบเย็นที่ล้ม (ADR-0011) — id `<รายงาน>@refresh` · รอบเที่ยงได้แล้วจึงไม่ใช่ปัญหา บอกเฉย ๆ ไม่นับใน `failed`/`missing` */
   readonly refreshFailed: readonly FailedReport[];
+  /** รอบดึง (`@round-HH`) ที่มีผลในโฟลเดอร์ของวันนี้ (ล้มก็นับ) — HotelTime เท่านั้น */
+  readonly roundsRan?: readonly RoundHour[];
+  /** รอบที่เปิดอยู่ พ้นหน้าต่างเวลาแล้ว แต่ไม่มีผลเลย (ไม่ได้รัน หรือตายก่อนบันทึก) — รอบ 23:00 ที่ขาด = ไม่มี snapshot ฉบับสิ้นวัน */
+  readonly roundsMissed?: readonly RoundHour[];
 };
 /** หนึ่งวันในช่วงที่ดู · `perDay` null = ยังไม่ถึงกำหนด / ก่อนวันเริ่ม · `legacy` = มีแต่ผลของรอบรูปแบบเดิม (ประวัติ) */
 export type DayView = Judged & {
@@ -258,6 +265,17 @@ function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock): Judg
   return { level: 'problem', note: `ถ้าไม่ได้ภายในวันนี้จะหายถาวร — ดู Windmill ที่ ${WINDMILL_RUNS}` };
 }
 
+/**
+ * รอบที่ไม่มีผลเลย — ปัญหาเมื่อเป็นของเมื่อวาน/วันนี้ (ยังตามสาเหตุและแก้ได้ก่อนรอบถัดไปหาย) · เก่ากว่านั้นบอกเฉย ๆ ว่าเติมไม่ได้ (snapshot ย้อนถ่ายไม่ได้)
+ * รอบที่ไม่ถูกสั่งรันเลยไม่ทิ้งร่องรอย (รอบออกทันทีโดยไม่เขียน `_run.json`) — จึงตรวจจากการ "ไม่มีผล" ของรอบที่ควรมี
+ */
+function missedRoundsLevel(day: string, now: Clock): Judged {
+  // ชื่อรอบอยู่ในบรรทัดของวันแล้ว (picturePart) — note บอกแค่ความหมายและทางไปต่อ ไม่เบิ้ลรายชื่อ
+  return day >= addDaysISO(now.today, -1)
+    ? { level: 'problem', note: `รอบที่ควรรันไม่มีผล (ไม่ได้รัน หรือตายก่อนบันทึก) — ดู Windmill ที่ ${WINDMILL_RUNS} และ HOTELTIME_ROUNDS` }
+    : { level: 'info', note: 'รอบที่ไม่มีผลย้อนถ่ายไม่ได้' };
+}
+
 function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judged {
   if (d.state === 'unreadable') return { level: 'problem', note: '_run.json อ่านไม่ได้ (ไฟล์เสีย) — ถ่ายรูปหน้าจอนี้ส่งผู้ดูแลระบบ' };
   if (d.state === 'running') {
@@ -270,9 +288,11 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judge
     ...(d.perDay !== null ? [perDayLevel(d.perDay, d.day, mode, now)] : []),
     ...(d.pictures !== null ? [pictureLevel(d.pictures, d.day, mode, now)] : []),
   ];
+  const missed = d.pictures?.roundsMissed ?? [];
+  if (missed.length > 0 && mode === 'auto') parts.push(missedRoundsLevel(d.day, now));
   if (parts.length === 0) return { level: 'info', note: '' }; // มีแต่ประวัติของรอบรูปแบบเดิม
   const level = worst(parts.map((p) => p.level));
-  return { level, note: parts.find((p) => p.level === level)?.note ?? '' };
+  return { level, note: parts.find((p) => p.level === level && p.note !== '')?.note ?? '' };
 }
 
 /**
@@ -298,7 +318,7 @@ function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Clock): J
 
 function siteView(
   site: SiteView['site'], mode: Mode, folders: readonly Folder[], catalog: readonly PlannedReport[], at: Date, now: Clock, windowDays: number,
-  goLive: string | null,
+  goLive: string | null, rounds?: readonly RoundHour[],
 ): SiteView {
   const readable = folders.flatMap((f) => (typeof f.record === 'object' ? [{ day: f.day, record: f.record }] : []));
   const recordOf = new Map(readable.map((f) => [f.day, f.record]));
@@ -333,6 +353,9 @@ function siteView(
   const firstWith = (ids: readonly string[]) => readable.map((f) => f.day).filter((d) => ids.some((id) => state.has(stateKey(id, d)))).sort()[0] ?? null;
   const perDayStart = goLive ?? firstWith(perDayIds);
   const pictureStart = goLive ?? firstWith(pictureIds);
+  // วันแรกที่มีผลรอบดึง (`@round-HH`) — ก่อนหน้านั้นยังไม่ได้ใช้ตารางรอบ จึงไม่นับว่ารอบขาด
+  const roundRan = (day: string, h: RoundHour) => pictureIds.some((id) => state.has(stateKey(roundId(id, h), day)));
+  const roundsStart = rounds === undefined ? null : readable.map((f) => f.day).filter((d) => ROUND_HOURS.some((h) => roundRan(d, h))).sort()[0] ?? null;
 
   const split = (ids: readonly string[], day: string) => {
     const of = (s: DayStatus) => ids.filter((id) => state.get(stateKey(id, day)) === s);
@@ -373,7 +396,16 @@ function siteView(
           if (ids.length > 0 && failures.length === ids.length) wholeFailed.push(...failures);
           else partlyFailed.push(...failures);
         }
-        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: [...s.failed, ...wholeFailed], missing: s.notDone, refreshFailed: partlyFailed };
+        let roundInfo: { roundsRan: RoundHour[]; roundsMissed: RoundHour[] } | null = null;
+        if (rounds !== undefined && roundsStart !== null && day >= roundsStart) {
+          const ran = ROUND_HOURS.filter((h) => roundRan(day, h));
+          const windowClosed = (h: RoundHour) => day < now.today || (day === now.today && now.minutes >= ROUND_WINDOW[h].to * 60);
+          // วันแรกที่ใช้ตารางรอบ: รอบที่เช้ากว่ารอบแรกที่มีผลคือก่อนเริ่มใช้ ไม่นับว่าขาด
+          const firstRan = day === roundsStart ? ran[0] : undefined;
+          const roundsMissed = rounds.filter((h) => windowClosed(h) && !ran.includes(h) && !(firstRan !== undefined && h < firstRan));
+          roundInfo = { roundsRan: ran, roundsMissed };
+        }
+        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: [...s.failed, ...wholeFailed], missing: s.notDone, refreshFailed: partlyFailed, ...(roundInfo ?? {}) };
       }
       const record = recordOf.get(day);
       const legacy = perDay === null && day <= now.due && record !== undefined && Object.keys(record.reports).some((id) => perDayIds.includes(id));
@@ -559,12 +591,19 @@ function picturePart(v: PictureView, lost: boolean): string {
     const failed = v.refreshFailed.filter((f) => (retakeInfo(f.report)?.slot ?? '') === slot);
     return failed.length > 0 ? ` · ${slot === '' ? 'ถ่ายซ้ำรอบเย็นล้ม' : `ถ่ายซ้ำรอบ ${slot}:00 ล้ม`} ${failed.length} (${names(failed.map((f) => baseOfRefresh(f.report)))})` : '';
   }).join('');
-  if (v.failed.length === 0 && v.missing.length === 0) return `snapshot ครบ ${v.taken}/${v.total}${refresh}`;
+  const missedRounds = v.roundsMissed ?? [];
+  const ranText = (v.roundsRan ?? []).length > 0 ? ` · มีผลรอบ ${(v.roundsRan ?? []).map((h) => `${h}`).join(', ')}` : '';
+  const missedText = missedRounds.length > 0 ? ` · รอบ ${missedRounds.join(', ')} ไม่มีผล` : '';
+  if (v.failed.length === 0 && v.missing.length === 0) return `snapshot ครบ ${v.taken}/${v.total}${refresh}${missedText}`;
+  // ทั้งชุดไม่มีเพราะรอบ 23:00 (ฉบับสิ้นวัน) ไม่รัน แต่รอบอื่นของวันมีผล — บอกให้ชัดแทนไล่ชื่อรายงาน 0/N ให้ดูเหมือนไม่มีข้อมูลเลย
+  if (v.failed.length === 0 && v.taken === 0 && missedRounds.includes('23') && ranText !== '') {
+    return `snapshot ฉบับสิ้นวัน (รอบ 23:00) ไม่มี${ranText}${missedText.replace(' · รอบ', ' ·')}${lost ? ' — ฉบับสิ้นวันหายถาวร' : ''}`;
+  }
   return (
     `snapshot ได้ ${v.taken}/${v.total}` +
     failedParts(v.failed) +
     (v.missing.length > 0 ? ` · ยังไม่ได้ถ่าย ${v.missing.length} (${names(v.missing)})` : '') +
-    refresh +
+    refresh + missedText +
     (lost ? ' — หายถาวร เติมไม่ได้' : '')
   );
 }
@@ -753,7 +792,7 @@ export function buildStatus(
   const clock = thaiClock(at);
   const now: Clock = { clock, today: formatISO(thaiToday(at)), due: lastDueDay(at), minutes: clock.hour * 60 + clock.minute };
   const { foodstoryScheduled } = setup;
-  const hoteltime = siteView('hoteltime', 'auto', snapshot.hoteltime, setup.catalog.hoteltime, at, now, windowDays, setup.goLive);
+  const hoteltime = siteView('hoteltime', 'auto', snapshot.hoteltime, setup.catalog.hoteltime, at, now, windowDays, setup.goLive, setup.rounds);
   const foodstory = siteView('foodstory', foodstoryScheduled ? 'auto' : 'manual', snapshot.foodstoryDaily, setup.catalog.foodstory, at, now, windowDays, setup.goLive);
   const problems: string[] = [];
   const actions: string[] = [];
@@ -813,7 +852,7 @@ export function defaultDataDir(): string {
  */
 export function readSetupValues(
   envFile: string, env: NodeJS.ProcessEnv = process.env,
-): Pick<StatusSetup, 'goLive' | 'goLiveError' | 'webhookExport' | 'webhookUpload' | 'foodstoryScheduled'> {
+): Pick<StatusSetup, 'goLive' | 'goLiveError' | 'webhookExport' | 'webhookUpload' | 'foodstoryScheduled' | 'rounds'> {
   const pick = envPicker(envFile, env);
   const goLive = parseGoLive(pick(GO_LIVE_ENV));
   const has = (key: string) => (pick(key) ?? '').trim() !== '';
@@ -822,6 +861,8 @@ export function readSetupValues(
     webhookExport: has(WEBHOOK_ENV.export),
     webhookUpload: has(WEBHOOK_ENV.upload),
     foodstoryScheduled: has(TWOCAPTCHA_KEY_ENV),
+    // ค่าผิดรูปแบบ = ไม่ตรวจ (รอบ export เองจะโวยเรื่องนี้อยู่แล้ว) · ไม่ตั้ง = ค่าเริ่ม 08,12,16,20,23
+    ...(() => { const r = parseRounds(pick(ROUNDS_ENV)); return 'rounds' in r ? { rounds: r.rounds } : {}; })(),
   };
 }
 
