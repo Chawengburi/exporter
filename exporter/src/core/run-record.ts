@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { RunKind } from './order.ts';
 import { thaiClock } from './thai-time.ts';
 import { SITE_LABEL, type SiteId } from './placement.ts';
-import { classifyFailure, type ErrorKind } from './failure-kind.ts';
+import { classifyFailure, dominantKind, type ErrorKind } from './failure-kind.ts';
 import { PERIOD_CLOSE_SUFFIX } from './run-planner.ts';
 
 /**
@@ -45,6 +45,19 @@ export type ReportOutcome =
 
 export type SkippedReport = { readonly report: string; readonly reason: string };
 
+/** Why a run (one execution) had failures: the most common kind, how many reports failed out of how many ran, and the breakdown by kind. */
+export type RunFailure = {
+  readonly kind: ErrorKind;
+  readonly failed: number;
+  readonly total: number;
+  readonly byKind: Readonly<Partial<Record<ErrorKind, number>>>;
+};
+
+/** Reports the planner left out of one run; `reports` is capped (the count is always complete). */
+export type RunSkipped = { readonly count: number; readonly reports: readonly string[] };
+
+const SKIPPED_LIST_CAP = 50;
+
 /** ชนิดรอบในคลัง — ของ HotelTime (`RunKind`) + รอบรายเดือนของ FoodStory */
 export type StoreKind = RunKind | 'monthly';
 
@@ -82,6 +95,10 @@ export type RunRecord = {
     readonly reports: readonly string[];
     readonly warnings?: readonly string[];
     readonly notes?: readonly string[];
+    /** Present only when something failed in this run (absent in files written before this field existed). */
+    readonly failure?: RunFailure;
+    /** Present only when this run skipped reports. The top-level `skipped` below is unchanged. */
+    readonly skipped?: RunSkipped;
   }[];
   /**
    * สถานะล่าสุดของแต่ละใบ · ใบที่ล้มในรอบนี้แต่เคยผ่านในโฟลเดอร์เดียวกันมาก่อน มี `previousOk` — ไฟล์ของ
@@ -122,14 +139,31 @@ function withErrorKind(outcome: ReportOutcome): ReportOutcome {
   return outcome.status === 'failed' && outcome.errorKind === undefined ? { ...outcome, errorKind: classifyFailure(outcome.error) } : outcome;
 }
 
+/** `{ failure }` for a run that had failures, `{}` otherwise — spread into the run entry so the key is absent when nothing failed. */
+function failureOf(outcomes: readonly ReportOutcome[]): { failure?: RunFailure } {
+  const byKind: Partial<Record<ErrorKind, number>> = {};
+  let failed = 0;
+  for (const o of outcomes) {
+    if (o.status !== 'failed') continue;
+    failed++;
+    const kind = o.errorKind ?? 'other';
+    byKind[kind] = (byKind[kind] ?? 0) + 1;
+  }
+  return failed === 0 ? {} : { failure: { kind: dominantKind(byKind), failed, total: outcomes.length, byKind } };
+}
+
+function skippedOf(skipped: readonly SkippedReport[]): { skipped?: RunSkipped } {
+  return skipped.length === 0 ? {} : { skipped: { count: skipped.length, reports: skipped.slice(0, SKIPPED_LIST_CAP).map((s) => s.report) } };
+}
+
 export async function recordRun(folder: string, input: RunRecordInput): Promise<RunRecord> {
   await mkdir(folder, { recursive: true });
   const previous = await readRunRecord(folder);
   const finishedAt = input.finishedAt.toISOString();
 
+  const outcomes = input.outcomes.map(withErrorKind);
   const reports: Record<string, RecordedOutcome> = { ...(previous?.reports ?? {}) };
-  for (const outcome of input.outcomes) {
-    const o = withErrorKind(outcome);
+  for (const o of outcomes) {
     const before = reports[o.report];
     const previousOk = before?.status === 'ok' ? before : before?.previousOk;
     reports[o.report] = o.status === 'failed' && previousOk !== undefined
@@ -146,7 +180,9 @@ export async function recordRun(folder: string, input: RunRecordInput): Promise<
       {
         startedAt: input.startedAt.toISOString(),
         finishedAt,
-        reports: input.outcomes.map((o) => o.report),
+        reports: outcomes.map((o) => o.report),
+        ...failureOf(outcomes),
+        ...skippedOf(input.skipped ?? []),
         ...(input.warnings !== undefined && input.warnings.length > 0 ? { warnings: input.warnings } : {}),
         ...(input.notes !== undefined && input.notes.length > 0 ? { notes: input.notes } : {}),
       },

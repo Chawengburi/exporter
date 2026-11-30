@@ -474,3 +474,66 @@ test('an old _run.json without errorKind is still readable', async () => {
   const read = await readRunRecord(folder);
   assert.equal(read?.reports['x']?.status, 'failed');
 });
+
+type RunEntry = { failure?: { kind: string; failed: number; total: number; byKind: Record<string, number> }; skipped?: { count: number; reports: string[] }; reports: string[] };
+const runsOf = async (folder: string) => (JSON.parse(await readFile(path.join(folder, '_run.json'), 'utf8')) as { runs: RunEntry[] }).runs;
+const DNS_ERR = 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/';
+
+test('a run where every report failed for DNS gets one failure summary with kind dns', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, { ...BASE, outcomes: [failed('a', DNS_ERR), failed('b', DNS_ERR), failed('c', DNS_ERR)] });
+  const [run] = await runsOf(folder);
+  assert.deepEqual(run!.failure, { kind: 'dns', failed: 3, total: 3, byKind: { dns: 3 } });
+});
+
+test('a mixed run counts failed against total and reports the most common kind with the full breakdown', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, {
+    ...BASE,
+    outcomes: [ok('a'), failed('b', DNS_ERR), failed('c', DNS_ERR), failed('d', DNS_ERR), failed('e', 'WebFormsError: * invalid date'), failed('f', 'locator.click: Timeout 60000ms exceeded.')],
+  });
+  const [run] = await runsOf(folder);
+  assert.deepEqual(run!.failure, { kind: 'dns', failed: 5, total: 6, byKind: { dns: 3, form: 1, other: 1 } });
+});
+
+test('a tie between kinds is broken by cause priority: dns, network, login, form, other', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, { ...BASE, outcomes: [failed('a', 'WebFormsError: * invalid date'), failed('b', 'Error: read ECONNRESET')] });
+  const [run] = await runsOf(folder);
+  assert.equal(run!.failure!.kind, 'network');
+});
+
+test('a run without any failure has no failure key, and a run without skipped reports has no skipped key', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, { ...BASE, outcomes: [ok('a'), ok('b')] });
+  const [run] = await runsOf(folder);
+  assert.equal('failure' in run!, false);
+  assert.equal('skipped' in run!, false);
+});
+
+test('skipped reports are summarised per run; the list is capped at 50 but the count is complete', async () => {
+  const { folder } = await dayFolder();
+  const skipped = Array.from({ length: 70 }, (_, i) => ({ report: `r${String(i).padStart(2, '0')}`, reason: 'not due' }));
+  await recordRun(folder, { ...BASE, outcomes: [ok('a')], skipped });
+  const [run] = await runsOf(folder);
+  assert.equal(run!.skipped!.count, 70);
+  assert.equal(run!.skipped!.reports.length, 50);
+  assert.equal(run!.skipped!.reports[0], 'r00');
+});
+
+test('a re-run in the same folder appends its own run entry and leaves the first one untouched', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, { ...BASE, outcomes: [failed('a', DNS_ERR)] });
+  const first = (await runsOf(folder))[0];
+  await recordRun(folder, { ...BASE, outcomes: [ok('a')] });
+  const runs = await runsOf(folder);
+  assert.equal(runs.length, 2);
+  assert.deepEqual(runs[0], first);
+  assert.equal('failure' in runs[1]!, false);
+});
+
+test('the top-level skipped list is unchanged by the per-run summary', async () => {
+  const { folder } = await dayFolder();
+  const rec = await recordRun(folder, { ...BASE, outcomes: [ok('a')], skipped: [{ report: 's', reason: 'not due' }] });
+  assert.deepEqual(rec.skipped, [{ report: 's', reason: 'not due' }]);
+});

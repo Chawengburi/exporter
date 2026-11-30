@@ -19,6 +19,20 @@ const NETWORK = /net::ERR_|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUN
 const LOGIN_CLASS = /^(?:Error: )*(?:LoginError|SessionLostError|CaptchaError)\b/;
 const FORM_CLASS = /^(?:Error: )*WebFormsError\b/;
 
+// When kinds are tied in a run, the infrastructure causes win: they explain many failures at once and are what an operator must fix first.
+const KIND_PRIORITY: readonly ErrorKind[] = ['dns', 'network', 'login', 'form', 'other'];
+
+/** The most common kind of a run's failures; ties go to the earlier kind in {@link KIND_PRIORITY}. */
+export function dominantKind(byKind: Readonly<Partial<Record<ErrorKind, number>>>): ErrorKind {
+  let best: ErrorKind = 'other';
+  let bestCount = 0;
+  for (const kind of KIND_PRIORITY) {
+    const n = byKind[kind] ?? 0;
+    if (n > bestCount) { best = kind; bestCount = n; }
+  }
+  return best;
+}
+
 /**
  * Order matters: a network cause wins over the login wrapper and over class names (a login that fails because DNS is down is `dns`).
  * Error classes of ours that are not listed (ScrapeError, RowCapError, GateError, VerifyError, XlsxError, ...) fall to `other` on purpose.
