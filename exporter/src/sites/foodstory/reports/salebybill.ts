@@ -13,13 +13,13 @@ import type { Report } from './_types.ts';
  */
 export const salebybill: Report = {
   id: 'salebybill',
-  label: 'ยอดขายตามบิล',
+  label: 'ยอดขายตามบิล', // site-text: the report name on the site
   path: '/th/salebybill',
   // toolbar B → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-25/26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่ชำระเงิน', 'เวลาที่ชำระเงิน', 'เวลา', 'หมายเลขใบเสร็จ / ID', 'POS ID', 'INV. No',
     'ยอดก่อนลด', 'ส่วนลดสินค้า', 'ส่วนลดบิล', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า', 'ค่าบริการ',
     'ยอดสินค้าไม่มีภาษี', 'ยอดสินค้ามีภาษี', 'ยอดก่อนภาษี ยอดรวม + ค่าบริการ', 'ภาษี',
@@ -30,6 +30,6 @@ export const salebybill: Report = {
     'รหัสชำระเงินแบบกำหนดเอง', 'ช่องทาง', 'โต๊ะ', 'จำนวนลูกค้า', 'ชื่อลูกค้า', 'หมายเหตุ',
     'LINE MAN วันที่ปรับยอด', 'LINE MAN ยอดปรับยอด', 'ประเภทโปรโมชั่น', 'โปรโมชั่นโค้ด',
     'เปิดบิลโดย', 'ปิดบิลโดย', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

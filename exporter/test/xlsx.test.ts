@@ -81,13 +81,13 @@ test('requireColumn ล้มพร้อมบอกว่ามีคอลั
   const p = makeXlsx('missing.xlsx',
     `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2"><v>1</v></c></row></sheetData></worksheet>`,
     { shared: ['Something else'] });
-  assert.throws(() => requireColumn(readSheets(p)[0]!, 'Reserved:'), /ไม่พบคอลัมน์ "Reserved:"[\s\S]*Something else/);
+  assert.throws(() => requireColumn(readSheets(p)[0]!, 'Reserved:'), /column "Reserved:" not found[\s\S]*Something else/);
 });
 
 test('ไฟล์ที่ไม่ใช่ zip ล้มพร้อมข้อความที่บอกวิธีตรวจ', () => {
   const p = tmpPath('notzip.xlsx');
   writeFileSync(p, '<html>Sorry, an error occurred</html>');
-  assert.throws(() => readSheets(p)[0]!, /แตกไฟล์ xlsx ไม่สำเร็จ[\s\S]*magic bytes/);
+  assert.throws(() => readSheets(p)[0]!, /could not unpack the xlsx file[\s\S]*magic bytes/);
 });
 
 test('🔴 readWorkbook ไม่ตัดข้อมูลทิ้งเมื่อแถวแรกแคบกว่าแถวหลัง (รูปแบบไฟล์ของ FoodStory)', () => {

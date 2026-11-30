@@ -93,6 +93,6 @@ export function withBrowserRetry<T>(
     policy: opts.policy ?? DEFAULT_RETRY_POLICY,
     isRetryable: opts.isRetryable ?? isTransientBrowserError,
     onRetry: (err, n, waitMs) =>
-      opts.log?.(`↻ ${opts.label} ครั้งที่ ${n} ล้มชั่วคราว — รอ ${waitMs / 1000} วินาทีแล้วลองใหม่: ${opts.describe(err).split('\n')[0]}`),
+      opts.log?.(`↻ ${opts.label} attempt ${n} failed for now — waiting ${waitMs / 1000} seconds, then trying again: ${opts.describe(err).split('\n')[0]}`),
   });
 }

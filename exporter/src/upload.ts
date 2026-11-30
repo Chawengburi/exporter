@@ -62,7 +62,7 @@ async function login(config: UploaderConfig, creds: UploaderCredentials): Promis
   });
   const body: unknown = await res.json().catch(() => null);
   const token = asRecord(body)?.token;
-  if (!res.ok || typeof token !== 'string') throw new UploaderHttpError(`login เข้า uploader ไม่ผ่าน (HTTP ${res.status})`);
+  if (!res.ok || typeof token !== 'string') throw new UploaderHttpError(`login to the uploader failed (HTTP ${res.status})`);
   return token;
 }
 
@@ -70,7 +70,7 @@ async function fetchDocumentTypeCatalog(config: UploaderConfig, token: string): 
   const res = await fetch(`${config.url}/api/document-types`, { headers: { Authorization: token } });
   const body: unknown = await res.json().catch(() => null);
   const items = asRecord(body)?.items;
-  if (!res.ok || !Array.isArray(items)) throw new UploaderHttpError(`อ่าน catalog ของ document_type ไม่ได้ (HTTP ${res.status})`);
+  if (!res.ok || !Array.isArray(items)) throw new UploaderHttpError(`could not read the document_type catalog (HTTP ${res.status})`);
   return new Set(items.map((i) => asRecord(i)?.slug).filter((s): s is string => typeof s === 'string'));
 }
 
@@ -131,7 +131,7 @@ async function sendWithRetries(
   sleep: Sleep,
 ): Promise<FinalOutcome> {
   let reloginUsed = false;
-  let lastOutcome: IngestOutcome = { kind: 'retryable', message: 'ยังไม่ได้ลองส่งเลย' };
+  let lastOutcome: IngestOutcome = { kind: 'retryable', message: 'not tried yet' };
   let attemptsUsed = 0;
 
   while (attemptsUsed < MAX_ATTEMPTS) {
@@ -173,7 +173,7 @@ async function sendEmptyBatchWithRetries(
   sleep: Sleep,
 ): Promise<readonly FinalEmptyOutcome[]> {
   let reloginUsed = false;
-  let lastOutcomes: readonly EmptyOutcome[] = entries.map(() => ({ kind: 'retryable', message: 'ยังไม่ได้ลองส่งเลย' }));
+  let lastOutcomes: readonly EmptyOutcome[] = entries.map(() => ({ kind: 'retryable', message: 'not tried yet' }));
   let attemptsUsed = 0;
 
   while (attemptsUsed < MAX_ATTEMPTS) {
@@ -348,14 +348,14 @@ export async function uploadFolder(opts: {
   const dataDir = opts.dataDir ?? defaultDataDir();
 
   const manifestRaw = await readFile(path.join(opts.folder, RAW_MANIFEST), 'utf8').catch(() => null);
-  if (manifestRaw === null) throw new Error(`ไม่มี ${RAW_MANIFEST} ใน ${opts.folder}`);
+  if (manifestRaw === null) throw new Error(`no ${RAW_MANIFEST} in ${opts.folder}`);
   const manifest = JSON.parse(manifestRaw) as Partial<RawManifest>;
   // รูปเดิมของ FoodStory ก่อนย้ายมาใช้รูปเดียวกัน (per-day-raw ticket 06) ไม่มี `files` เป็น array — เจอจริงกับ
   // คลัง 2026-10-18 (readUploadBacklog เจอก่อน) ที่นี่ชี้โฟลเดอร์เดียวตรง ๆ อยู่แล้ว จึง fail ดังพร้อมบอกสาเหตุ
   // ดีกว่าข้ามไปเงียบ ๆ แบบ readUploadBacklog ที่สแกนกว้าง
-  if (!Array.isArray(manifest.files)) throw new Error(`${RAW_MANIFEST} ใน ${opts.folder} เป็นรูปแบบเก่า (ไม่มี files เป็น array) — ขาอัปโหลดใช้กับโฟลเดอร์นี้ไม่ได้`);
+  if (!Array.isArray(manifest.files)) throw new Error(`${RAW_MANIFEST} in ${opts.folder} is in the old format (no files array) — the upload leg cannot be used on this folder`);
   const runRecord = await readRunRecord(opts.folder);
-  if (runRecord === null) throw new Error(`ไม่มี _run.json ใน ${opts.folder}`);
+  if (runRecord === null) throw new Error(`no _run.json in ${opts.folder}`);
 
   const site = runRecord.site;
   const state = await readUploadState(dataDir, site); // อ่านครั้งเดียวสำหรับตัดสินใจ — การเขียนทุกจุดอ่านสดใหม่เองใน mergeUploadState
@@ -458,7 +458,7 @@ export async function uploadFolder(opts: {
       continue;
     }
     if (!catalog.has(documentType)) {
-      results.push({ file: entry.file, report: entry.report, kind: 'rejected', reason: `document_type "${documentType}" ไม่อยู่ใน catalog จริงของ uploader — ไม่ส่ง ไม่เดา` });
+      results.push({ file: entry.file, report: entry.report, kind: 'rejected', reason: `document_type "${documentType}" is not in the real catalog of the uploader — not sent, not guessed` });
       continue;
     }
     // key ของ _run.json ไม่ใช่ชื่อรายงานเสมอไป (baseline/snapshot ปิดงวดเก็บเป็น `<รายงาน>@<วัน>`/`<รายงาน>@period-close`)
@@ -466,7 +466,7 @@ export async function uploadFolder(opts: {
     // ไม่มี outcome (รอบตายกลางทางก่อน recordRun) → ใช้เวลาที่ถ่ายไฟล์แทน ไม่ปฏิเสธ — ไฟล์ที่ถูกไฟล์ใหม่กว่าแทนที่แล้วเข้า guard as_of ย้อนหลังข้างล่าง
     const asOf = findOutcomeForFile(runRecord, entry.file, entry.sha256, entry.takenAt)?.finishedAt ?? asOfFromTakenAt(entry.takenAt);
     if (asOf === undefined) {
-      results.push({ file: entry.file, report: entry.report, kind: 'rejected', reason: `หา as_of ของ "${entry.report}" จาก _run.json ไม่เจอ` });
+      results.push({ file: entry.file, report: entry.report, kind: 'rejected', reason: `could not find the as_of of "${entry.report}" in _run.json` });
       continue;
     }
 
@@ -578,17 +578,17 @@ export async function uploadSite(opts: {
 /** บรรทัดสรุปสำหรับท้ายคำสั่ง `exporter upload` — รับทั้งผลของ `uploadFolder` และ `uploadSite` (superset) */
 export function describeUploadResult(r: UploadRunResult | UploadSiteResult): string {
   const lines = [
-    `อัปโหลด: สำเร็จ ${r.sent} · ซ้ำ(ไม่เปลือง LLM) ${r.duplicate} · แถวไม่ตรง(เข้าแล้ว) ${r.rowsMismatch} · ` +
-      `ปฏิเสธ ${r.rejected} · บล็อก(as_of ย้อนหลัง) ${r.blocked} · ค้างถาวร ${r.stuck} · ว่าง(ยังไม่ประกาศ) ${r.emptyReports.length}`,
+    `upload: sent ${r.sent} · duplicate (no LLM cost) ${r.duplicate} · rows mismatch (accepted) ${r.rowsMismatch} · ` +
+      `rejected ${r.rejected} · blocked (as_of in the past) ${r.blocked} · stuck for good ${r.stuck} · empty (not announced) ${r.emptyReports.length}`,
   ];
   for (const item of r.results) {
     if (item.kind === 'rejected') lines.push(`  ✘ ${item.file} (${item.report}): ${item.reason}`);
-    if (item.kind === 'stuck') lines.push(`  ✘ ${item.file} (${item.report}): ค้างถาวรหลังลอง ${item.attempts} ครั้ง — ${item.lastMessage}`);
-    if (item.kind === 'rows-mismatch') lines.push(`  ⚠ ${item.file} (${item.report}): จำนวนแถวไม่ตรงกับที่ manifest บอก (ไฟล์เข้าระบบแล้ว ไม่ใช่ความล้มเหลว)`);
+    if (item.kind === 'stuck') lines.push(`  ✘ ${item.file} (${item.report}): stuck for good after ${item.attempts} attempts — ${item.lastMessage}`);
+    if (item.kind === 'rows-mismatch') lines.push(`  ⚠ ${item.file} (${item.report}): the row count does not match what the manifest says (the file is in, not a failure)`);
     if (item.kind === 'blocked-as-of') {
-      lines.push(`  ⚠ ${item.file} (${item.report}): as_of (${item.asOf}) เก่ากว่าที่ส่งสำเร็จล่าสุด (${item.lastKnownAsOf}) — คุยกับทีม uploader ก่อนถ้าตั้งใจส่งจริง`);
+      lines.push(`  ⚠ ${item.file} (${item.report}): as_of (${item.asOf}) is older than the last one sent (${item.lastKnownAsOf}) — talk to the uploader team first if you really mean to send`);
     }
   }
-  if ('skippedFolders' in r) for (const folder of r.skippedFolders) lines.push(`  ⚠ ข้ามโฟลเดอร์ ${folder}: _manifest.json อ่านไม่ได้/รูปแบบเก่า`);
+  if ('skippedFolders' in r) for (const folder of r.skippedFolders) lines.push(`  ⚠ skipped folder ${folder}: _manifest.json unreadable / old format`);
   return `${lines.join('\n')}\n`;
 }

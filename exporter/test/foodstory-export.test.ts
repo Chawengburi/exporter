@@ -72,7 +72,7 @@ test('groupOf: id ที่รู้จักคืนกลุ่มถูก',
 });
 
 test('groupOf: id ที่ไม่รู้จักโยน error ทันที ไม่เดาให้', () => {
-  assert.throws(() => groupOf('ไม่มีจริง'), /ไม่รู้จักกลุ่มของรายงาน/);
+  assert.throws(() => groupOf('ไม่มีจริง'), /unknown group of report/);
 });
 
 const sheet = (header: readonly string[], rows: readonly (readonly string[])[]) => ({ title: '', header, rows });
@@ -245,7 +245,7 @@ test('publishReport: truncated มีไฟล์เดิมของใบน�
   const got = await publishReport(truncated, outDir, '2026-09');
   assert.equal(got.status, 'failed');
   assert.deepEqual(got.files, []);
-  assert.match(got.note ?? '', /ชนเพดาน[\s\S]*ไม่แทนไฟล์เดิม/);
+  assert.match(got.note ?? '', /ชนเพดาน[\s\S]*is not replaced/);
   assert.equal(await readFile(path.join(outDir, 'foodstory__2026-09__sales__salebybilldetail_part1.xlsx'), 'utf8'), 'old');
 
   const fresh = path.join(path.dirname(outDir), '2026-10');
@@ -296,7 +296,7 @@ test('publishReport: empty มีไฟล์เดิมของใบนี�
   const empty = { ...detailBase, status: 'empty' as const, rowsExported: 0, files: [] };
   const got = await publishReport(empty, outDir, '2026-09');
   assert.equal(got.status, 'failed');
-  assert.match(got.note ?? '', /0 แถว[\s\S]*ไม่แทนไฟล์เดิม/);
+  assert.match(got.note ?? '', /0 rows[\s\S]*is not replaced/);
   assert.equal(await readFile(path.join(outDir, 'foodstory__2026-09__sales__salebybilldetail_part1.xlsx'), 'utf8'), 'old');
   assert.equal((await publishReport({ ...empty, id: 'order' }, outDir, '2026-09')).status, 'empty');
 });

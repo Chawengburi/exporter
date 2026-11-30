@@ -159,7 +159,7 @@ export const ALL_IDS: readonly string[] = [...REPORTS.map((r) => r.id), SALEBYCH
 const KNOWN_IDS = new Set(ALL_IDS);
 
 export function familyOf(id: string): ReportFamily {
-  if (!KNOWN_IDS.has(id)) throw new Error(`ไม่รู้จักรายงาน FoodStory "${id}" — เพิ่มในแคตตาล็อกก่อน`);
+  if (!KNOWN_IDS.has(id)) throw new Error(`unknown FoodStory report "${id}" — add it to the catalog first`);
   return id in PICTURE_PERIOD ? 'picture' : 'per-day';
 }
 

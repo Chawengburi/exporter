@@ -122,7 +122,7 @@ function withSheetNames(r: FoodStoryReportResult): FoodStoryReportResult {
     return { ...r, sheets: [...new Set(xlsx.flatMap((f) => readSheetNames(f)))] };
   } catch (err) {
     if (!(err instanceof XlsxError)) throw err;
-    console.warn(`⚠ อ่านชื่อชีตของ "${r.id}" ไม่ได้ — manifest จะไม่มี sheets ของรายงานนี้: ${err.message.split('\n')[0]}`);
+    console.warn(`⚠ could not read the sheet names of "${r.id}" — the manifest will have no sheets for this report: ${err.message.split('\n')[0]}`);
     return r;
   }
 }
@@ -178,7 +178,7 @@ export type FoodStoryManifest = {
 };
 
 const DAILY_CROSS_CHECK_SKIPPED =
-  'รอบรายวัน — salebymonthsum เป็นยอดรวมรายเดือน (ทั้งปี แถวละเดือน) เทียบกับยอดวันเดียวไม่ได้ · เช็คในรอบรายเดือนแทน';
+  'daily round — salebymonthsum is a monthly total (a whole year, one row per month) and cannot be compared with one day · it is checked in the monthly round instead';
 
 /**
  * สเปกต้นทาง §8.3: "assert that the core reports (salebysumdate, salebyproduct, costbyproduct,
@@ -197,8 +197,8 @@ export function spotCheckCoreReports(results: readonly FoodStoryReportResult[]):
     const r = results.find((x) => x.id === id);
     if (r?.status === 'empty') {
       warnings.push(
-        `⚠ "${id}" ว่างเปล่าทั้งที่ salebysumdate มีข้อมูลจริง (${salebysumdate.rowsExported} แถว) — ` +
-          'ผิดปกติตามสเปกต้นทาง §8.3 ควรตรวจด้วยมือ',
+        `⚠ "${id}" is empty although salebysumdate has real data (${salebysumdate.rowsExported} rows) — ` +
+          'unusual according to the source spec §8.3, check it by hand',
       );
     }
   }
@@ -270,7 +270,7 @@ const GROUP_BY_ID: Readonly<Record<string, string>> = {
 
 export function groupOf(reportId: string): string {
   const g = GROUP_BY_ID[reportId];
-  if (!g) throw new Error(`ไม่รู้จักกลุ่มของรายงาน "${reportId}" — เพิ่มเข้า GROUP_BY_ID ก่อน`);
+  if (!g) throw new Error(`unknown group of report "${reportId}" — add it to GROUP_BY_ID first`);
   return g;
 }
 
@@ -371,13 +371,13 @@ export async function publishReport(result: FoodStoryReportResult, outDir: strin
   if (result.status === 'truncated' && previous.length > 0) {
     return {
       ...result, status: 'failed', files: [],
-      note: `${result.note ?? 'truncated'} — ไม่แทนไฟล์เดิมของรอบก่อนในโฟลเดอร์นี้ (ไฟล์ที่ถูกตัดค้างอยู่ใน ${path.dirname(result.files[0] ?? '')})`,
+      note: `${result.note ?? 'truncated'} — the file of the earlier round in this folder is not replaced (the truncated file stays in ${path.dirname(result.files[0] ?? '')})`,
     };
   }
   // ได้ 0 แถวทั้งที่รอบก่อนของโฟลเดอร์นี้มีไฟล์ — ข้อมูลของวัน/เดือนที่ปิดแล้วไม่ควรหายไปเฉย ๆ ถือว่าน่าสงสัย ไม่ลบของเดิม
   // (/code-review ticket 10 — รอบรายวันดึงเมื่อวานซ้ำ ยอดไม่ควรเปลี่ยน)
   if (result.status === 'empty' && previous.length > 0) {
-    return { ...result, status: 'failed', note: 'ได้ 0 แถวแต่รอบก่อนในโฟลเดอร์นี้มีไฟล์ — ไม่แทนไฟล์เดิม (ตรวจด้วยตาว่าหน้าเว็บว่างจริงไหม)' };
+    return { ...result, status: 'failed', note: '0 rows, but an earlier round in this folder has a file — the old file is not replaced (look at the page to see whether it is really empty)' };
   }
   await mkdir(outDir, { recursive: true });
   const files: string[] = [];
@@ -429,7 +429,7 @@ async function previousOutputOf(outDir: string, period: string, group: string, r
  */
 export async function resetSessionDateRange(page: Page, cfg: Config, range: DateRange): Promise<void> {
   const salebysumdate = REPORTS.find((r) => r.id === 'salebysumdate');
-  if (!salebysumdate) throw new Error('ไม่เจอ salebysumdate ใน REPORTS — ใช้ตั้งช่วงวันที่ระดับ session ไม่ได้');
+  if (!salebysumdate) throw new Error('salebysumdate not found in REPORTS — cannot be used to set the session-level date range');
   await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
   await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
   await setDateRangeByTyping(page, range);
@@ -532,8 +532,8 @@ export async function exportOneReport(
     return {
       id: report.id, label: report.label, group, path: report.path, status: 'truncated',
       rowCountReported: showing.total, rowsExported: FOODSTORY_ROW_CAP, files: [finalPath],
-      note: `เกินเพดาน ${FOODSTORY_ROW_CAP} แถวจริง (${showing.total}) แต่ไม่มีตัวกรองวันที่ให้ผ่าครึ่ง ` +
-        `(${err.message}) ไฟล์นี้มีแค่ส่วนที่มองเห็นได้ ไม่ครบทั้งหมด — ดู ticket 09 §Comments`,
+      note: `over the cap of ${FOODSTORY_ROW_CAP} rows (really ${showing.total}) but there is no date filter to split by ` +
+        `(${err.message}) this file has only the part that was visible, not all of it — see ticket 09 §Comments`,
     };
   }
 
@@ -552,8 +552,8 @@ export async function exportOneReport(
   try {
     await resetSessionDateRange(page, cfg, mainRange);
   } catch (err) {
-    restoreNote = `คืนช่วงหลักหลังแบ่งช่วงไม่สำเร็จ (${(err as Error).message.split('\n')[0]}) — ` +
-      'ไฟล์ทุกส่วนตรวจช่วงแล้ว รายงานถัดไปจะตั้งช่วงหลักใหม่เอง';
+    restoreNote = `could not restore the main range after splitting (${(err as Error).message.split('\n')[0]}) — ` +
+      'every part of the file has been range-checked; the next report sets the main range again by itself';
   }
 
   const sorted = [...chunks].sort((a, b) => a.range.from.getTime() - b.range.from.getTime());
@@ -616,15 +616,15 @@ export async function exportReservationReport(
     return {
       id: RESERVATION_ID, label: RESERVATION_LABEL, group, path: path_, status: 'empty',
       rowCountReported: 0, rowsExported: 0, files: [],
-      note: 'ไม่มีข้อมูลการจองในช่วงนี้ — หน้านี้ไม่สร้างไฟล์เมื่อว่าง (ขึ้น toast แทน) จึงไม่มีไฟล์ header-only',
+      note: 'no reservation data in this range — this page makes no file when empty (it shows a toast instead), so there is no header-only file',
     };
   }
   const finalPath = await finalizeFile(outcome.destPath, stagingDir, period, group, RESERVATION_ID);
   return {
     id: RESERVATION_ID, label: RESERVATION_LABEL, group, path: path_, status: 'ok',
     rowCountReported: null, rowsExported: null, files: [finalPath],
-    note: '🔴 ไฟล์จองโต๊ะไฟล์แรกที่เคยได้ — ยังไม่มี expectedColumns/ไม่ได้นับแถว และต้องตรวจว่า ' +
-      'ไม่ถูกตัดที่ page_size=100 ก่อนเชื่อว่าครบ (ticket 11)',
+    note: '🔴 the first table-reservation file ever taken — it has no expectedColumns yet and its rows were not counted, and it must be checked that ' +
+      'it was not cut at page_size=100 before it is trusted as complete (ticket 11)',
   };
 }
 
@@ -654,7 +654,7 @@ export async function exportSaleByChannel(
     id: SALEBYCHANNEL_ID, label: SALEBYCHANNEL_LABEL, group, path: SALEBYCHANNEL_PATH,
     status: sheet.rows.length === 0 ? 'empty' : 'ok',
     rowCountReported: null, rowsExported: sheet.rows.length, files: [destPath],
-    note: mismatch ? '🔴 header ไม่ตรงกับ EXPECTED_COLUMNS ที่ยืนยันไว้ — รายงานอาจเปลี่ยนโครง' : null,
+    note: mismatch ? '🔴 the header does not match the EXPECTED_COLUMNS that were confirmed — the report may have changed shape' : null,
   };
 }
 
@@ -665,13 +665,13 @@ export async function exportSaleByChannel(
  */
 const CROSS_CHECK_TOLERANCE_THB = 5_750;
 
-const NET_SALES_COLUMN = 'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี';
+const NET_SALES_COLUMN = 'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี'; // site-text: the column header of the site's file
 
 /** ยืนยันจริง 2026-09-26: คอลัมน์ "เดือน" ของ salebymonthsum เก็บชื่อเดือนเต็มภาษาไทย
  * ("สิงหาคม" ไม่ใช่ "08" หรือ "8") — ต้องแปลงเลขเดือนเป็นชื่อไทยก่อนหาแถวที่ตรงกัน */
 const THAI_MONTH_NAMES = [
-  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', // site-text-begin: Thai month names as the site's file writes them
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม', // site-text-end
 ];
 
 function sumColumn(sheet: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] }, columnName: string): number {
@@ -683,7 +683,7 @@ function sumColumn(sheet: { readonly header: readonly string[]; readonly rows: r
 /** หาแถวของเดือนเป้าหมายใน salebymonthsum แล้วอ่านค่ายอดขายสุทธิของแถวนั้นเดียว (ไม่ใช่รวมทั้งไฟล์
  * — ไฟล์นี้มีหนึ่งแถวต่อเดือน ครอบทั้งปีถึงเดือนปัจจุบัน ไม่ใช่แค่เดือนที่รันรอบนี้) */
 function monthTotal(sheet: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] }, monthIndex0: number): number {
-  const monthColIdx = sheet.header.indexOf('เดือน');
+  const monthColIdx = sheet.header.indexOf('เดือน'); // site-text: the month column header of the site's file
   const totalColIdx = sheet.header.indexOf(NET_SALES_COLUMN);
   if (monthColIdx < 0 || totalColIdx < 0) return NaN;
   const monthName = THAI_MONTH_NAMES[monthIndex0];
@@ -701,14 +701,14 @@ export function crossCheckSales(
   const sumdateTotal = sumColumn(salebysumdateSheet, NET_SALES_COLUMN);
   const monthsumTotal = monthTotal(salebymonthsumSheet, mainRange.from.getUTCMonth());
   if (Number.isNaN(sumdateTotal) || Number.isNaN(monthsumTotal)) {
-    return { ok: false, note: 'หาคอลัมน์/แถวเดือนที่ตรงกันไม่เจอในไฟล์ใดไฟล์หนึ่ง — ตรวจด้วยมือ' };
+    return { ok: false, note: 'could not find the matching month column/row in one of the files — check by hand' };
   }
   const diff = Math.abs(sumdateTotal - monthsumTotal);
   const ok = diff <= CROSS_CHECK_TOLERANCE_THB;
   return {
     ok,
     note: `salebysumdate=${sumdateTotal.toFixed(2)} salebymonthsum=${monthsumTotal.toFixed(2)} ` +
-      `ส่วนต่าง=${diff.toFixed(2)} (เพดานที่ยอมรับ ${CROSS_CHECK_TOLERANCE_THB})`,
+      `difference=${diff.toFixed(2)} (tolerance ${CROSS_CHECK_TOLERANCE_THB})`,
   };
 }
 
@@ -742,7 +742,7 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
     redact = createRedactor([creds.password, creds.email]);
 
     if ((opts.from === undefined) !== (opts.to === undefined)) {
-      console.error('--from และ --to ต้องระบุมาด้วยกันทั้งคู่ หรือไม่ระบุเลยทั้งคู่ (ใช้เดือนที่แล้ว)');
+      console.error('--from and --to must be given together, or both left out (last month is used)');
       return 1;
     }
 
@@ -762,7 +762,7 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
 
     const plan = planFoodStoryRun(opts.reportId);
     if (!plan) {
-      console.error(`ไม่รู้จักรายงาน "${opts.reportId}"`);
+      console.error(`unknown report "${opts.reportId}"`);
       return 1;
     }
     const reportList = plan.reports;
@@ -802,21 +802,21 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
     const logLast = () => {
       if (opts.json) return;
       const r = results[results.length - 1]!;
-      const tail = r.status === 'failed' ? r.note : `${String(r.rowsExported ?? '-').padStart(6)} แถว`;
+      const tail = r.status === 'failed' ? r.note : `${String(r.rowsExported ?? '-').padStart(6)} rows`;
       console.log(`[${results.length}/${plan.total}] ${r.status.padEnd(10)} ${r.id.padEnd(24)} ${tail}`);
     };
     const sheetById = new Map<string, ReturnType<typeof readFoodStorySheet>>();
 
     try {
       await login(session, cfg, creds);
-      if (!opts.json) console.log(`✔ login สำเร็จ — เริ่มตั้งช่วงวันที่ (${formatDMY(range.from)} → ${formatDMY(range.to)})`);
+      if (!opts.json) console.log(`✔ login succeeded — setting the date range (${formatDMY(range.from)} → ${formatDMY(range.to)})`);
 
       // ตั้งช่วงวันที่ระดับ session ครั้งเดียวก่อนวนลูป (สเปกต้นทาง §4.2) — ไปหน้าที่มีตัวกรองจริง
       // ก่อน (salebysumdate) แม้จะไม่ได้อยู่ใน reportList (กรณีรันรายงานเดียวที่ไม่ใช่ตัวนี้) · รัน
       // reservation-report อย่างเดียวไม่ต้องตั้ง — หน้านั้นใช้ปฏิทินของตัวเอง ไม่ใช่ session range
       if (reportList.length > 0 || plan.saleByChannel) {
         await resetSessionDateRange(page, cfg, range);
-        if (!opts.json) console.log('✔ ตั้งช่วงวันที่ระดับ session สำเร็จ — เริ่มวนลูปรายงาน\n');
+        if (!opts.json) console.log('✔ session-level date range set — starting the loop over the reports\n');
       }
 
       for (const report of reportList) {
@@ -860,7 +860,7 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
     if (opts.json) {
       console.log(JSON.stringify({ ok: false, code: 'export_failed', text }, null, 2));
     } else {
-      console.error(`✘ ไม่สำเร็จ\n${text}`);
+      console.error(`✘ failed\n${text}`);
     }
     return 1;
   }
@@ -926,24 +926,24 @@ async function finishRun(
     // outDir: ดึงเดือนเดิมซ้ำได้โฟลเดอร์ที่มีวันที่ดึง ผู้เรียกเดาเองไม่ได้ (ticket 03) · ok ตรงกับ exit code 0 (truncated = ล้ม)
     console.log(JSON.stringify({ ok: exitCodeFor(outcomes) === 0, outDir, manifest }, null, 2));
   } else {
-    console.log(`ช่วง: ${formatDMY(range.from)} → ${formatDMY(range.to)} (${period})`);
+    console.log(`range: ${formatDMY(range.from)} → ${formatDMY(range.to)} (${period})`);
     for (const r of results) {
       const marker = r.status === 'ok' ? '✔' : r.status === 'empty' ? '·' : r.status === 'split' ? '⚡' : r.status === 'truncated' ? '⚠' : '✘';
-      console.log(`  ${marker} ${r.id.padEnd(24)} ${r.status.padEnd(10)} ${String(r.rowsExported ?? '-').padStart(6)} แถว`);
+      console.log(`  ${marker} ${r.id.padEnd(24)} ${r.status.padEnd(10)} ${String(r.rowsExported ?? '-').padStart(6)} rows`);
     }
-    console.log(`สำเร็จ ${results.length - failed.length}/${results.length} — ล้ม ${failed.length} — ถูกตัด ${truncated.length}`);
-    if (crossCheck) console.log(`เช็คไขว้ยอดขาย: ${crossCheck.ok ? 'ผ่าน' : '⚠ น่าสงสัย'} — ${crossCheck.note}`);
-    if (crossCheckSkipped) console.log(`เช็คไขว้ยอดขาย: ข้าม — ${crossCheckSkipped}`);
+    console.log(`succeeded ${results.length - failed.length}/${results.length} — failed ${failed.length} — truncated ${truncated.length}`);
+    if (crossCheck) console.log(`sales cross-check: ${crossCheck.ok ? 'passed' : '⚠ suspicious'} — ${crossCheck.note}`);
+    if (crossCheckSkipped) console.log(`sales cross-check: skipped — ${crossCheckSkipped}`);
     for (const w of spotCheckWarnings) console.log(w);
   }
 
   // 0 = ผ่านหมด · 2 = ผ่านบางใบ · 1 = ไม่ได้อะไรเลย (เหมือน HotelTime) — truncated นับเป็นล้มแล้ว (ข้อมูลไม่ครบ)
-  if (!opts.json) console.log(`ไฟล์อยู่ที่ ${path.relative(cfg.dataDir, outDir)}/ (สรุปใน _summary.txt)`);
+  if (!opts.json) console.log(`files in ${path.relative(cfg.dataDir, outDir)}/ (summary in _summary.txt)`);
   return exitCodeFor(outcomes);
 }
 
 function parseDMYOrThrow(s: string): Date {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s.trim());
-  if (!m) throw new Error(`รูปแบบวันที่ไม่ถูกต้อง (ต้องเป็น DD/MM/YYYY) — ได้มา "${s}"`);
+  if (!m) throw new Error(`invalid date format (must be DD/MM/YYYY) — got "${s}"`);
   return utcDate(Number(m[3]), Number(m[2]), Number(m[1]));
 }

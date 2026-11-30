@@ -11,13 +11,13 @@ import type { Report } from './_types.ts';
  */
 export const salebyproducthourly: Report = {
   id: 'salebyproducthourly',
-  label: 'ยอดขายตามสินค้ารายชั่วโมง',
+  label: 'ยอดขายตามสินค้ารายชั่วโมง', // site-text: the report name on the site
   path: '/th/salebyproducthourly',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-25/26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'รหัสสินค้า', 'ชื่อสินค้า', 'กลุ่ม', 'หมวดสินค้า', 'ต้นทุน ต้นทุนเฉลี่ย x จำนวนการขาย',
     'กำไรเฉลี่ย กำไร / จำนวนการขาย', 'จำนวนการขาย', 'ยอดก่อนลด', 'ส่วนลดสินค้า',
     'กำไร ยอดรวม - ต้นทุน - ส่วนลด',
@@ -25,6 +25,6 @@ export const salebyproducthourly: Report = {
     '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00',
     '20:00', '21:00', '22:00', '23:00',
     'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

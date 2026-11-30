@@ -363,7 +363,7 @@ test('🔴 uploadFolder: _manifest.json รูปเดิมของ FoodStory
   await writeFile(path.join(folder, RAW_MANIFEST), JSON.stringify({ period: '2026-09', branch: 'x', reports: {} }));
   await assert.rejects(
     uploadFolder({ folder, config: configFor('http://unused.invalid'), credentials: CREDENTIALS }),
-    /รูปแบบเก่า/,
+    /old format/,
   );
 });
 
@@ -913,11 +913,11 @@ test('describeUploadResult: สรุปจำนวนและรายละ�
     emptyReports: [{ report: 'e' }],
     emptyResults: [],
   });
-  assert.match(text, /สำเร็จ 1/);
-  assert.match(text, /ว่าง\(ยังไม่ประกาศ\) 1/);
+  assert.match(text, /sent 1/);
+  assert.match(text, /empty \(not announced\) 1/);
   assert.match(text, /b\.xlsx.*เหตุผล/);
-  assert.match(text, /c\.xlsx.*ค้างถาวรหลังลอง 3 ครั้ง/);
-  assert.match(text, /d\.xlsx.*as_of ย้อนหลัง|d\.xlsx.*เก่ากว่า/);
+  assert.match(text, /c\.xlsx.*stuck for good after 3 attempts/);
+  assert.match(text, /d\.xlsx.*as_of.*older/);
 });
 
 // ── ticket 06: readUploadBacklog อ่านจากดิสก์ล้วน ๆ ไม่ยิง network — โฟลเดอร์ต้องอยู่ใต้ <dataDir>/<site>/...

@@ -126,7 +126,7 @@ export function compareManifestFiles(
 
 /** ก้อนทั้งหมดต่อกันสนิทและปูเต็มช่วงที่สั่งพอดี ไม่มีรู ไม่ทับกัน */
 function assertCoversExactly(ranges: readonly DateRange[], requested: DateRange): void {
-  if (ranges.length === 0) throw new VerifyError('ไม่มีก้อนใดถูกดึงเลย');
+  if (ranges.length === 0) throw new VerifyError('no chunk was fetched at all');
 
   const sorted = [...ranges].sort((a, b) => a.from.getTime() - b.from.getTime());
   const first = sorted[0]!;
@@ -134,9 +134,9 @@ function assertCoversExactly(ranges: readonly DateRange[], requested: DateRange)
 
   if (first.from.getTime() !== requested.from.getTime() || last.to.getTime() !== requested.to.getTime()) {
     throw new VerifyError(
-      `ก้อนที่ดึงมาไม่ครอบคลุมช่วงที่สั่ง\n` +
-        `  สั่ง:     ${formatDMY(requested.from)} → ${formatDMY(requested.to)}\n` +
-        `  ครอบคลุม: ${formatDMY(first.from)} → ${formatDMY(last.to)}`,
+      `the chunks fetched do not cover the range ordered\n` +
+        `  ordered: ${formatDMY(requested.from)} → ${formatDMY(requested.to)}\n` +
+        `  covered: ${formatDMY(first.from)} → ${formatDMY(last.to)}`,
     );
   }
 
@@ -147,8 +147,8 @@ function assertCoversExactly(ranges: readonly DateRange[], requested: DateRange)
     if (gapDays !== 1) {
       throw new VerifyError(
         gapDays > 1
-          ? `มีช่วงที่ไม่ได้ดึง: ${formatDMY(prev.to)} → ${formatDMY(cur.from)} ขาดไป ${gapDays - 1} วัน`
-          : `ก้อนทับกัน: ${formatDMY(prev.from)}–${formatDMY(prev.to)} กับ ${formatDMY(cur.from)}–${formatDMY(cur.to)}`,
+          ? `a stretch was not fetched: ${formatDMY(prev.to)} → ${formatDMY(cur.from)}, ${gapDays - 1} days missing`
+          : `chunks overlap: ${formatDMY(prev.from)}–${formatDMY(prev.to)} and ${formatDMY(cur.from)}–${formatDMY(cur.to)}`,
       );
     }
   }

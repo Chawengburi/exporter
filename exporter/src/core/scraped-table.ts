@@ -53,10 +53,10 @@ export function assertScrapedHeader(header: readonly string[] | undefined, expec
     // แถวแรกที่ได้อาจเป็นแถวข้อมูล (ตารางไม่มีหัว) — แสดงเฉพาะเมื่อไม่ใช่ (ไม่มีเซลล์รูปวันที่เวลา) และตัดความยาว กันชื่อผู้ใช้/เลขจองรั่วลง log
     const got = header ?? [];
     const looksLikeData = got.some((c) => DATE_TEXT.test(c));
-    const gotText = looksLikeData ? `${got.length} คอลัมน์ (แถวแรกเหมือนแถวข้อมูล ไม่ใช่หัวตาราง — ไม่แสดงเนื้อหา)` : JSON.stringify(got.map((c) => c.slice(0, 40)));
+    const gotText = looksLikeData ? `${got.length} columns (the first row looks like a data row, not a header — content not shown)` : JSON.stringify(got.map((c) => c.slice(0, 40)));
     throw new ScrapeError(
-      `หัวตารางไม่ตรงที่คาด — หน้าเว็บน่าจะเปลี่ยนโครงสร้าง ต้องสำรวจใหม่\n` +
-        `  คาด: ${JSON.stringify(expectedHeader)}\n  ได้: ${gotText}`,
+      `the table header is not what was expected — the page structure probably changed, survey it again\n` +
+        `  expected: ${JSON.stringify(expectedHeader)}\n  got:      ${gotText}`,
     );
   }
 }
@@ -66,11 +66,11 @@ export function scrapedTableToRawFile(table: readonly (readonly string[])[], spe
   assertScrapedHeader(header, spec.expectedHeader);
   if (body.length === 0) {
     throw new ScrapeError(
-      'ได้ 0 แถวทั้งวัน — นับเป็นล้ม ไม่ใช่ "ว่าง" (ระบบที่ใช้งานอยู่มีเหตุการณ์ทุกวัน 0 แถวแปลว่าอ่านผิดหรือฟิลเตอร์ไม่ทำงาน) (ADR-0012)',
+      '0 rows for the whole day — counted as a failure, not "empty" (a live system has events every day, so 0 rows means a misread or a filter that does not work) (ADR-0012)',
     );
   }
   if (body.length >= spec.rowCap) {
-    throw new ScrapeError(`ได้ ${body.length} แถว ถึงเพดาน ${spec.rowCap} — หน้าเว็บตัดแถวที่เก่าที่สุดทิ้ง ต้องแบ่งช่วงเวลาแล้วดึงใหม่`);
+    throw new ScrapeError(`got ${body.length} rows, the cap of ${spec.rowCap} — the page drops the oldest rows; split the time range and fetch again`);
   }
   const iDate = spec.expectedHeader.indexOf(spec.dateColumn);
   let first: { key: number; text: string } | null = null;
@@ -88,8 +88,8 @@ export function scrapedTableToRawFile(table: readonly (readonly string[])[], spe
     if (first === null || k.key < first.key) first = { key: k.key, text };
     if (last === null || k.key > last.key) last = { key: k.key, text };
   }
-  if (unreadable > 0) throw new ScrapeError(`วันที่ในคอลัมน์ ${spec.dateColumn} อ่านไม่ออก ${unreadable} แถว (คาดรูป DD/MM/YYYY HH:MM:SS)`);
-  if (outside > 0) throw new ScrapeError(`มี ${outside} แถวอยู่นอกวัน ${spec.day} — ฟิลเตอร์วันที่ของหน้าเว็บไม่ทำงานตามที่สั่ง`);
+  if (unreadable > 0) throw new ScrapeError(`the date in column ${spec.dateColumn} cannot be read in ${unreadable} rows (expected DD/MM/YYYY HH:MM:SS)`);
+  if (outside > 0) throw new ScrapeError(`${outside} rows are outside the day ${spec.day} — the date filter of the page did not work as ordered`);
 
   const lines = [header, ...body].map((r) => r.map(csvCell).join(','));
   return { csv: `${lines.join('\n')}\n`, rowCount: body.length, firstAt: first!.text, lastAt: last!.text };

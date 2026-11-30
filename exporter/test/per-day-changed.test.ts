@@ -15,7 +15,7 @@ const SINCE = new Date('2026-11-18T12:00:00+07:00');
 test('ไฟล์ per-day ถูกแทนในรอบนี้ → บรรทัดเดียวบอกรายงานกับจำนวนวัน (ไม่มีเนื้อหาไฟล์)', () => {
   const a = manifest(sup(was('postings', '2026-11-17'), '2026-11-18T12:05:00+07:00'), sup(was('arrivals', '2026-11-17'), '2026-11-18T12:06:00+07:00'));
   const b = manifest(sup(was('postings', '2026-11-16'), '2026-11-18T12:07:00+07:00'));
-  assert.equal(perDayChangedNote([a, b], SINCE), 'per-day เปลี่ยนจากรอบก่อน: arrivals 1 วัน, postings 2 วัน');
+  assert.equal(perDayChangedNote([a, b], SINCE), 'per-day files changed since the earlier round: arrivals 1 day, postings 2 days');
 });
 
 test('ไม่มีการเปลี่ยน → ไม่มีบรรทัด · ฉบับที่ถูกแทนก่อนรอบนี้ไม่นับ · snapshot ไม่นับ · was=null ไม่นับ', () => {
@@ -31,5 +31,5 @@ test('ไม่มีการเปลี่ยน → ไม่มีบรร
 
 test('วันเดียวกันถูกแทนหลายครั้งในรอบเดียวนับเป็น 1 วัน', () => {
   const m = manifest(sup(was('postings', '2026-11-17'), '2026-11-18T12:05:00+07:00'), sup(was('postings', '2026-11-17'), '2026-11-18T12:10:00+07:00'));
-  assert.equal(perDayChangedNote([m], SINCE), 'per-day เปลี่ยนจากรอบก่อน: postings 1 วัน');
+  assert.equal(perDayChangedNote([m], SINCE), 'per-day files changed since the earlier round: postings 1 day');
 });

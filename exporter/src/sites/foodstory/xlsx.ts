@@ -47,7 +47,7 @@ export type ReadFoodStorySheetOptions = {
   readonly knownExtraSheets?: readonly string[];
 };
 
-const DEFAULT_TOTAL_ROW_MARKERS = ['Total', 'รวม'];
+const DEFAULT_TOTAL_ROW_MARKERS = ['Total', 'รวม']; // site-text: how the site's file labels a total row
 
 export function readFoodStorySheet(filePath: string, opts: ReadFoodStorySheetOptions): FoodStorySheet {
   const sheets = readWorkbook(filePath);
@@ -55,15 +55,15 @@ export function readFoodStorySheet(filePath: string, opts: ReadFoodStorySheetOpt
   const unknown = sheets.slice(1).filter((s) => !known.has(s.name));
   if (unknown.length > 0) {
     throw new FoodStoryXlsxError(
-      `ไฟล์มีชีตที่นิยามรายงานไม่รู้จัก: ${unknown.map((s) => `"${s.name}"`).join(', ')} ` +
-        `(ทุกชีต: ${sheets.map((s) => s.name).join(', ')}) — ต้องดูว่าคืออะไรแล้วประกาศใน knownExtraSheets ก่อน ไม่ทิ้งเงียบ ๆ: ${filePath}`,
+      `the file has sheets that the report definition does not know: ${unknown.map((s) => `"${s.name}"`).join(', ')} ` +
+        `(all sheets: ${sheets.map((s) => s.name).join(', ')}) — find out what they are and declare them in knownExtraSheets; they are not dropped silently: ${filePath}`,
     );
   }
   const rows = sheets[0]!.rows;
   const dataStartRowIndex = opts.dataStartRowIndex ?? opts.headerRowIndex + 1;
   if (rows.length < opts.headerRowIndex + 1) {
     throw new FoodStoryXlsxError(
-      `ไฟล์มีแค่ ${rows.length} แถว แต่คาดว่า header อยู่ที่แถว ${opts.headerRowIndex} (0-indexed) — ${filePath}`,
+      `the file has only ${rows.length} rows but the header is expected at row ${opts.headerRowIndex} (0-indexed) — ${filePath}`,
     );
   }
 

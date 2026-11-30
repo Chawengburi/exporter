@@ -14,13 +14,13 @@ import type { Report } from './_types.ts';
  */
 export const paymentByEmployee: Report = {
   id: 'payment_by_employee',
-  label: 'การชำระเงินตามพนักงาน',
+  label: 'การชำระเงินตามพนักงาน', // site-text: the report name on the site
   path: '/th/payment_by_employee',
   // toolbar B → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ, หลังแก้บั๊ก debounce) — ต่างจากนี้แปลว่ารายงาน
   // เปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['ชื่อ-นามสกุล', 'ชื่อเมนู', 'ราคา', 'จำนวน', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า', 'สาขา'],
+  expectedColumns: ['ชื่อ-นามสกุล', 'ชื่อเมนู', 'ราคา', 'จำนวน', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า', 'สาขา'], // site-text: the column headers of the site's file
   headerRowIndex: 1,
 };

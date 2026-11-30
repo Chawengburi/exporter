@@ -48,10 +48,10 @@ export function formatDMY(d: Date): string {
 
 export function parseDMY(s: string): Date {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s.trim());
-  if (!m) throw new OrderError(`วันที่ต้องอยู่ในรูปแบบ DD/MM/YYYY — ได้มา ${JSON.stringify(s)}`);
+  if (!m) throw new OrderError(`the date must be in DD/MM/YYYY format — got ${JSON.stringify(s)}`);
   const [, dd, mm, yyyy] = m;
   const d = utcDate(Number(yyyy), Number(mm), Number(dd));
-  if (formatDMY(d) !== s.trim()) throw new OrderError(`ไม่มีวันที่นี้อยู่จริง: ${s}`);
+  if (formatDMY(d) !== s.trim()) throw new OrderError(`this date does not exist: ${s}`);
   return d;
 }
 
@@ -83,7 +83,7 @@ export const DEFAULT_FROM_DMY = '01/01/2024';
  */
 export function lastDaysRange(n: number, today: Date): DateRange {
   if (!Number.isInteger(n) || n < 1) {
-    throw new OrderError(`--last-days ต้องเป็นจำนวนเต็มบวก (>= 1) — ได้มา ${n}`);
+    throw new OrderError(`--last-days must be a positive whole number (>= 1) — got ${n}`);
   }
   const from = new Date(today);
   from.setUTCDate(from.getUTCDate() - (n - 1));
@@ -105,7 +105,7 @@ export function resolveDateRange(opts: DateRangeOptions, today: Date): DateRange
   if (opts.lastDays !== undefined) {
     if (opts.from !== undefined || opts.to !== undefined) {
       throw new OrderError(
-        'ใช้ --last-days พร้อมกับ --from หรือ --to ไม่ได้ — เลือกอย่างใดอย่างหนึ่ง',
+        '--last-days cannot be combined with --from or --to — pick one',
       );
     }
     return lastDaysRange(opts.lastDays, today);
@@ -150,15 +150,15 @@ export type RunPlanOptions = {
  */
 export function resolveRunPlan(opts: RunPlanOptions, today: Date): RunPlan {
   if (opts.daily && opts.baseline) {
-    throw new OrderError('เลือกได้แค่ --daily หรือ --baseline อย่างใดอย่างหนึ่ง');
+    throw new OrderError('pick either --daily or --baseline, not both');
   }
 
   if (opts.daily) {
     if (opts.from !== undefined || opts.to !== undefined || opts.lastDays !== undefined) {
-      throw new OrderError('ใช้ --daily พร้อมกับ --from/--to/--last-days ไม่ได้');
+      throw new OrderError('--daily cannot be combined with --from/--to/--last-days');
     }
     if (opts.baselineIntervalDays !== undefined) {
-      throw new OrderError('--baseline-interval-days ใช้ได้เฉพาะกับ --baseline');
+      throw new OrderError('--baseline-interval-days can only be used with --baseline');
     }
     // วันที่จริงของรอบรายวันมาจากตัววางแผน (core/run-planner.ts, ADR-0008) — ตรงนี้ตัดสินแค่ชนิดรอบและ flag ที่ขัดกัน
     return { kind: 'daily', range: lastDaysRange(1, today) };
@@ -167,9 +167,9 @@ export function resolveRunPlan(opts: RunPlanOptions, today: Date): RunPlan {
   if (opts.baseline) {
     // baseline ดึงวันของข้อมูลใหม่ทีละวัน (ใบ 09, ADR-0008) — วันนี้ยังไม่ครบจึงไม่อยู่ในช่วง · ไม่สั่งช่วง = `baselineIntervalDays` วันล่าสุดถึงเมื่อวาน
     // (เจ้าของเลือก 2026-10-14 — ช่วงเดิมตั้งแต่ปี 2024 ทีละวันใช้หลายสิบชั่วโมง)
-    if (opts.lastDays !== undefined) throw new OrderError('ใช้ --baseline พร้อมกับ --last-days ไม่ได้ — ใช้ --from/--to หรือไม่ใส่ (ได้ช่วงเริ่มต้น)');
+    if (opts.lastDays !== undefined) throw new OrderError('--baseline cannot be combined with --last-days — use --from/--to, or neither (the default range)');
     if ((opts.from === undefined) !== (opts.to === undefined)) {
-      throw new OrderError('--baseline ต้องใส่ทั้ง --from และ --to หรือไม่ใส่ทั้งคู่ (ได้ช่วงเริ่มต้นถึงเมื่อวาน)');
+      throw new OrderError('--baseline needs both --from and --to, or neither (the default range up to yesterday)');
     }
     const intervalDays = opts.baselineIntervalDays ?? DEFAULT_BASELINE_INTERVAL_DAYS;
     const yesterday = addDays(today, -1);
@@ -177,14 +177,14 @@ export function resolveRunPlan(opts: RunPlanOptions, today: Date): RunPlan {
       ? { from: parseDMY(opts.from), to: parseDMY(opts.to) }
       : { from: addDays(today, -intervalDays), to: yesterday };
     if (range.to.getTime() > yesterday.getTime()) {
-      throw new OrderError(`--baseline ดึงได้ถึงเมื่อวาน (${formatDMY(yesterday)}) — วันนี้ยังไม่ครบ ได้มา --to ${formatDMY(range.to)}`);
+      throw new OrderError(`--baseline can go up to yesterday (${formatDMY(yesterday)}) — today is not complete; got --to ${formatDMY(range.to)}`);
     }
-    if (range.from.getTime() > range.to.getTime()) throw new OrderError('--from ต้องไม่หลัง --to');
+    if (range.from.getTime() > range.to.getTime()) throw new OrderError('--from must not be after --to');
     return { kind: 'baseline', range, baselineIntervalDays: intervalDays };
   }
 
   if (opts.baselineIntervalDays !== undefined) {
-    throw new OrderError('--baseline-interval-days ใช้ได้เฉพาะกับ --baseline');
+    throw new OrderError('--baseline-interval-days can only be used with --baseline');
   }
 
   return {
@@ -207,7 +207,7 @@ export function partitionForRunAll<R extends { readonly id: string; readonly dai
   const skipped: SkippedReport[] = [];
   for (const r of reports) {
     if (r.dailyOnly) {
-      skipped.push({ report: r.id, reason: 'รายงานรายวันอย่างเดียว (ADR-0003) — ดึงได้เฉพาะรอบ --daily ไม่มี back-fill' });
+      skipped.push({ report: r.id, reason: 'daily-only report (ADR-0003) — it can only be exported in the --daily round, there is no back-fill' });
     } else {
       run.push(r);
     }
@@ -237,7 +237,7 @@ function daysBetween(a: Date, b: Date): number {
  */
 export function monthChunks(range: DateRange): DateRange[] {
   if (range.to < range.from) {
-    throw new OrderError(`ช่วงวันที่กลับหัว: ${formatDMY(range.from)} → ${formatDMY(range.to)}`);
+    throw new OrderError(`the date range is upside down: ${formatDMY(range.from)} → ${formatDMY(range.to)}`);
   }
 
   const chunks: DateRange[] = [];
@@ -313,7 +313,7 @@ export function groupByYear(chunks: readonly DateRange[]): Map<number, DateRange
 
 /** ช่วงที่ครอบทุกก้อน ใช้ตั้งชื่อไฟล์รวมและใส่ใน metadata */
 export function spanOf(chunks: readonly DateRange[]): DateRange {
-  if (chunks.length === 0) throw new OrderError('ไม่มีก้อนให้คำนวณช่วง');
+  if (chunks.length === 0) throw new OrderError('no chunk to work out the range from');
   let from = chunks[0]!.from;
   let to = chunks[0]!.to;
   for (const c of chunks) {
@@ -330,19 +330,19 @@ export function spanOf(chunks: readonly DateRange[]): DateRange {
  * แล้วไฟล์รวมขาดข้อมูลโดยไม่มีอะไรฟ้อง
  */
 export function assertContiguous(chunks: readonly DateRange[], expected: DateRange): void {
-  if (chunks.length === 0) throw new OrderError('ไม่มีก้อนเลย');
+  if (chunks.length === 0) throw new OrderError('no chunk at all');
 
   const sorted = [...chunks].sort((a, b) => a.from.getTime() - b.from.getTime());
 
   if (sorted[0]!.from.getTime() !== expected.from.getTime()) {
     throw new OrderError(
-      `ก้อนแรกเริ่มที่ ${formatDMY(sorted[0]!.from)} แต่ใบสั่งขอเริ่ม ${formatDMY(expected.from)}`,
+      `the first chunk starts at ${formatDMY(sorted[0]!.from)} but the order asks for ${formatDMY(expected.from)}`,
     );
   }
   const last = sorted[sorted.length - 1]!;
   if (last.to.getTime() !== expected.to.getTime()) {
     throw new OrderError(
-      `ก้อนสุดท้ายจบที่ ${formatDMY(last.to)} แต่ใบสั่งขอจบ ${formatDMY(expected.to)}`,
+      `the last chunk ends at ${formatDMY(last.to)} but the order asks for ${formatDMY(expected.to)}`,
     );
   }
 
@@ -353,8 +353,8 @@ export function assertContiguous(chunks: readonly DateRange[], expected: DateRan
     if (gap !== 1) {
       throw new OrderError(
         gap > 1
-          ? `มีรูระหว่างก้อน: ${formatDMY(prev.to)} → ${formatDMY(cur.from)} ห่างกัน ${gap} วัน`
-          : `ก้อนทับกัน: ${formatDMY(prev.to)} กับ ${formatDMY(cur.from)}`,
+          ? `gap between chunks: ${formatDMY(prev.to)} → ${formatDMY(cur.from)}, ${gap} days apart`
+          : `chunks overlap: ${formatDMY(prev.to)} and ${formatDMY(cur.from)}`,
       );
     }
   }

@@ -121,7 +121,7 @@ node src/index.ts export --report all --daily --json
 
 **ดูผล:**
 
-- **`exporter status`** — ต่อวันของข้อมูล: มีข้อมูล / ว่าง / ล้ม / ยังไม่ได้ดึง กี่ตัว ตัวไหน + รายงาน snapshot ครบไหม
+- **`exporter status`** — ต่อวันของข้อมูล: with data / empty / failed / not fetched กี่ตัว ตัวไหน + รายงาน snapshot ครบไหม (ข้อความของ `status` เป็นภาษาอังกฤษ)
 - หน้าเว็บ: `http://localhost:8000` → workspace **Admins** → เมนู **Runs** · สำเร็จขึ้น "Successfully ran in …s" · ล้มขึ้น "Failed after …s"
 - ไฟล์ของแต่ละวัน: `exporter/data/hoteltime/daily/<YYYY-MM>/<วันของข้อมูล>/` — เปิด `_summary.txt` ก่อน
 
@@ -266,8 +266,8 @@ exporter/data/foodstory/monthly/
 | `--retry-failed เลิกใช้แล้ว` (job ของ Windmill ล้ม) | สคริปต์ใน Windmill เป็นของเก่า → แก้เนื้อหาเป็น `node src/index.ts export --report all --daily --json` (เหมือน `windmill/scripts/*.sh`) |
 | HotelTime ล้มด้วย `LoginError` | รหัสผ่านใน `.env` ผิดหรือหมดอายุ → เช็คด้วย `exporter login --check` |
 | HotelTime ล้มเพราะหน้า Welcome โหลดไม่ขึ้นจนหมดเวลา | เว็บ HotelTime ช้าหรือล่มชั่วคราว → รอบถัดไปลองซ้ำเอง |
-| `status` บอก `ยังไม่ได้ดึง` วันเก่า ๆ | เครื่องดับ/หลับ — รอบถัดไปเติมเอง ครั้งละ 3 วัน · เกินนั้นขึ้น `ขาดอีก N วัน` (รอ หรือ `--date` ทีละวัน) |
-| `status` บอก snapshot `หายถาวร เติมไม่ได้` | วันนั้นไม่มีรอบไหนถ่ายรายงาน snapshot — ดึงย้อนไม่ได้ ไม่มีอะไรให้ทำ |
+| `status` บอก `not fetched` วันเก่า ๆ | เครื่องดับ/หลับ — รอบถัดไปเติมเอง ครั้งละ 3 วัน · เกินนั้นขึ้น `N days of data behind` (รอ หรือ `--date` ทีละวัน) |
+| `status` บอก snapshot `lost for good, cannot be filled in` | วันนั้นไม่มีรอบไหนถ่ายรายงาน snapshot — ดึงย้อนไม่ได้ ไม่มีอะไรให้ทำ |
 | FoodStory ค้างรอ 5 นาทีแล้ว error | ไม่ได้กด captcha / กดเข้าสู่ระบบไม่ทัน → รันใหม่ |
 | FoodStory บอกว่า flag ใช้ไม่ได้ | ใส่ `--date` / `--baseline` / `--last-days` ซึ่ง FoodStory ไม่มี |
 | ไม่มีข้อความสรุปใน Discord | ยังไม่ตั้ง `DISCORD_WEBHOOK_URL_EXPORT` (`status` บอก) หรือรอบนั้นไม่ได้รัน · ส่งไม่ได้ดูที่ `data/_notify/discord.json` |

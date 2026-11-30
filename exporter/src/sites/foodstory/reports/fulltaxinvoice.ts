@@ -18,20 +18,20 @@ import type { Report } from './_types.ts';
  */
 export const fulltaxinvoice: Report = {
   id: 'fulltaxinvoice',
-  label: 'รายงานการออกใบกำกับภาษีเต็มรูปแทนใบกำกับภาษีอย่างย่อ',
+  label: 'รายงานการออกใบกำกับภาษีเต็มรูปแทนใบกำกับภาษีอย่างย่อ', // site-text: the report name on the site
   path: '/th/fulltaxinvoice',
   // toolbar C → ปุ่มข้อความ "Export Excel"
   exportButtonText: 'Export Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-23 — คอลัมน์ H ว่างเปล่าในไฟล์จริง (ไม่ได้ใช้)
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'เลขที่', 'วัน เดือน ปี', 'เลขรหัสประจำเครื่องบันทึกการเก็บเงินที่อธิบดีกำหนดPOS ID',
     'เลขที่ใบกำกับภาษี(เต็มรูป)Document No', 'ชื่อผู้ซื้อสินค้า/ผู้รับบริการ',
     'เลขประจำตัวผู้เสียภาษีอากรของผู้ซื้อสินค้า / ผู้รับบริการ', 'สถานประกอบการ', '',
     'มูลค่าสินค้าหรือบริการ', 'จำนวนเงินภาษีมูลค่าเพิ่ม', 'จำนวนเงินรวม',
     'หมายเหตุ : ออกแทนใบกำกับภาษี เลขที่',
-  ],
+  ], // site-text-end
   headerRowIndex: 6,
   dataStartRowIndex: 8, // ข้าม row 7 ที่เป็นกล่องลอย ๆ ไม่ใช่ข้อมูล (โครงเดียวกับ outputtax)
-  totalRowMarkers: ['รวม'],
+  totalRowMarkers: ['รวม'], // site-text: how the site labels a total row
 };

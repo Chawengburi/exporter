@@ -22,17 +22,17 @@ import type { Report } from './_types.ts';
  */
 export const invMovement: Report = {
   id: 'inv_movement',
-  label: 'ความเคลื่อนไหวสินค้าในคลัง',
+  label: 'ความเคลื่อนไหวสินค้าในคลัง', // site-text: the report name on the site
   path: '/th/inventory/inv_movement/',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — คอลัมน์สุดท้ายเป็นสตริงว่างจริง (มี header เปล่า
   // ต่อท้ายในไฟล์จริง ไม่ใช่ความผิดพลาดตอน parse) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่', 'เวลา', 'รหัสวัตถุดิบ', 'สินค้าคงคลัง', 'หน่วยหลัก / หน่วยรีสต็อก', 'เหตุการณ์',
     'ปริมาณก่อนเปลี่ยน', 'ปริมาณที่เปลี่ยนแปลง', 'ปริมาณหลังเปลี่ยน', 'ราคาก่อนเปลี่ยน',
     'ราคาที่เปลี่ยนแปลง', 'ราคาหลังเปลี่ยน', 'ผู้แก้ไข', 'หมายเหตุ', 'สาขา', '',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

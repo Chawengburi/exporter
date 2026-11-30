@@ -81,8 +81,8 @@ export async function waitForInFlightToSettle(
   while (tracker.pendingPaths().length > 0) {
     if (Date.now() >= deadlineAt) {
       throw new InFlightError(
-        `request ของหน้าเว็บยังไม่จบภายใน ${timeoutMs / 1000} วินาที: ` +
-          `${tracker.pendingPaths().join(', ')} — ไปต่อไม่ได้ เพราะเมื่อมันจบจะเขียน session ทับช่วงวันที่ที่ตั้ง`,
+        `a request of the page did not finish within ${timeoutMs / 1000} seconds: ` +
+          `${tracker.pendingPaths().join(', ')} — cannot go on, because when it finishes it will overwrite the session date range that was set`,
       );
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
@@ -107,7 +107,7 @@ export async function settlePageRequests(
 ): Promise<void> {
   const tracker = trackers.get(page);
   if (!tracker) {
-    throw new InFlightError('page นี้ไม่มี in-flight tracker — ต้องสร้างผ่าน openSession() (หรือเรียก installInFlightTracker เอง)');
+    throw new InFlightError('this page has no in-flight tracker — create it through openSession() (or call installInFlightTracker yourself)');
   }
   await waitForInFlightToSettle(tracker, timeoutMs, pollMs);
 }

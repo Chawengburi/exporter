@@ -61,7 +61,7 @@ test('loadUploaderSetup: ขาดแค่ตัวเดียว → บร�
   process.env.UPLOADER_EMAIL = 'bot@example.invalid';
   assert.throws(
     () => loadUploaderSetup(),
-    (err: unknown) => err instanceof UploaderConfigError && err.message.split('\n')[0] === 'ยังไม่ได้ตั้ง UPLOADER_PASSWORD',
+    (err: unknown) => err instanceof UploaderConfigError && err.message.split('\n')[0] === 'UPLOADER_PASSWORD not set',
   );
 });
 

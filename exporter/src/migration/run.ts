@@ -139,22 +139,22 @@ export async function runMigrateLegacy(opts: MigrateOptions): Promise<number> {
   await writeFile(planPath, `${JSON.stringify({ summary, ...plan }, null, 1)}\n`, 'utf8');
 
   if (!opts.json) {
-    console.log(`${chalk.dim('ไฟล์เดิมทั้งหมด')}      ${summary.files}`);
-    console.log(`${chalk.dim('จะก๊อปเข้าคลัง')}       ${summary.copies}  (${mb(summary.copyBytes)})`);
-    console.log(`${chalk.dim('สำเนาซ้ำ ไม่ต้องก๊อป')}  ${summary.duplicates}  (${mb(summary.duplicateBytes)} — เนื้อหาเหมือนไฟล์ที่ก๊อปทุก byte)`);
-    console.log(`${chalk.dim('มีอยู่ในคลังแล้ว')}     ${summary.alreadyThere}`);
-    console.log(`${chalk.dim('ไฟล์จุกจิก ไม่ย้าย')}   ${summary.ignored}`);
+    console.log(`${chalk.dim('old files, all')}         ${summary.files}`);
+    console.log(`${chalk.dim('to be copied into data/')} ${summary.copies}  (${mb(summary.copyBytes)})`);
+    console.log(`${chalk.dim('duplicates, not copied')} ${summary.duplicates}  (${mb(summary.duplicateBytes)} — byte for byte the same as a file that is copied)`);
+    console.log(`${chalk.dim('already in data/')}      ${summary.alreadyThere}`);
+    console.log(`${chalk.dim('incidental, not moved')} ${summary.ignored}`);
     console.log(`${summary.conflicts > 0 ? chalk.red('conflict') : chalk.dim('conflict')}             ${summary.conflicts}`);
-    console.log(`${chalk.dim('แผนเต็ม')}             ${path.relative(root, planPath)}`);
+    console.log(`${chalk.dim('full plan')}              ${path.relative(root, planPath)}`);
   }
 
   if (!opts.apply) {
     if (opts.json) console.log(JSON.stringify({ ok: true, code: 'planned', applied: false, summary, planPath }, null, 2));
-    else console.log(chalk.dim('\nยังไม่ได้ก๊อปอะไร — ตรวจแผนแล้วรันซ้ำด้วย --apply'));
+    else console.log(chalk.dim('\nnothing copied yet — check the plan and run again with --apply'));
     return 0;
   }
   if (plan.conflicts.length > 0) {
-    const text = 'มีปลายทางที่มีไฟล์อยู่แล้วแต่เนื้อหาไม่ตรง — ไม่ก๊อปอะไรเลย ดูรายการ conflicts ในแผน';
+    const text = 'some targets already hold a file with different content — nothing is copied; see the conflicts list in the plan';
     if (opts.json) console.log(JSON.stringify({ ok: false, code: 'conflicts', text, planPath }, null, 2));
     else console.error(chalk.red(`✘ ${text}`));
     return 1;
@@ -168,7 +168,7 @@ export async function runMigrateLegacy(opts: MigrateOptions): Promise<number> {
     if ((await sha256File(dest)) !== shaOf.get(from)) {
       // ลบเฉพาะไฟล์ที่เพิ่งก๊อปเองในรอบนี้ (COPYFILE_EXCL รับประกันว่าไม่มีของเดิมอยู่) — ไม่งั้นรอบหน้าจะเห็นเป็น conflict ถาวร
       await rm(dest, { force: true });
-      throw new Error(`sha256 หลังก๊อปไม่ตรง: ${from} → ${to} — ต้นฉบับยังอยู่ครบ รันซ้ำได้`);
+      throw new Error(`sha256 after the copy does not match: ${from} → ${to} — the original is intact, you can run again`);
     }
   }
   const records = await writeDayRecords(root, manifests, plan);
@@ -183,13 +183,13 @@ export async function runMigrateLegacy(opts: MigrateOptions): Promise<number> {
   if (opts.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
-    console.log(`\n${chalk.green('✔')} ก๊อปแล้ว ${summary.copies} ไฟล์ · สร้างบันทึกผลรอบของวันที่ย้ายมา ${records} วัน`);
+    console.log(`\n${chalk.green('✔')} copied ${summary.copies} files · wrote the round record of ${records} moved days`);
     if (missing.length === 0) {
-      console.log(`${chalk.green('✔')} ทุกไฟล์เดิมมีเนื้อหาตรงกับไฟล์ในคลังอย่างน้อยหนึ่งไฟล์ — ไม่มีอะไรหาย`);
-      console.log(chalk.dim('โฟลเดอร์เดิมยังอยู่ครบ — หลังเปิดดูคลัง data/ แล้วพอใจ ลบเองได้ด้วย (ใน exporter/):'));
+      console.log(`${chalk.green('✔')} every old file has content that matches at least one file in data/ — nothing is lost`);
+      console.log(chalk.dim('the old folders are all still there — once you have looked at data/ and are happy, you can delete them yourself (in exporter/):'));
       console.log(chalk.dim('  rm -rf downloads-archive/20* downloads/foodstory downloads/raw downloads/*.csv'));
     } else {
-      console.error(chalk.red(`✘ ${missing.length} ไฟล์เดิมไม่มีในคลัง — อย่าลบโฟลเดอร์เดิม ดู missing ใน --json`));
+      console.error(chalk.red(`✘ ${missing.length} old files are not in data/ — do not delete the old folders; see missing in --json`));
     }
   }
   return missing.length === 0 ? 0 : 1;

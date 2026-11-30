@@ -12,12 +12,12 @@ import type { Report } from './_types.ts';
  */
 export const inventorySupplier: Report = {
   id: 'supplier',
-  label: 'ผู้จัดจำหน่าย',
+  label: 'ผู้จัดจำหน่าย', // site-text: the report name on the site
   path: '/th/inventory/supplier',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['ผู้จัดจำหน่าย', 'ชื่อ', 'หน่วย', 'ค่าใช้จ่ายต่อหน่วย', 'จำนวน', 'ค่าใช้จ่ายสุทธิ', 'สาขา'],
+  expectedColumns: ['ผู้จัดจำหน่าย', 'ชื่อ', 'หน่วย', 'ค่าใช้จ่ายต่อหน่วย', 'จำนวน', 'ค่าใช้จ่ายสุทธิ', 'สาขา'], // site-text: the column headers of the site's file
   headerRowIndex: 1,
 };

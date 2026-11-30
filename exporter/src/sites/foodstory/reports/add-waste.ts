@@ -12,15 +12,15 @@ import type { Report } from './_types.ts';
  */
 export const addWaste: Report = {
   id: 'add_waste',
-  label: 'การตัดของเสียหาย',
+  label: 'การตัดของเสียหาย', // site-text: the report name on the site
   path: '/th/inventory/add_waste',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่', 'เวลา', 'รหัสวัตถุดิบ', 'ชื่อ', 'หน่วย', 'จำนวนก่อนเสียหาย', 'จำนวนเสียหาย',
     'มูลค่าความเสียหาย', 'สาขา', 'หมายเหตุ',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

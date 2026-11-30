@@ -23,19 +23,19 @@ import type { Report } from './_types.ts';
  */
 export const salebybilldetail: Report = {
   id: 'salebybilldetail',
-  label: 'ยอดขายตามรายละเอียดบิล',
+  label: 'ยอดขายตามรายละเอียดบิล', // site-text: the report name on the site
   path: '/th/salebybilldetail',
   // toolbar B → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่ชำระเงิน', 'เวลาที่ชำระเงิน', 'หมายเลขใบเสร็จ / ID', 'INV. No', 'รหัสถาดเก็บเงิน',
     'รหัสเมนู', 'ชื่อเมนู', 'ประเภทการสั่ง', 'จำนวน', 'ราคาต่อหน่วย', 'ยอดก่อนลด', 'ส่วนลดสินค้า',
     'ส่วนลดสินค้า %', 'ราคาสุทธิ', 'ประเภทภาษีของรายการ', 'ช่องทาง', 'โต๊ะ', 'ชื่อลูกค้า',
     'เบอร์โทรศัพท์', 'ประเภทการชำระเงิน', 'วิธีบันทึกรายการชำระ', 'รหัสชำระเงินแบบกำหนดเอง',
     'หมายเหตุ', 'ประเภทโปรโมชั่น', 'กลุ่ม', 'หมวดสินค้า', 'เปิดบิลโดย', 'ปิดบิลโดย', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };
 

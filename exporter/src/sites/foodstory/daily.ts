@@ -31,8 +31,8 @@ import { login, openSession } from './session.ts';
  * (ใบ 02) · ไม่มีงาน = จบโดยไม่ login (ไม่ต้องกด captcha) · รอบรายเดือนยังเป็นแบบเดิม (export.ts)
  */
 
-const SESSION_FILTER = 'ช่วงวันที่ระดับ session (วันขาย)';
-const SESSION_FILTER_NOTE = 'FoodStory กรองทุกรายงานด้วยช่วงวันที่ของ session ที่ตั้งครั้งเดียวต่อรอบ (สเปกต้นทาง §4.2) — รายงาน snapshot ไม่กรองตามวัน';
+const SESSION_FILTER = 'session-level date range (sales day)';
+const SESSION_FILTER_NOTE = 'FoodStory filters every report by the session date range, set once per round (source spec §4.2) — snapshot reports are not filtered by day';
 
 /** ผลของรายงานหนึ่งตัวในวันหนึ่ง พร้อมว่าไปลงโฟลเดอร์ไหน */
 type Done = { readonly step: ReportStep; readonly result: FoodStoryReportResult; readonly fetchedAt: Date };
@@ -49,7 +49,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
     };
 
     if (opts.reportId !== 'all' && !ALL_IDS.includes(opts.reportId)) {
-      console.error(`ไม่รู้จักรายงาน "${opts.reportId}"`);
+      console.error(`unknown report "${opts.reportId}"`);
       return 1;
     }
     const planned: PlannedReport[] = plannedReports().filter((r) => opts.reportId === 'all' || r.id === opts.reportId);
@@ -61,7 +61,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
         const record = await readRunRecord(folderOf(day));
         if (record !== null) folders.push({ day, record });
       } catch (err) {
-        warnings.push(`อ่าน _run.json ของวัน ${day} ไม่ได้ (${(err as Error).message.split('\n')[0]}) — ถือว่าวันนั้นยังไม่ได้ดึง`);
+        warnings.push(`could not read the _run.json of ${day} (${(err as Error).message.split('\n')[0]}) — treating that day as not fetched yet`);
       }
     }
     const plan = planDailyRun({ now, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive });
@@ -70,7 +70,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
     if (!opts.json) for (const w of warnings) console.log(`⚠ ${w}`);
 
     if (steps.length === 0) {
-      const text = 'ไม่มีงานค้าง — รายงานของวันที่ถึงกำหนดและรายงาน snapshot ของวันนี้ได้ครบแล้ว ไม่ต้อง login';
+      const text = "nothing left to do — the reports of the days that are due and today's snapshot reports are complete; no login needed";
       if (opts.json) console.log(JSON.stringify({ ok: true, code: 'nothing_to_do', text, warnings, outDirs: [] }, null, 2));
       else console.log(`✔ ${text}`);
       return 0;
@@ -114,12 +114,12 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
     if (loginError !== null) {
       await closeSessionWithTimeout(session);
       for (const f of loginFailedSteps(steps, loginError)) done.push({ step: f.step, result: failed(f.step, f.error), fetchedAt: new Date() });
-      if (!opts.json) console.error(`✘ login ไม่สำเร็จ — บันทึกงาน ${done.length} รายการเป็นล้ม (รอบถัดไปลองใหม่เอง)`);
+      if (!opts.json) console.error(`✘ login failed — ${done.length} jobs recorded as failed (the next round tries again by itself)`);
       return await finish(opts, cfg, done, folderOf, today, warnings, now, 'login_failed');
     }
 
     try {
-      if (!opts.json) console.log(`✔ login สำเร็จ — งาน ${todo} รายการ`);
+      if (!opts.json) console.log(`✔ login succeeded — ${todo} jobs`);
       let range: DateRange | null = null;
       let rangeError: string | null = null; // ตั้งช่วงไม่สำเร็จ = ทุกรายงานของช่วงนั้นล้ม (ไม่ export ผิดช่วง)
       let onReservationHost = false;
@@ -130,10 +130,10 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
           const r = range;
           // ช่วงไม่ขึ้นตามที่พิมพ์ = ตั้งใหม่ทั้งขั้น (resetSessionDateRange เปิด salebysumdate ใหม่) — ดู DateRangeNotAppliedError
           const outcome = await retry(
-            () => resetSessionDateRange(page, cfg, r), `ตั้งช่วง ${step.day}`,
+            () => resetSessionDateRange(page, cfg, r), `set range ${step.day}`,
             (err) => err instanceof DateRangeNotAppliedError || isTransientOnSamePage(err),
           );
-          rangeError = outcome.ok ? null : `ตั้งช่วงวันที่ ${step.day} ไม่สำเร็จ: ${redactError(outcome.error, redact)}`;
+          rangeError = outcome.ok ? null : `setting the date range ${step.day} failed: ${redactError(outcome.error, redact)}`;
           continue;
         }
         const staging = path.join(cfg.downloadDir, step.kind === 'reservation' ? RESERVATION_ID : step.report);
@@ -145,7 +145,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
           onReservationHost = true;
           result = outcome.ok ? outcome.value : failed(step, redactError(outcome.error, redact));
         } else if (rangeError !== null || range === null) {
-          result = failed(step, rangeError ?? 'ยังไม่ได้ตั้งช่วงวันที่');
+          result = failed(step, rangeError ?? 'the date range was not set');
         } else {
           const r = range;
           const report = REPORTS.find((x) => x.id === step.report);
@@ -157,8 +157,8 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
         }
         done.push({ step, result, fetchedAt: new Date() });
         if (!opts.json) {
-          const tail = result.status === 'failed' ? (result.note ?? '') : `${String(result.rowsExported ?? '-').padStart(6)} แถว`;
-          const label = step.kind === 'report' && step.periodClose ? `${result.id} (snapshot ปิดงวด)` : result.id;
+          const tail = result.status === 'failed' ? (result.note ?? '') : `${String(result.rowsExported ?? '-').padStart(6)} rows`;
+          const label = step.kind === 'report' && step.periodClose ? `${result.id} (period-close snapshot)` : result.id;
           console.log(`[${done.length}/${todo}] ${step.day}  ${result.status.padEnd(9)} ${label.padEnd(28)} ${tail.split('\n')[0]}`);
         }
       }
@@ -170,7 +170,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
   } catch (err) {
     const text = redactError(err, redact);
     if (opts.json) console.log(JSON.stringify({ ok: false, code: 'export_failed', text }, null, 2));
-    else console.error(`✘ ไม่สำเร็จ\n${text}`);
+    else console.error(`✘ failed\n${text}`);
     return 1;
   }
 }
@@ -283,8 +283,8 @@ async function finish(
   if (opts.json) {
     console.log(JSON.stringify({ ok: failedCount === 0, code, reports: outcomes, warnings, outDirs }, null, 2));
   } else {
-    console.log(`\nสำเร็จ ${outcomes.length - failedCount}/${outcomes.length} — ล้ม ${failedCount}`);
-    for (const d of outDirs) console.log(`ไฟล์อยู่ที่ ${path.relative(cfg.dataDir, d)}/ (สรุปใน _summary.txt)`);
+    console.log(`\nsucceeded ${outcomes.length - failedCount}/${outcomes.length} — failed ${failedCount}`);
+    for (const d of outDirs) console.log(`files in ${path.relative(cfg.dataDir, d)}/ (summary in _summary.txt)`);
     for (const w of warnings) console.log(`⚠ ${w}`);
   }
   return exitCodeFor(outcomes);

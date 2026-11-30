@@ -173,15 +173,15 @@ test('--date ดึงรายงานตามวันทุกตัวข�
 });
 
 test('🔴 --date ปฏิเสธวันที่ยังไม่ถึงกำหนด: วันนี้ วันอนาคต และเมื่อวานก่อน 07:00 เวลาไทย · ปฏิเสธรูปแบบที่ไม่ใช่ YYYY-MM-DD', () => {
-  assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '2026-10-14' }), /ยังไม่ถึงกำหนด/);
-  assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '2026-10-20' }), /ยังไม่ถึงกำหนด/);
-  assert.throws(() => planDateRun({ now: new Date('2026-10-13T23:00:00Z'), reports: REPORTS, day: '2026-10-13' }), /ยังไม่ถึงกำหนด/);
+  assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '2026-10-14' }), /is not due yet/);
+  assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '2026-10-20' }), /is not due yet/);
+  assert.throws(() => planDateRun({ now: new Date('2026-10-13T23:00:00Z'), reports: REPORTS, day: '2026-10-13' }), /is not due yet/);
   assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '13/10/2026' }), /YYYY-MM-DD/);
   assert.throws(() => planDateRun({ now: NOON_14, reports: REPORTS, day: '2026-02-30' }), /YYYY-MM-DD/);
 });
 
 test('--date กับรายงาน snapshot ตัวเดียว — ไม่มีอะไรให้ดึง (snapshot ของวันที่ผ่านไปแล้วดึงไม่ได้) ล้มดัง ๆ', () => {
-  assert.throws(() => planDateRun({ now: NOON_14, reports: [{ id: 'arrivals', family: 'picture' }], day: '2026-10-10' }), /รายงาน snapshot/);
+  assert.throws(() => planDateRun({ now: NOON_14, reports: [{ id: 'arrivals', family: 'picture' }], day: '2026-10-10' }), /snapshot report/);
 });
 
 test('🔴 วันเริ่มใช้งานอยู่ในอนาคต (เช่น พิมพ์ปีผิด) — ไม่ดึงรายงานตามวัน และบอกให้รู้ ไม่หยุดเก็บข้อมูลเงียบ ๆ', () => {
@@ -275,8 +275,8 @@ test('คำเตือนวันขาดเกินเพดานแน�
   const plan = { perDay: [], pictures: [], refreshes: [], periodCloses: [], backlogDays: 4, goLiveMissing: false, goLiveInFuture: false, failingCloses: [] };
   const [hoteltime] = planWarnings(plan, '2026-10-01', { dateOption: true });
   const [foodstory] = planWarnings(plan, '2026-10-01', { dateOption: false });
-  assert.match(hoteltime!, /ยังขาดอีก 4 วัน.*--date/);
-  assert.match(foodstory!, /ยังขาดอีก 4 วัน/);
+  assert.match(hoteltime!, /4 more days of data are missing.*--date/);
+  assert.match(foodstory!, /4 more days of data are missing/);
   assert.doesNotMatch(foodstory!, /--date/);
 });
 
@@ -309,7 +309,7 @@ test('🔴 baseline: รายงานตามวันทุกตัว × �
     { report: 'reservations-search', day: '2026-10-13' }, { report: 'postings', day: '2026-10-13' },
   ]);
   assert.deepEqual(plan.skipped.map((s) => s.report), ['arrivals', 'trial-balance']);
-  assert.match(plan.skipped[0]!.reason, /รายงาน snapshot/);
+  assert.match(plan.skipped[0]!.reason, /snapshot report/);
 });
 
 test('baseline วันเดียวก็ได้ — ทุกรายงานตามวันของวันนั้น (ไม่รับภาพรวมของที่เก็บข้อมูลเลย: ดึงวันที่เคยดึงแล้วใหม่หมดคือหน้าที่ของมัน)', () => {

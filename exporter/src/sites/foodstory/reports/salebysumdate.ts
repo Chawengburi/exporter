@@ -11,19 +11,19 @@ import type { Report } from './_types.ts';
  */
 export const salebysumdate: Report = {
   id: 'salebysumdate',
-  label: 'ยอดขายรวมตามวัน',
+  label: 'ยอดขายรวมตามวัน', // site-text: the report name on the site
   path: '/th/salebysumdate',
   // toolbar B → ปุ่มข้อความ "Excel" (ต่างจาก toolbar C/D ที่เป็น "Export Excel")
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-23 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่', 'ยอดก่อนลด', 'ส่วนลดสินค้า', 'ส่วนลดบิล', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า',
     'ค่าบริการ', 'ยอดก่อนภาษี ยอดรวม + ค่าบริการ', 'ภาษี',
     'มูลค่า Voucher มูลค่า Voucher มีโอกาสที่จะมากกว่ายอดรวมทั้งบิล ส่วนลดที่ใช้ได้สูงสุดจึงเป็นยอดรวมของบิล',
     'ส่วนลด Voucher', 'ยอดปัดเศษ', 'ค่าจัดส่ง',
     'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี', 'ทิป', 'คืนเงิน',
     'จำนวนบิล', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

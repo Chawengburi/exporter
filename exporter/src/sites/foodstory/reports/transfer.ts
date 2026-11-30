@@ -13,15 +13,15 @@ import type { Report } from './_types.ts';
  */
 export const transfer: Report = {
   id: 'transfer',
-  label: 'รายงานจัดสินค้าส่ง',
+  label: 'รายงานจัดสินค้าส่ง', // site-text: the report name on the site
   path: '/th/inventory/transfer',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'สาขาส่งสินค้า', 'สาขารับสินค้า', 'รหัสวัตถุดิบ', 'รายการสินค้า', 'จำนวน', 'หน่วย',
     'เลขที่เอกสารจากระบบเรา', 'Due date',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

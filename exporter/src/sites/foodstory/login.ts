@@ -29,9 +29,9 @@ export async function runFoodStoryLoginCheck(opts: LoginCheckOptions): Promise<n
       if (opts.json) {
         console.log(JSON.stringify({ ok: true, code: 'login_ok', target: cfg.baseUrl, headless, elapsedMs }, null, 2));
       } else {
-        console.log(`${chalk.dim('เป้าหมาย')}  ${cfg.baseUrl}`);
-        console.log(`${chalk.dim('โหมด')}      ${headless ? 'headless' : 'headful'}`);
-        console.log(`${chalk.dim('ล็อกอิน')}   ${chalk.green('✔ สำเร็จ')} ใน ${(elapsedMs / 1000).toFixed(1)} วินาที`);
+        console.log(`${chalk.dim('target')}  ${cfg.baseUrl}`);
+        console.log(`${chalk.dim('mode')}      ${headless ? 'headless' : 'headful'}`);
+        console.log(`${chalk.dim('login')}   ${chalk.green('✔ succeeded')} in ${(elapsedMs / 1000).toFixed(1)} seconds`);
       }
       return 0;
     } finally {
@@ -43,7 +43,7 @@ export async function runFoodStoryLoginCheck(opts: LoginCheckOptions): Promise<n
     if (opts.json) {
       console.log(JSON.stringify({ ok: false, code: isConfig ? 'config' : 'login_failed', text }, null, 2));
     } else {
-      console.error(`${chalk.red('✘ ไม่สำเร็จ')}\n${text}`);
+      console.error(`${chalk.red('✘ failed')}\n${text}`);
     }
     return 1;
   }

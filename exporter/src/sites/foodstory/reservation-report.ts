@@ -50,7 +50,7 @@ import type { DateRange } from '../../core/order.ts';
  */
 
 export const ID = 'reservation-report';
-export const LABEL = 'การจองโต๊ะ';
+export const LABEL = 'การจองโต๊ะ'; // site-text: the name of the sidebar link on the site
 export const HOST = 'https://manage.foodstory.co';
 export const PATH = '/th/reservation-report';
 
@@ -85,18 +85,18 @@ export async function navigateToReservationReport(page: Page, ownerBaseUrl: stri
   await page.goto(`${ownerBaseUrl}/th/summary`);
   if ((await page.locator('input[name="password"]').count()) > 0) {
     throw new ReservationReportError(
-      `ยังไม่ได้ login เข้า owner.foodstory.co (เจอฟอร์ม login ที่ ${page.url()}) — ฟังก์ชันนี้ต้องมี ` +
-        'session ที่ login ค้างอยู่แล้วเท่านั้น ไม่ได้ login ให้เอง',
+      `not logged in to owner.foodstory.co (found the login form at ${page.url()}) — this function needs ` +
+        'a session that is already logged in; it does not log in by itself',
     );
   }
 
-  const link = page.locator('a', { hasText: 'จองโต๊ะ' }).first();
+  const link = page.locator('a', { hasText: 'จองโต๊ะ' /* site-text: part of the sidebar link name */ }).first();
   await link.click();
   await page.waitForTimeout(1500);
 
   if (!page.url().startsWith(HOST)) {
     throw new ReservationReportError(
-      `คลิกลิงก์ sidebar "การจองโต๊ะ" แล้วแต่ไม่ไปถึง ${HOST} จริง — อยู่ที่ ${page.url()} แทน`,
+      `clicked the sidebar link "${LABEL}" but did not really reach ${HOST} — it is at ${page.url()} instead`,
     );
   }
 }
@@ -124,7 +124,7 @@ export function monthDiff(a: MonthPos, b: MonthPos): number {
 export function endDayPanel(from: MonthPos, to: MonthPos): PanelSide {
   const diff = monthDiff(from, to);
   if (diff < 0) {
-    throw new ReservationReportError(`วันสิ้นสุด (${to.year}-${to.month}) อยู่ก่อนวันเริ่ม (${from.year}-${from.month})`);
+    throw new ReservationReportError(`the end date (${to.year}-${to.month}) is before the start date (${from.year}-${from.month})`);
   }
   return diff === 0 ? 'left' : 'right';
 }
@@ -144,11 +144,11 @@ async function readPanelMonth(page: Page, side: PanelSide): Promise<MonthPos> {
   const text = ((await header.textContent()) ?? '').trim();
   const m = /(\d{4})\s+([A-Za-z]+)/.exec(text);
   if (!m) {
-    throw new ReservationReportError(`อ่าน header ปฏิทิน panel "${side}" ไม่ได้ — ได้ข้อความ "${text}"`);
+    throw new ReservationReportError(`could not read the calendar header of panel "${side}" — got the text "${text}"`);
   }
   const month = MONTH_NAMES.indexOf(m[2]!) + 1;
   if (month === 0) {
-    throw new ReservationReportError(`ไม่รู้จักชื่อเดือน "${m[2]}" ใน header ปฏิทิน (panel "${side}")`);
+    throw new ReservationReportError(`unknown month name "${m[2]}" in the calendar header (panel "${side}")`);
   }
   return { year: Number(m[1]), month };
 }
@@ -175,16 +175,16 @@ async function navigatePanelToMonth(page: Page, side: PanelSide, target: MonthPo
     const cls = (await arrow.first().getAttribute('class')) ?? '';
     if ((await arrow.count()) === 0 || cls.includes('is-disabled')) {
       throw new ReservationReportError(
-        `ปุ่มเลื่อนเดือนปฏิทิน (${direction}, panel "${side}") กดต่อไม่ได้ (ติด disabled) ก่อนถึง ` +
-          `เดือนเป้าหมาย ${target.year}-${target.month} — อยู่ที่ ${current.year}-${current.month}`,
+        `the calendar month button (${direction}, panel "${side}") cannot be pressed any more (disabled) before reaching ` +
+          `the target month ${target.year}-${target.month} — it is at ${current.year}-${current.month}`,
       );
     }
     await arrow.first().click();
     await page.waitForTimeout(200);
   }
   throw new ReservationReportError(
-    `เลื่อนปฏิทิน panel "${side}" ไม่ถึงเดือนเป้าหมาย ${target.year}-${target.month} ภายใน ` +
-      `${MAX_CALENDAR_NAV_STEPS} ครั้ง`,
+    `could not move the calendar of panel "${side}" to the target month ${target.year}-${target.month} within ` +
+      `${MAX_CALENDAR_NAV_STEPS} steps`,
   );
 }
 
@@ -196,7 +196,7 @@ async function clickCalendarDay(page: Page, side: PanelSide, day: number): Promi
     .filter({ hasText: new RegExp(`^\\s*${day}\\s*$`) });
 
   if ((await cell.count()) === 0) {
-    throw new ReservationReportError(`หา day cell "${day}" ใน panel "${side}" ไม่เจอ (อาจถูก disabled)`);
+    throw new ReservationReportError(`could not find day cell "${day}" in panel "${side}" (it may be disabled)`);
   }
   await cell.first().click();
 }
@@ -224,7 +224,7 @@ export function formatDMYShortYear(d: Date): string {
 export async function setReservationDateRange(page: Page, range: DateRange): Promise<void> {
   assertControlAllowed(ALLOWED_CONTROLS, CONTROL_DATE_RANGE_CALENDAR, ID);
 
-  await page.locator('input[placeholder="ตั้งแต่วันที่"]').click();
+  await page.locator('input[placeholder="ตั้งแต่วันที่"]').click(); // site-text: the placeholder of the site's date field
   await page.waitForTimeout(400);
 
   const fromPos: MonthPos = { year: range.from.getUTCFullYear(), month: range.from.getUTCMonth() + 1 };
@@ -240,14 +240,14 @@ export async function setReservationDateRange(page: Page, range: DateRange): Pro
   await clickCalendarDay(page, endPanel, range.to.getUTCDate());
   await page.waitForTimeout(500);
 
-  const startValue = await page.locator('input[placeholder="ตั้งแต่วันที่"]').inputValue();
-  const endValue = await page.locator('input[placeholder="ถึงวันที่"]').inputValue();
+  const startValue = await page.locator('input[placeholder="ตั้งแต่วันที่"]').inputValue(); // site-text: see above
+  const endValue = await page.locator('input[placeholder="ถึงวันที่"]').inputValue(); // site-text: see above
   const expectedStart = formatDMYShortYear(range.from);
   const expectedEnd = formatDMYShortYear(range.to);
   if (startValue !== expectedStart || endValue !== expectedEnd) {
     throw new ReservationReportError(
-      `ตั้งช่วงวันที่แล้วแต่ค่าที่อ่านได้ไม่ตรงที่คาด — คาด ${expectedStart} ถึง ${expectedEnd} ` +
-        `ได้จริง ${startValue} ถึง ${endValue}`,
+      `set the date range but the values read are not as expected — expected ${expectedStart} to ${expectedEnd} ` +
+        `actually ${startValue} to ${endValue}`,
     );
   }
 }
@@ -256,7 +256,7 @@ export type ReservationDownloadResult =
   | { readonly status: 'ok'; readonly destPath: string }
   | { readonly status: 'empty' };
 
-const EMPTY_TOAST_TEXT = 'ไม่มีข้อมูลการจองให้ส่งออกตามตัวกรองปัจจุบัน';
+const EMPTY_TOAST_TEXT = 'ไม่มีข้อมูลการจองให้ส่งออกตามตัวกรองปัจจุบัน'; // site-text: the message of the site's 'nothing to export' toast
 
 /**
  * กด dropdown "ดาวน์โหลด" แล้วเลือก "Excel" — 🔴 ต้อง race ระหว่าง download event กับ toast

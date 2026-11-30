@@ -105,8 +105,8 @@ export async function login(
   const mode = selectLoginMode({ hasSolver: solver != null, headless: session.headless });
   if (mode === 'cannot-solve') {
     throw new LoginError(
-      `ไม่มีคีย์ 2captcha (${TWOCAPTCHA_KEY_ENV}) และเบราว์เซอร์ไม่มีหน้าจอ (headless) — ไม่มีใครแก้ reCAPTCHA ได้ · ` +
-        `ตั้ง ${TWOCAPTCHA_KEY_ENV} ใน exporter/.env หรือรันใหม่ด้วย --headful แล้วแก้ captcha เอง`,
+      `no 2captcha key (${TWOCAPTCHA_KEY_ENV}) and the browser has no screen (headless) — nobody can solve the reCAPTCHA · ` +
+        `set ${TWOCAPTCHA_KEY_ENV} in exporter/.env or run again with --headful and solve the captcha yourself`,
     );
   }
 
@@ -120,7 +120,7 @@ export async function login(
     await waitForHumanToPassLogin(page);
   } else {
     // cannot-solve โยนไปแล้วก่อนเปิดหน้าเว็บ — มาถึงตรงนี้ = มีเส้นทางใหม่ที่ยังไม่ได้จัดการ: ล้มดัง ๆ ไม่ตกไปรอคน 5 นาทีเงียบ ๆ (code review ใบ 03)
-    throw new LoginError(`เส้นทาง login ที่ยังไม่ได้จัดการ: ${mode}`);
+    throw new LoginError(`login path not handled: ${mode}`);
   }
 
   await waitForUrlToSettle(page);
@@ -169,7 +169,7 @@ async function solveCaptchaAndSubmit(page: Page, solver: CaptchaSolver, timeoutM
       { attempts: DEFAULT_SOLVE_ATTEMPTS },
     );
   } catch (err) {
-    throw new LoginError(`แก้ captcha อัตโนมัติไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
+    throw new LoginError(`automatic captcha solving failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   await (kind === 'turnstile' ? injectTurnstileToken(page, token) : injectRecaptchaToken(page, token));
@@ -239,20 +239,20 @@ async function submitLoginForm(page: Page): Promise<void> {
   await page
     .waitForFunction(
       () => {
-        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'เข้าสู่ระบบ');
+        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'เข้าสู่ระบบ'); // site-text: the login button of the site
         return btn != null && !(btn as HTMLButtonElement).disabled;
       },
       { timeout: SUBMIT_BUTTON_ENABLE_TIMEOUT_MS },
     )
     .catch(() => undefined);
-  await page.getByRole('button', { name: 'เข้าสู่ระบบ', exact: true }).click();
+  await page.getByRole('button', { name: 'เข้าสู่ระบบ', exact: true }).click(); // site-text: the login button of the site
 }
 
 /** รอให้คนแก้ reCAPTCHA + กด submit เองจนฟอร์มรหัสผ่านหายไป (เส้นทาง human-wait) */
 async function waitForHumanToPassLogin(page: Page): Promise<void> {
   console.log(
-    'เปิดเบราว์เซอร์แล้ว — กรอกอีเมล/รหัสผ่านไว้ให้ล่วงหน้า เหลือแค่แก้ reCAPTCHA แล้วกด\n' +
-      `เข้าสู่ระบบเอง — จะรอจนล็อกอินสำเร็จ (สูงสุด ${LOGIN_WAIT_TIMEOUT_MS / 1000} วินาที)`,
+    'browser opened — email/password are filled in; only the reCAPTCHA is left to solve, then press\n' +
+      `the login button yourself — waits until the login succeeds (at most ${LOGIN_WAIT_TIMEOUT_MS / 1000} seconds)`,
   );
   await waitForPasswordGone(page, LOGIN_WAIT_TIMEOUT_MS);
 }
@@ -266,7 +266,7 @@ async function waitForPasswordGone(page: Page, timeoutMs: number): Promise<void>
 
     if (Date.now() >= deadlineAt) {
       throw new LoginError(
-        `ล็อกอินไม่สำเร็จภายใน ${Math.round(timeoutMs / 1000)} วินาที (ยังเจอช่องรหัสผ่านอยู่ที่ ${page.url()})`,
+        `login did not succeed within ${Math.round(timeoutMs / 1000)} seconds (the password field is still there at ${page.url()})`,
       );
     }
     await page.waitForTimeout(LOGIN_POLL_INTERVAL_MS);

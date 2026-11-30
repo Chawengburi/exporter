@@ -11,15 +11,15 @@ import type { Report } from './_types.ts';
  */
 export const saleClaim: Report = {
   id: 'sale-claim',
-  label: 'ยอดเคลม LINE MAN',
+  label: 'ยอดเคลม LINE MAN', // site-text: the report name on the site
   path: '/th/sale/claim',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-25/26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่สร้างออเดอร์', 'หมายเลขใบเสร็จ / ID', 'ยอดรวมสุทธิ (ก่อนปรับยอด)', 'วันที่ปรับยอด',
     'ยอดรวมสุทธิ (หลังปรับยอด)', 'สถานะ/หมายเหตุ', 'รหัสถาดเก็บเงิน', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

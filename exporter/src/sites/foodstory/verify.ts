@@ -13,8 +13,8 @@ export class VerifyError extends Error {
 export function verifyRowCount(sheet: FoodStorySheet, showing: ShowingInfo): void {
   if (sheet.rows.length !== showing.total) {
     throw new VerifyError(
-      `จำนวนแถวในไฟล์ (${sheet.rows.length}) ไม่ตรงกับที่หน้าเว็บบอก (${showing.total})\n` +
-        `  ไฟล์อาจถูกตัด — สาเหตุที่พบบ่อยสุด: ลืมเปลี่ยน "Show N rows" ก่อน export`,
+      `the number of rows in the file (${sheet.rows.length}) does not match what the page says (${showing.total})\n` +
+        `  the file may be cut — the most common cause: "Show N rows" was not changed before the export`,
     );
   }
 }

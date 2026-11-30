@@ -32,7 +32,7 @@ export type Sheet = {
 /** แปลงอ้างอิงเซลล์ (`B2`, `AA10`) เป็นดัชนีคอลัมน์เริ่มที่ 0 */
 export function columnIndex(ref: string): number {
   const m = /^([A-Z]+)/.exec(ref);
-  if (!m) throw new XlsxError(`อ้างอิงเซลล์ไม่ถูกต้อง: ${JSON.stringify(ref)}`);
+  if (!m) throw new XlsxError(`invalid cell reference: ${JSON.stringify(ref)}`);
   let n = 0;
   for (const ch of m[1]!) n = n * 26 + (ch.charCodeAt(0) - 64);
   return n - 1;
@@ -101,7 +101,7 @@ function parseRows(xml: string, shared: readonly string[]): readonly (readonly s
         if (type === 's') {
           const idx = Number(raw);
           const s = shared[idx];
-          if (s === undefined) throw new XlsxError(`sharedString ดัชนี ${idx} ไม่มีอยู่`);
+          if (s === undefined) throw new XlsxError(`sharedString index ${idx} does not exist`);
           value = s;
         } else {
           value = raw;
@@ -161,8 +161,8 @@ function openPackage(filePath: string): {
     files = unzipSync(readFileSync(filePath));
   } catch (err) {
     throw new XlsxError(
-      `แตกไฟล์ xlsx ไม่สำเร็จ: ${filePath}\n` +
-        `  ไฟล์อาจไม่ใช่ xlsx จริง (ตรวจ magic bytes ว่าเป็น PK) หรือดาวน์โหลดมาไม่ครบ\n` +
+      `could not unpack the xlsx file: ${filePath}\n` +
+        `  the file may not be a real xlsx (check that the magic bytes are PK) or the download may be incomplete\n` +
         `  ${err instanceof Error ? err.message : String(err)}`,
     );
   }
@@ -177,8 +177,8 @@ function openPackage(filePath: string): {
   const rels = read('xl/_rels/workbook.xml.rels');
   if (workbook === undefined || rels === undefined) {
     throw new XlsxError(
-      `ไม่พบ xl/workbook.xml หรือ rels ของมันในไฟล์: ${filePath} — บอกไม่ได้ว่ามีชีตอะไรบ้าง\n` +
-        `  ไฟล์ที่มี: ${Object.keys(files).join(', ')}`,
+      `xl/workbook.xml or its rels not found in the file: ${filePath} — cannot tell which sheets it has\n` +
+        `  files present: ${Object.keys(files).join(', ')}`,
     );
   }
 
@@ -196,11 +196,11 @@ function openPackage(filePath: string): {
     // Target เป็น path สัมพัทธ์จาก xl/ (ปกติ) หรือ absolute จากรากของ package (ขึ้นต้น /)
     const part = target === undefined ? undefined : target.startsWith('/') ? target.slice(1) : `xl/${target}`;
     if (part === undefined || files[part] === undefined) {
-      throw new XlsxError(`ชีต "${name}" ไม่มีไฟล์ worksheet ตามที่ workbook.xml อ้างถึง (${part ?? 'ไม่มี rels'}) — ${filePath}`);
+      throw new XlsxError(`sheet "${name}" has no worksheet file as workbook.xml says (${part ?? 'no rels'}) — ${filePath}`);
     }
     sheets.push({ name, xml: () => read(part)! });
   }
-  if (sheets.length === 0) throw new XlsxError(`ไม่พบชีตใดเลยใน workbook.xml: ${filePath}`);
+  if (sheets.length === 0) throw new XlsxError(`no sheet at all in workbook.xml: ${filePath}`);
   return { read, sheets };
 }
 
@@ -244,7 +244,7 @@ export function findColumn(sheet: Sheet, name: string): number {
  */
 export function excelSerialToDate(serial: number): Date {
   if (!Number.isFinite(serial) || serial < 1) {
-    throw new XlsxError(`Excel serial ไม่ถูกต้อง: ${serial}`);
+    throw new XlsxError(`invalid Excel serial: ${serial}`);
   }
   return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000);
 }
@@ -270,14 +270,14 @@ export function parseCellDate(raw: string): Date | null {
 
   if (/^\d+(\.\d+)?$/.test(s)) return excelSerialToDate(Number(s));
 
-  throw new XlsxError(`อ่านค่าเซลล์เป็นวันที่ไม่ได้: ${JSON.stringify(raw)}`);
+  throw new XlsxError(`cannot read the cell value as a date: ${JSON.stringify(raw)}`);
 }
 
 export function requireColumn(sheet: Sheet, name: string): number {
   const i = findColumn(sheet, name);
   if (i < 0) {
     throw new XlsxError(
-      `ไม่พบคอลัมน์ "${name}" ในไฟล์\n  คอลัมน์ที่มี: ${sheet.header.map((h) => JSON.stringify(h)).join(', ')}`,
+      `column "${name}" not found in the file\n  columns present: ${sheet.header.map((h) => JSON.stringify(h)).join(', ')}`,
     );
   }
   return i;

@@ -18,9 +18,9 @@ export function assertControlAllowed(
 ): void {
   if (!allowedControls.includes(controlName)) {
     throw new GateError(
-      `รายงาน "${reportId}" พยายามแตะ control "${controlName}" ซึ่งไม่อยู่ในรายการที่อนุญาต\n` +
-        `  รายการที่อนุญาต: ${
-          allowedControls.length === 0 ? '(ว่าง — ไม่อนุญาตอะไรเลย)' : allowedControls.join(', ')
+      `report "${reportId}" tried to touch control "${controlName}", which is not on the allowed list\n` +
+        `  allowed: ${
+          allowedControls.length === 0 ? '(empty — nothing is allowed)' : allowedControls.join(', ')
         }`,
     );
   }
