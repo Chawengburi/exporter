@@ -12,7 +12,6 @@ import {
   dismissInterstitial,
   selectShowNRows,
   setDateRangeByTyping,
-  setDateRangeViaApi,
   setPeriodFilter,
   triggerExportAndCaptureDownload,
   waitForReady,
@@ -433,15 +432,7 @@ export async function resetSessionDateRange(page: Page, cfg: Config, range: Date
   if (!salebysumdate) throw new Error('ไม่เจอ salebysumdate ใน REPORTS — ใช้ตั้งช่วงวันที่ระดับ session ไม่ได้');
   await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
   await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
-  // ทางหลัก: POST /api/setDate ตรง ๆ (เร็ว ~150ms ไม่พึ่งปุ่มใน picker) · ล้ม → ถอยไปพิมพ์ใน picker แบบเดิม (ยืนยันจริง 2026-11-25)
-  try {
-    await setDateRangeViaApi(page, range);
-  } catch (err) {
-    if (!(err instanceof InteractionError)) throw err;
-    await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
-    await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
-    await setDateRangeByTyping(page, range);
-  }
+  await setDateRangeByTyping(page, range);
 }
 
 /**
