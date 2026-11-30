@@ -22,6 +22,16 @@ const PREFIX = '(?:(?:Error|failed|truncated): )*';
 const LOGIN_CLASS = new RegExp(`^${PREFIX}(?:LoginError|SessionLostError|CaptchaError)\\b`);
 const FORM_CLASS = new RegExp(`^${PREFIX}WebFormsError\\b`);
 
+/** A failed report as readers see it: the recorded kind when there is one, otherwise worked out from the text (files written before `errorKind` existed). */
+export type KindedFailure = { readonly error: string; readonly errorKind?: ErrorKind };
+export const kindOfFailure = (f: KindedFailure): ErrorKind => f.errorKind ?? classifyFailure(f.error);
+
+/**
+ * `dns` and `network` have one cause that explains many failures at once (the machine or the line is down), so readers show them as ONE count per cause
+ * instead of one line per report. Other kinds keep their own wording because each needs its own look.
+ */
+export const isInfraKind = (kind: ErrorKind): kind is 'dns' | 'network' => kind === 'dns' || kind === 'network';
+
 // When kinds are tied in a run, the infrastructure causes win: they explain many failures at once and are what an operator must fix first.
 const KIND_PRIORITY: readonly ErrorKind[] = ['dns', 'network', 'login', 'form', 'other'];
 
