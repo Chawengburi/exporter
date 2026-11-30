@@ -260,6 +260,29 @@ export function monthChunks(range: DateRange): DateRange[] {
 }
 
 /**
+ * ซอยช่วงตามกลยุทธ์ของรายงาน — `monthly` = รายเดือน · `whole` = ทั้งช่วง ·
+ * `dailyFromToday` (ใช้กับ `reservations-cancelled-by-stay`) = ส่วนของช่วงที่เริ่ม**ตั้งแต่ `today` เป็นต้นไป**ซอยรายวัน ส่วนก่อนหน้านั้นรายเดือน
+ *
+ * 🔴 ทำไม: recon 2026-11-30 — Stay date range ของ `ResDeleteList.aspx` คืนแถวไม่ครบเมื่อช่วงที่ค้นเป็นอนาคต และยิ่งช่วงกว้างยิ่งหาย
+ * (ก.พ. 2027 ทั้งเดือนได้ 12 จาก 82 เลขจองที่ค้นรายวันได้, ธ.ค. 2026 ได้ 74 จาก 80) · เดือนในอดีตทั้งเดือนครบ (ม.ค. 2025 รายเดือน = รายวัน 273/273)
+ * ช่วงที่เริ่มก่อนวันนี้แต่จบหลังวันนี้ถูกผ่าที่วันนี้: ก่อนวันนี้รายเดือน ตั้งแต่วันนี้รายวัน
+ */
+export function planChunks(
+  strategy: { readonly kind: 'monthly' | 'whole'; readonly dailyFromToday?: true },
+  range: DateRange,
+  today: Date,
+): DateRange[] {
+  if (strategy.kind === 'whole') return [range];
+  if (strategy.dailyFromToday !== true) return monthChunks(range);
+  if (range.to < today) return monthChunks(range);
+  const out: DateRange[] = [];
+  if (range.from < today) out.push(...monthChunks({ from: range.from, to: addDays(today, -1) }));
+  const dailyFrom = range.from < today ? today : range.from;
+  for (let d = dailyFrom; d <= range.to; d = addDays(d, 1)) out.push({ from: d, to: d });
+  return out;
+}
+
+/**
  * ผ่าช่วงเป็นสองครึ่ง — ใช้ตอนก้อนหนึ่งชนเพดาน 2000 แล้วต้องดึงใหม่แบบละเอียดขึ้น
  *
  * คืน null เมื่อช่วงเหลือวันเดียวแล้วผ่าต่อไม่ได้ ซึ่งแปลว่าวันเดียวมีเกิน 2000 แถว
