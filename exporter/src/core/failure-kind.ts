@@ -14,10 +14,11 @@ export type ErrorKind = 'login' | 'dns' | 'network' | 'form' | 'other';
 const DNS = /ERR_NAME_NOT_RESOLVED|getaddrinfo\s+(?:ENOTFOUND|EAI_AGAIN)/;
 // Includes a `page.goto` timeout: a navigation that never completes is a connectivity cause (a click timeout on a loaded page is not).
 const NETWORK = /net::ERR_|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|page\.goto: Timeout/;
-// Our own error classes. An Error stack starts with the class name, optionally after one or more "Error: " prefixes.
+// Our own error classes. An Error stack starts with the class name, optionally after "Error: " prefixes or the status word FoodStory puts in front of a note ("failed: ", "truncated: ").
 // Anchored on purpose: page content that merely quotes "* invalid date" must not count as a form error.
-const LOGIN_CLASS = /^(?:Error: )*(?:LoginError|SessionLostError|CaptchaError)\b/;
-const FORM_CLASS = /^(?:Error: )*WebFormsError\b/;
+const PREFIX = '(?:(?:Error|failed|truncated): )*';
+const LOGIN_CLASS = new RegExp(`^${PREFIX}(?:LoginError|SessionLostError|CaptchaError)\\b`);
+const FORM_CLASS = new RegExp(`^${PREFIX}WebFormsError\\b`);
 
 // When kinds are tied in a run, the infrastructure causes win: they explain many failures at once and are what an operator must fix first.
 const KIND_PRIORITY: readonly ErrorKind[] = ['dns', 'network', 'login', 'form', 'other'];
