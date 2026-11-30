@@ -61,3 +61,42 @@ test('the keys survive recordRun into _run.json, which holds dates and counts on
   assert.deepEqual(entry['emptyRanges'], [{ from: '2026-01-11', to: '2026-01-20' }]);
   assert.equal(JSON.stringify(entry).includes('Reservation'), false);
 });
+
+// ── a round that cannot reach the site is recorded as ONE failure for every planned report, without opening a browser ──
+import { recordUnreachable } from '../src/sites/hoteltime/export.ts';
+import { isLoginFailureReason, readRunRecord } from '../src/core/run-record.ts';
+
+test('recordUnreachable writes every planned report of every day as failed with the same reason, one run entry per day', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ht-unreachable-'));
+  const folderOf = (d: string) => path.join(root, d);
+  const detail = 'HotelTime is unreachable — getaddrinfo ENOTFOUND th07.hoteltime.com [exporter:preflight]';
+  const { result, outcomes, outDirs } = await recordUnreachable({
+    folderOf,
+    days: [
+      { day: '2026-12-01', recordIds: ['postings@round-12', 'arrivals@round-12'] },
+      { day: '2026-11-30', recordIds: ['postings'] },
+    ],
+    detail,
+    warnings: [],
+  });
+  assert.equal(result.failed.length, 3);
+  assert.equal(result.done.length, 0);
+  assert.equal(outcomes.length, 3);
+  assert.deepEqual(outDirs.sort(), [folderOf('2026-11-30'), folderOf('2026-12-01')]);
+
+  const today = await readRunRecord(folderOf('2026-12-01'));
+  assert.equal(today?.runs.length, 1);
+  assert.deepEqual(today?.runs[0]?.failure, { kind: 'dns', failed: 2, total: 2, byKind: { dns: 2 } });
+  const one = today?.reports['postings@round-12'];
+  assert.equal(one?.status, 'failed');
+  assert.ok(one?.status === 'failed' && isLoginFailureReason(one.error));
+  assert.equal(one?.status === 'failed' && one.errorKind, 'dns');
+  assert.equal(one?.status === 'failed' && one.attempts, 0); // nothing was tried
+});
+
+test('recordUnreachable never creates a latest pointer and never writes data files', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ht-unreachable-'));
+  await recordUnreachable({ folderOf: (d) => path.join(root, d), days: [{ day: '2026-12-01', recordIds: ['postings'] }], detail: 'HotelTime is unreachable — ECONNREFUSED [exporter:preflight]', warnings: [] });
+  const { readdir } = await import('node:fs/promises');
+  assert.deepEqual((await readdir(path.join(root, '2026-12-01'))).sort(), ['_run.json', '_summary.txt']);
+});

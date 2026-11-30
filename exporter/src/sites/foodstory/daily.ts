@@ -9,6 +9,7 @@ import { isTransientOnSamePage, withBrowserRetry } from '../../core/retry.ts';
 import {
   daysToRead, periodCloseId, planDailyRun, planWarnings, storeStateFrom, type PlannedReport,
 } from '../../core/run-planner.ts';
+import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
 import { XlsxError, readSheetNames } from '../../core/xlsx.ts';
@@ -75,6 +76,21 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
       return 0;
     }
 
+    const failed = (step: Done['step'], note: string): FoodStoryReportResult => {
+      const id = step.kind === 'reservation' ? RESERVATION_ID : step.report;
+      return { id, label: id, group: groupOf(id), path: '', status: 'failed', rowCountReported: null, rowsExported: null, files: [], note };
+    };
+
+    // can the site be reached at all? DNS + the front page only — never the login page (logins are rate limited, and a login needs a captcha, ADR-0010).
+    // Not reachable = every job of the plan is recorded as failed with one reason, in the same shape as "login failed for the whole round"
+    const probe = preflightEnabled() ? await checkReachable({ name: 'FoodStory', url: `${cfg.baseUrl}/` }) : null;
+    if (probe !== null && !probe.ok) {
+      const unreachable: Done[] = [];
+      for (const f of loginFailedSteps(steps, probe.detail)) unreachable.push({ step: f.step, result: failed(f.step, f.error), fetchedAt: new Date() });
+      if (!opts.json) console.error(`✘ ${probe.detail} — ${unreachable.length} jobs recorded as failed (the next round tries again by itself)`);
+      return await finish(opts, cfg, unreachable, folderOf, today, warnings, now, 'login_failed');
+    }
+
     const creds = loadCredentials();
     redact = createRedactor([creds.password, creds.email]);
     const session = await openSession({ ...cfg, headless: opts.headful ? false : cfg.headless, slowMoMs: opts.slowMoMs ?? cfg.slowMoMs });
@@ -88,10 +104,6 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
 
     const done: Done[] = [];
     const todo = steps.filter((s) => s.kind !== 'set-range').length;
-    const failed = (step: Done['step'], note: string): FoodStoryReportResult => {
-      const id = step.kind === 'reservation' ? RESERVATION_ID : step.report;
-      return { id, label: id, group: groupOf(id), path: '', status: 'failed', rowCountReported: null, rowsExported: null, files: [], note };
-    };
     // login ล้ม (ใบ 02 ของ exporter-foodstory-scheduled-daily) = บันทึกทุกงานในแผนเป็นล้มด้วยเหตุผลที่มีตัวบอก login ล้ม แทนที่จะจบโดยไม่มีบันทึก
     // (เดิม status/Discord จึงเข้าใจว่า "ยังไม่มีใครรัน" แล้วบอกให้ไปดับเบิลคลิก) · รอบเก็บตกถัดไปลองใหม่เอง · เก็บแค่ข้อความ (status/Discord อ่านเป็น
     // บรรทัดเดียว) — stack ลง stderr ให้ log ของรอบ (Windmill) ใช้ไล่สาเหตุ

@@ -20,6 +20,8 @@ import { applyUploadPolicy, perDayChangedNote, publishRawFiles, readRawManifest,
 import { DEFAULT_RETRY_POLICY, isTargetClosed, isTransientBrowserError, withBrowserRetry } from '../../core/retry.ts';
 import { closeStrayPages, createSharedSession, runInSharedSession, type SessionProvider } from '../../core/shared-session.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
+import { loginFailureReason } from '../../core/failure-kind.ts';
+import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { EMPTY_RANGES_CAP, exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
 import {
   PlanError, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, SNAPSHOT_SLOTS, SLOT_WINDOW, daysToRead, isSnapshotSlot, periodCloseId, planBaselineRun, planDailyRun, planSnapshotSlot, refreshId, planDateRun, planWarnings,
@@ -626,6 +628,46 @@ export function outcomesOf(result: ReportResult): ReportOutcome[] {
  * ถ่ายซ้ำอีกครั้งในรอบ 18:00 (`refreshAtHour` จาก `toPlanned`) (ADR-0011 — บันทึกผลด้วย id `<รายงาน>@refresh`) · `--date` = ดึงวันเดียวใหม่
  * ไม่สนสถานะ · รอบ 15:00/18:00 รันคำสั่งเดียวกัน · ไม่มีงาน = จบโดยไม่เปิดเบราว์เซอร์และไม่โหลด credential
  */
+/** Reachability probe before a scheduled round (see core/preflight.ts): `null` = go on, otherwise the reason the whole round must stop. */
+async function unreachableDetail(cfg: Config): Promise<string | null> {
+  if (!preflightEnabled()) return null;
+  const r = await checkReachable({ name: 'HotelTime', url: `${cfg.baseUrl}/` });
+  return r.ok ? null : r.detail;
+}
+
+/**
+ * The site cannot be reached: record EVERY planned report of every day as failed with the same reason, in one run entry per day, without opening a browser.
+ * Same shape as "login failed for the whole round" (the reason carries that wrapper), so `status`/Discord read it as one fact and the round shows as
+ * "ran but failed" instead of "never ran". Nothing was tried, so attempts = 0; no data file is written and `latest` is not moved.
+ */
+export async function recordUnreachable(input: {
+  readonly folderOf: (day: string) => string;
+  readonly days: readonly { readonly day: string; readonly recordIds: readonly string[] }[];
+  readonly detail: string;
+  readonly warnings: readonly string[];
+}): Promise<{ result: ReportResult; outcomes: ReportOutcome[]; outDirs: string[] }> {
+  const reason = loginFailureReason(input.detail);
+  const result: ReportResult = { done: [], failed: [], attempts: new Map() };
+  const outcomes: ReportOutcome[] = [];
+  const outDirs: string[] = [];
+  const days = [...input.days].sort((a, b) => a.day.localeCompare(b.day));
+  for (const { day, recordIds } of days) {
+    const outDir = input.folderOf(day);
+    outDirs.push(outDir);
+    const failed = recordIds.map((report) => ({ report, code: 'export_failed' as const, text: reason }));
+    const dayResult: ReportResult = { done: [], failed, attempts: new Map(recordIds.map((id) => [id, 0])) };
+    const dayOutcomes = outcomesOf(dayResult);
+    const at = new Date();
+    await recordRun(outDir, {
+      site: 'hoteltime', kind: 'daily', dataThrough: day, startedAt: at, finishedAt: at, outcomes: dayOutcomes,
+      ...(day === days.at(-1)?.day ? { warnings: input.warnings } : {}),
+    });
+    result.failed.push(...failed);
+    outcomes.push(...dayOutcomes);
+  }
+  return { result, outcomes, outDirs };
+}
+
 async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Report[], many: boolean): Promise<number> {
   const now = new Date();
   const today = formatISO(thaiToday(now));
@@ -670,6 +712,15 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
       console.log(`${chalk.green('✔')} ${text}`);
     }
     return 0;
+  }
+
+  // a scheduled run (not a hand-picked --date) first checks that the site can be reached at all — one reason for the whole run instead of a failure per report
+  const unreachable = opts.date === undefined ? await unreachableDetail(cfg) : null;
+  if (unreachable !== null) {
+    const recordIdOf = (i: (typeof items)[number]) => ('refresh' in i ? refreshId(i.report) : 'periodClose' in i ? periodCloseId(i.report) : i.report);
+    const days = [...new Set(items.map((i) => i.day))].map((day) => ({ day, recordIds: items.filter((i) => i.day === day).map(recordIdOf) }));
+    const { result, outcomes, outDirs } = await recordUnreachable({ folderOf: (day) => folderOf(parseISODate(day)!), days, detail: unreachable, warnings });
+    return finish(opts, many, result, [], outcomes, { outDirs }, warnings);
   }
 
   const ctx = runContext(opts, cfg);
@@ -773,6 +824,14 @@ async function runSnapshotSlot(opts: ExportOptions, cfg: Config, requested: read
     return nothing('nothing_to_do', `snapshot slot ${slot} of ${today}: nothing left to take — every report is done`);
   }
 
+  const unreachable = await unreachableDetail(cfg);
+  if (unreachable !== null) {
+    const { result, outcomes, outDirs } = await recordUnreachable({
+      folderOf: () => outDir, days: [{ day: today, recordIds: plan.items.map((i) => slotRefreshId(i.report, slot)) }], detail: unreachable, warnings,
+    });
+    return finish(opts, plan.items.length > 1, result, [], outcomes, { outDirs }, warnings);
+  }
+
   const ctx = runContext(opts, cfg);
   const startedAt = new Date();
   if (!opts.json) console.log(`${chalk.dim('Result of this round')}  ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(snapshot slot ${slot}, ${plan.items.length} reports)`)}\n`);
@@ -845,6 +904,16 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
         ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
       ];
   if (items.length === 0) return nothing('nothing_to_do', `round ${round} of ${today}: nothing left to take — every report of this round is done`);
+
+  // a scheduled round (not a hand-picked arrival-ahead run) first checks that the site can be reached at all
+  const unreachable = manual === undefined ? await unreachableDetail(cfg) : null;
+  if (unreachable !== null) {
+    const days = [...new Set(items.map((i) => i.day))].map((day) => ({ day, recordIds: items.filter((i) => i.day === day).map((i) => i.recordId) }));
+    const { result, outcomes, outDirs } = await recordUnreachable({ folderOf: (day) => folderOf(parseISODate(day)!), days, detail: unreachable, warnings });
+    const code = finish(opts, true, result, [], outcomes, { outDirs }, warnings);
+    opts.onRoundDone?.({ firstRun, total: result.failed.length, failed: result.failed.length });
+    return code;
+  }
 
   const ctx = runContext(opts, cfg);
   // session เดียวต่อรอบ (ticket 12): เปิดเบราว์เซอร์ + login ครั้งเดียวตอนงานแรก (ไม่มีงาน = ไม่เปิด) · รหัสผิด (LoginError) = ทุกงานที่เหลือล้มทันทีโดยไม่ login ซ้ำ
