@@ -424,3 +424,53 @@ test('findOutcomeForFile: รอบที่สร้างไฟล์ปัจ
   assert.equal(findOutcomeForFile(record, file, A, '2026-10-07T16:00:00+07:00'), undefined);
   assert.ok(findOutcomeForFile(record, file, A) !== undefined); // ไม่ระบุ takenAt = พฤติกรรมเดิม
 });
+
+test('recordRun adds errorKind to every failed report and leaves ok reports untouched', async () => {
+  const { folder } = await dayFolder();
+  const record = await recordRun(folder, {
+    ...BASE,
+    outcomes: [
+      ok('a'),
+      failed('dns-report', 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/'),
+      failed('form-report', 'WebFormsError: the form was rejected: * invalid date'),
+      failed('unknown-report', 'something unexpected'),
+    ],
+  });
+  const onDisk = JSON.parse(await readFile(path.join(folder, '_run.json'), 'utf8')) as typeof record;
+  const r = onDisk.reports as Record<string, Record<string, unknown>>;
+  assert.equal(r['dns-report']!['errorKind'], 'dns');
+  assert.equal(r['form-report']!['errorKind'], 'form');
+  assert.equal(r['unknown-report']!['errorKind'], 'other');
+  assert.equal('errorKind' in r['a']!, false);
+});
+
+test('recordRun keeps an errorKind that the caller already set', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, {
+    ...BASE,
+    outcomes: [{ report: 'x', status: 'failed', error: 'page.goto: net::ERR_NAME_NOT_RESOLVED', attempts: 1, errorKind: 'network' }],
+  });
+  const onDisk = JSON.parse(await readFile(path.join(folder, '_run.json'), 'utf8')) as { reports: Record<string, { errorKind?: string }> };
+  assert.equal(onDisk.reports['x']!.errorKind, 'network');
+});
+
+test('a re-run keeps old reports as they were and still classifies a new failure; previousOk survives', async () => {
+  const { folder } = await dayFolder();
+  await recordRun(folder, { ...BASE, outcomes: [ok('a'), failed('b', 'Error: getaddrinfo ENOTFOUND th07.hoteltime.com')] });
+  await recordRun(folder, { ...BASE, outcomes: [failed('a', 'WebFormsError: * invalid date')] });
+  const onDisk = JSON.parse(await readFile(path.join(folder, '_run.json'), 'utf8')) as { reports: Record<string, { errorKind?: string; previousOk?: unknown }> };
+  assert.equal(onDisk.reports['b']!.errorKind, 'dns');
+  assert.equal(onDisk.reports['a']!.errorKind, 'form');
+  assert.ok(onDisk.reports['a']!.previousOk !== undefined);
+});
+
+test('an old _run.json without errorKind is still readable', async () => {
+  const { folder } = await dayFolder();
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, '_run.json'), JSON.stringify({
+    site: 'hoteltime', kind: 'daily', dataThrough: '2026-10-07', runs: [],
+    reports: { x: { report: 'x', status: 'failed', error: 'old', attempts: 1, finishedAt: '2026-10-07T05:00:00.000Z' } }, skipped: [],
+  }), 'utf8');
+  const read = await readRunRecord(folder);
+  assert.equal(read?.reports['x']?.status, 'failed');
+});

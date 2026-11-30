@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { RunKind } from './order.ts';
 import { thaiClock } from './thai-time.ts';
 import { SITE_LABEL, type SiteId } from './placement.ts';
+import { classifyFailure, type ErrorKind } from './failure-kind.ts';
 import { PERIOD_CLOSE_SUFFIX } from './run-planner.ts';
 
 /**
@@ -37,6 +38,8 @@ export type ReportOutcome =
       readonly status: 'failed';
       /** ข้อความที่ redact แล้ว — ห้ามส่ง error ดิบที่อาจมี credential เข้ามา */
       readonly error: string;
+      /** Why it failed, as a closed set readers can group by. Set by `recordRun` (from `error`) unless the caller already gave one; absent in files written before this field existed. */
+      readonly errorKind?: ErrorKind;
       readonly attempts: number;
     };
 
@@ -91,19 +94,8 @@ export type RunRecord = {
 const RECORD_FILE = '_run.json';
 const SUMMARY_FILE = '_summary.txt';
 
-/**
- * ตัวบอกว่าผลล้มมาจาก **login ล้มทั้งรอบ** (exporter-foodstory-scheduled-daily ใบ 02) — รอบที่ login ไม่ผ่านบันทึกทุกรายงานในแผนเป็นล้มด้วยเหตุผล
- * `<prefix><รายละเอียด><suffix>` ให้ status/Discord รวมเป็นบรรทัดเดียว แทนการไล่ชื่อรายงานที่ล้มด้วยเหตุผลเดียวกัน · ที่เดียวทั้งฝั่งเขียน (Site) และฝั่งอ่าน
- * (status/Discord) — แบบเดียวกับตัวบอก "ยังไม่มี document_type" ใน uploader.ts: เช็คทั้ง prefix และ suffix (code review ใบ 02) เพราะข้อความ error จาก
- * เว็บ/Playwright ขึ้นต้นด้วยอะไรก็ได้ แต่ไม่มีทางลงท้ายด้วยแท็กภายในของเราเอง — เช็คแค่ prefix เสี่ยงกลืนความล้มจริงแบบเงียบ ๆ
- */
-const LOGIN_FAILED_PREFIX = 'login ล้มทั้งรอบ: ';
-const LOGIN_FAILED_SUFFIX = ' [exporter:login-failed]';
-export const loginFailureReason = (detail: string): string => `${LOGIN_FAILED_PREFIX}${detail}${LOGIN_FAILED_SUFFIX}`;
-export const isLoginFailureReason = (error: string): boolean => error.startsWith(LOGIN_FAILED_PREFIX) && error.endsWith(LOGIN_FAILED_SUFFIX);
-/** รายละเอียดของ login ที่ล้ม (ไม่มีตัวบอก) · ผลล้มแบบอื่น = null */
-export const loginFailureDetail = (error: string): string | null =>
-  isLoginFailureReason(error) ? error.slice(LOGIN_FAILED_PREFIX.length, -LOGIN_FAILED_SUFFIX.length) : null;
+// The "login failed for the whole round" wrapper (writer and readers) lives in failure-kind.ts so classification and the wrapper share one definition (no import cycle).
+export { isLoginFailureReason, loginFailureDetail, loginFailureReason } from './failure-kind.ts';
 
 /**
  * 0 = ผ่านหมด · 2 = ผ่านบางใบ · 1 = ไม่ได้อะไรเลย (ConfigError ของทั้งรอบ ผู้เรียกคืน 1 เองก่อนถึงตรงนี้)
@@ -131,7 +123,9 @@ export async function recordRun(folder: string, input: RunRecordInput): Promise<
   const finishedAt = input.finishedAt.toISOString();
 
   const reports: Record<string, RecordedOutcome> = { ...(previous?.reports ?? {}) };
-  for (const o of input.outcomes) {
+  for (const outcome of input.outcomes) {
+    // the kind is worked out here, once, so both Sites get it without classifying themselves
+    const o: ReportOutcome = outcome.status === 'failed' && outcome.errorKind === undefined ? { ...outcome, errorKind: classifyFailure(outcome.error) } : outcome;
     const before = reports[o.report];
     const previousOk = before?.status === 'ok' ? before : before?.previousOk;
     reports[o.report] = o.status === 'failed' && previousOk !== undefined
