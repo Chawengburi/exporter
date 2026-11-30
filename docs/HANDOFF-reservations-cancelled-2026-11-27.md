@@ -9,7 +9,7 @@
 - D1 เคยมีการยกเลิกแค่ 737 รายการ (`cancelled_at` ตั้งแต่ 2026-06-01) ทั้งที่ HotelTime มีการยกเลิกตั้งแต่ พ.ค. 2024
 - สาเหตุ: ช่อง **Cancelled from - to** ของ `ResDeleteList.aspx` **ไม่รับวันที่เก่ากว่า 6 เดือนปฏิทินนับจากวันที่ค้น** → `* invalid date` + ตารางว่าง · exporter เดิมไม่รู้จักข้อความนี้ จึงนับเป็น "ไม่มีการยกเลิก" ข้ามเงียบ ๆ
 - ช่อง **Stay date range** รับวันที่เก่าได้ → ใช้เป็นทางดึงประวัติ (รายงานใหม่ `reservations-cancelled-by-stay`)
-- **สถานะตอนนี้:** D1 มี Cancelled **2,563 แถว เก่าสุด 2024-05-20 ไม่มีเดือนว่างตั้งแต่ 2024-05** · เหลืออีก **~24 การจอง** (ยกเลิกเกิน 6 เดือนที่แล้ว พักปี 2027) ที่ยังไม่เข้า D1 — ดูข้อ 6
+- **สถานะตอนนี้ (อ่าน D1 production 2026-11-30 ~16:00):** `status_code='Cancelled'` **2,577 แถว** (ตามนิยาม `cancelled_at IS NOT NULL` = 2,637) เก่าสุด 2024-05-20 ไม่มีเดือนว่างตั้งแต่ 2024-05 · เหลืออีก **12 การจอง** (ยกเลิกก.พ.–พ.ค. 2026 เกิน 6 เดือน, พักม.ค.–เม.ย. 2027) ที่ยังไม่เข้า D1 — ดูข้อ 6 และ 9.1
 
 ## 2. หลักฐาน (probe อ่านอย่างเดียว)
 
@@ -65,8 +65,8 @@ exporter export --report reservations-cancelled-by-stay --from 01/01/2025 --to 3
 | 1 | ingest alias `reservations-cancelled-by-stay` | hoteltime-schema | ✅ ทำแล้ว |
 | 2 | `verify_coverage.py` ไม่นับไฟล์ by-stay | hoteltime-schema | ✅ ทำแล้ว |
 | 3 | Gold ยกเลิกบางห้อง (กติกาข้อ 1, ไม่เปลี่ยน schema) | hoteltime-schema | ✅ ทำแล้ว |
-| 4 | deploy ขึ้น Ubuntu + โหลดประวัติ 2024–2026 | ops / hoteltime-schema | ✅ ทำแล้ว (D1: 2,563 แถว เก่าสุด 2024-05-20) |
-| 5 | โหลดส่วนอนาคต (คำสั่งข้อ 4) แล้วรัน pipeline → เพิ่ม ~24 การจอง (2,623 → 2,647) | ops | ⏳ รอสั่ง (นอก 12:00/19:00, ต้องอนุมัติเขียน D1) |
+| 4 | deploy ขึ้น Ubuntu + โหลดประวัติ 2024–2026 | ops / hoteltime-schema | ✅ ทำแล้ว (D1: 2,577 แถว เก่าสุด 2024-05-20) |
+| 5 | โหลดส่วนอนาคต (คำสั่งข้อ 4) แล้วรัน pipeline → เพิ่ม **12 การจอง** (`cancelled_at` 2,637 → ~2,649) · เดิมนับ 24 แต่อีก 12 เป็นการยกเลิกใหม่ 27–30/11 ที่เข้า D1 เองผ่านรอบรายวันแล้ว (ข้อ 9.1) | ops | ⏳ รอสั่ง (นอก 12:00/19:00, ต้องอนุมัติเขียน D1) |
 | 6 | ตรวจขอบ 6 เดือนซ้ำ (30/11 ควรรับได้ถึง 30/05/2026) | ops | ⏳ ข้อ 8 |
 | 7 | `cancelled_at` ระดับห้อง + `push_gold --rebuild` | hoteltime-schema | ⏸ ยังไม่อนุมัติ |
 | 8 | แจ้งเจ้าของโรงแรม: ประวัติยกเลิกย้อนถึง พ.ค. 2024 แล้ว · snapshot 25, 27, 28 พ.ย. หายถาวร | ผู้ประสานงาน | ⏳ |
@@ -112,7 +112,7 @@ node recon/hoteltime-cancelled-history-recon.ts /path/out.json 30/05/2026:30/05/
 > คอลัมน์สถานะคือ `status_code` (ไม่ใช่ `status`)
 
 ```sql
--- ภาพรวมการยกเลิก (ปัจจุบัน 2,563 เก่าสุด 2024-05-20 · หลังโหลดส่วนอนาคตควรเพิ่มราว 24 การจอง)
+-- ภาพรวมการยกเลิก (30/11: 2,577 เก่าสุด 2024-05-20 · หลังโหลดส่วนอนาคตควรเพิ่ม 12 การจอง · จะเพิ่มต่อจากรอบรายวันด้วย)
 SELECT COUNT(*) AS cancelled_rows, MIN(cancelled_at) AS first_cancel, MAX(cancelled_at) AS last_cancel, SUM(cancelled_at IS NULL) AS null_cancelled_at FROM ht_gold_reservation WHERE status_code = 'Cancelled';
 ```
 ```sql
@@ -124,7 +124,7 @@ SELECT substr(cancelled_at, 1, 7) AS month, COUNT(*) AS n FROM ht_gold_reservati
 SELECT property_id, reservation_number, COUNT(*) AS n FROM ht_gold_reservation GROUP BY 1, 2 HAVING n > 1;
 ```
 ```sql
--- เทียบสองนิยามของ "ยกเลิก" (ไม่ควรต่างกันมาก) · นิยามที่ใช้ตรวจ: cancelled_at IS NOT NULL AND reinstated_seen_at IS NULL และ join ด้วย property_id คู่กับเลขจอง
+-- เทียบสองนิยามของ "ยกเลิก" (30/11: 2,577 vs 2,637 ต่าง 60 ตามกติกา Gold ข้อ 1 — ดู 9.1) · นิยามที่ใช้ตรวจ: cancelled_at IS NOT NULL AND reinstated_seen_at IS NULL และ join ด้วย property_id คู่กับเลขจอง
 SELECT sum(status_code = 'Cancelled') AS by_status_code, sum(cancelled_at IS NOT NULL AND reinstated_seen_at IS NULL) AS by_cancelled_at FROM ht_gold_reservation;
 ```
 ```sql
@@ -140,6 +140,22 @@ SELECT * FROM ht_gold_oracle_result LIMIT 5;
 ```
 
 เกณฑ์ผ่าน: ไม่มีเดือนว่างระหว่าง 2024-05 ถึงปัจจุบัน · ไม่มีแถวซ้ำ · oracle A1 ผ่าน
+
+### 9.1 ผลตรวจ D1 production (SELECT อย่างเดียว, 2026-11-30 ~16:00, บัญชี phantaporntr, `written=0`)
+
+| รายการ | ผล |
+|---|---|
+| `status_code='Cancelled'` | 2,577 (เก่าสุด 2024-05-20 16:31, ล่าสุด 2026-11-30 15:05, `cancelled_at` NULL = 0) |
+| เดือนที่ว่าง 2024-05 ถึง 2026-11 | ไม่มี (31 เดือนมีข้อมูลทุกเดือน) |
+| เลขจองซ้ำ | 0 |
+| Oracle A1 | pass, 38 วัน, ต่าง 0 (build 2026-11-30 09:55 UTC, Silver 3,384 ไฟล์) |
+| `cancelled_at IS NOT NULL AND reinstated_seen_at IS NULL` | 2,637 → **ต่างจาก `status_code` 60 แถว** — น่าจะเป็นการจองที่ยกเลิกบางห้องซึ่งกติกา Gold ข้อ 1 ไม่ตั้งเป็น Cancelled (ตรงกับ 56+4 ที่เคยพบ) · ยังไม่ได้ตรวจรายแถว |
+| เลขจองที่ยกเลิกจากข้อมูลโหลดก่อนหน้า (2,623 เลข) | **อยู่ใน D1 ครบ 2,623 / 2,623** |
+| ผลรอบอนาคต (by-stay 30/11, 313 เลข) | อยู่ใน D1 แล้ว 301 · **ขาด 12** |
+
+12 เลขที่ขาด (ยกเลิก 14/02–25/05/2026 — เกินหน้าต่าง 6 เดือน ค้นด้วยวันยกเลิกไม่เจอ, พัก 04/01–10/04/2027): `602353842`, `602503956`, `602609375`, `602619681`, `602678958`, `602699199`, `602729079`, `602760035`, `602760086`, `602767170`, `602779405`, `602779423` · ข้อ 6 ข้อ 5 โหลดแล้วต้องเห็นครบทั้ง 12
+
+อีก 12 เลขที่เคยนับเป็น "ใหม่" (ตอนเทียบก่อนหน้า) เป็นการยกเลิก 27–30/11/2026 ที่เข้า D1 เองผ่านรอบรายวัน จึงไม่ต้องโหลด · D1 มี 2 เลขที่ไม่อยู่ในไฟล์ฝั่ง dev เลย (สถานะ Cancelled ทั้งคู่ — ยังไม่ได้ตรวจที่มา)
 
 ## 10. ข้อควรรู้
 
