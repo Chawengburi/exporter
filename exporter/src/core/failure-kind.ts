@@ -1,0 +1,52 @@
+/**
+ * Why a report failed, as a small closed set that readers can group by — instead of every reader guessing from the free-text error.
+ *
+ * The kind is decided by the CAUSE, not by the step that failed: a login that fails because DNS is down is `dns`, not `login`.
+ * Classified once, at the single point where results are recorded (`recordRun` in run-record.ts), for every Site.
+ * The input is the already redacted error text (an Error stack starts with `<ClassName>: <message>`).
+ */
+
+// ── Failure kind ───────────────────────────────────────────────────────────────────────────────────────────
+
+export type ErrorKind = 'login' | 'dns' | 'network' | 'form' | 'other';
+
+// A DNS error needs its own marker: the Chromium code, or node's getaddrinfo ENOTFOUND / EAI_AGAIN. A bare "ENOTFOUND" word in other text is not DNS.
+const DNS = /ERR_NAME_NOT_RESOLVED|getaddrinfo\s+(?:ENOTFOUND|EAI_AGAIN)/;
+// Includes a `page.goto` timeout: a navigation that never completes is a connectivity cause (a click timeout on a loaded page is not).
+const NETWORK = /net::ERR_|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|page\.goto: Timeout/;
+// Our own error classes. An Error stack starts with the class name, optionally after one or more "Error: " prefixes.
+// Anchored on purpose: page content that merely quotes "* invalid date" must not count as a form error.
+const LOGIN_CLASS = /^(?:Error: )*(?:LoginError|SessionLostError|CaptchaError)\b/;
+const FORM_CLASS = /^(?:Error: )*WebFormsError\b/;
+
+/**
+ * Order matters: a network cause wins over the login wrapper and over class names (a login that fails because DNS is down is `dns`).
+ * Error classes of ours that are not listed (ScrapeError, RowCapError, GateError, VerifyError, XlsxError, ...) fall to `other` on purpose.
+ */
+export function classifyFailure(error: string): ErrorKind {
+  const wrapped = isLoginFailureReason(error);
+  const text = wrapped ? (loginFailureDetail(error) ?? error) : error; // the wrapper carries the real cause inside — look inside it
+  if (DNS.test(text)) return 'dns';
+  if (NETWORK.test(text)) return 'network';
+  if (wrapped || LOGIN_CLASS.test(text)) return 'login';
+  if (FORM_CLASS.test(text)) return 'form';
+  return 'other';
+}
+
+// ── "Login failed for the whole round" wrapper ─────────────────────────────────────────────────────────────
+// The writer (the Sites) and the readers (status / Discord / classifyFailure) share this one definition. It lives here, not in run-record.ts,
+// so that classification and the wrapper cannot form an import cycle; run-record.ts re-exports the three helpers for existing callers.
+
+/**
+ * ตัวบอกว่าผลล้มมาจาก **login ล้มทั้งรอบ** (exporter-foodstory-scheduled-daily ใบ 02) — รอบที่ login ไม่ผ่านบันทึกทุกรายงานในแผนเป็นล้มด้วยเหตุผล
+ * `<prefix><รายละเอียด><suffix>` ให้ status/Discord รวมเป็นบรรทัดเดียว แทนการไล่ชื่อรายงานที่ล้มด้วยเหตุผลเดียวกัน · ที่เดียวทั้งฝั่งเขียน (Site) และฝั่งอ่าน
+ * (status/Discord) — แบบเดียวกับตัวบอก "ยังไม่มี document_type" ใน uploader.ts: เช็คทั้ง prefix และ suffix (code review ใบ 02) เพราะข้อความ error จาก
+ * เว็บ/Playwright ขึ้นต้นด้วยอะไรก็ได้ แต่ไม่มีทางลงท้ายด้วยแท็กภายในของเราเอง — เช็คแค่ prefix เสี่ยงกลืนความล้มจริงแบบเงียบ ๆ
+ */
+const LOGIN_FAILED_PREFIX = 'login ล้มทั้งรอบ: ';
+const LOGIN_FAILED_SUFFIX = ' [exporter:login-failed]';
+export const loginFailureReason = (detail: string): string => `${LOGIN_FAILED_PREFIX}${detail}${LOGIN_FAILED_SUFFIX}`;
+export const isLoginFailureReason = (error: string): boolean => error.startsWith(LOGIN_FAILED_PREFIX) && error.endsWith(LOGIN_FAILED_SUFFIX);
+/** รายละเอียดของ login ที่ล้ม (ไม่มีตัวบอก) · ผลล้มแบบอื่น = null */
+export const loginFailureDetail = (error: string): string | null =>
+  isLoginFailureReason(error) ? error.slice(LOGIN_FAILED_PREFIX.length, -LOGIN_FAILED_SUFFIX.length) : null;
