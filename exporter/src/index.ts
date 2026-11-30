@@ -29,16 +29,16 @@ const program = new Command();
 // เดิมชื่อ 'pms-export' — rename เป็น 'exporter' 2026-09-28 ตาม ADR-0004 (ticket 13)
 program
   .name('exporter')
-  .description('ดึงรายงานจากเว็บที่ไม่มี API ด้วย Playwright แล้วเซฟลงดิสก์ (hoteltime, foodstory)')
+  .description('Export reports from web-only systems with Playwright and save them to disk (hoteltime, foodstory)')
   .version('0.1.0');
 
 program
   .command('login')
-  .description('ตรวจว่า credential ใน .env ใช้ล็อกอินได้จริง')
-  .addOption(siteOption('site ที่จะเช็ค'))
-  .option('--check', 'ล็อกอินแล้วออก (พฤติกรรมเดียวที่มีตอนนี้)', true)
-  .option('--headful', 'เปิดหน้าต่างเบราว์เซอร์ให้เห็น แทนการรัน headless', false)
-  .option('--json', 'พิมพ์ผลเป็น JSON', false)
+  .description('Check that the credentials in .env can really log in')
+  .addOption(siteOption('site to check'))
+  .option('--check', 'log in, then quit (the only behaviour for now)', true)
+  .option('--headful', 'show the browser window instead of running headless', false)
+  .option('--json', 'print the result as JSON', false)
   .action(async (opts: { site: string; headful: boolean; json: boolean }) => {
     process.exitCode = opts.site === 'foodstory'
       ? await runFoodStoryLoginCheck({ headful: opts.headful, json: opts.json })
@@ -47,22 +47,22 @@ program
 
 program
   .command('export')
-  .description('ดึงรายงานแล้วเก็บไฟล์ดิบตามที่ Site ให้มา (.xlsx) พร้อมที่มาใน _manifest.json')
-  .addOption(siteOption('site ที่จะดึง'))
+  .description('Export reports and keep the raw files as the Site gives them (.xlsx), with their provenance in _manifest.json')
+  .addOption(siteOption('site to export from'))
   .requiredOption(
     '-r, --report <id|all>',
-    `รายงานที่จะดึง — hoteltime: ${reportIds().join(' | ')} | ${ALL_REPORTS}\n` +
+    `reports to export — hoteltime: ${reportIds().join(' | ')} | ${ALL_REPORTS}\n` +
       `                      foodstory: ${foodstoryReportIds().join(' | ')} | salebychannel | reservation-report | ${FOODSTORY_ALL_REPORTS}\n` +
-      `                      ${ALL_REPORTS} ของ hoteltime: --daily รันครบทุกใบ รอบอื่นข้ามรายงานรายวัน (ADR-0003)\n` +
-      `                      ${FOODSTORY_ALL_REPORTS} ของ foodstory: ทุกใบข้างบน (reservation-report รันเป็นใบสุดท้าย)`,
+      `                      ${ALL_REPORTS} for hoteltime: --daily runs every report, other modes skip the daily-only reports (ADR-0003)\n` +
+      `                      ${FOODSTORY_ALL_REPORTS} for foodstory: every report above (reservation-report runs last)`,
   )
-  .option('--from <DD/MM/YYYY>', 'วันเริ่ม (ค่าเริ่มต้น 01/01/2024) — ใช้คู่กับ --last-days ไม่ได้')
-  .option('--to <DD/MM/YYYY>', 'วันสิ้นสุด (ค่าเริ่มต้น วันนี้) — ใช้คู่กับ --last-days ไม่ได้')
-  .option('--last-days <n>', 'ดึงย้อนหลัง N วันจากวันนี้ รวมวันนี้ (n >= 1) — แทนการระบุ --from/--to')
+  .option('--from <DD/MM/YYYY>', 'start date (default 01/01/2024) — cannot be combined with --last-days')
+  .option('--to <DD/MM/YYYY>', 'end date (default today) — cannot be combined with --last-days')
+  .option('--last-days <n>', 'export the last N days up to and including today (n >= 1) — instead of --from/--to')
   .option(
     '--daily',
-    'รอบรายวัน — hoteltime: รายงานตามวันดึงเมื่อวานไฟล์ละวัน + ถ่ายรายงาน snapshot ของวันนี้ ทำเฉพาะที่ยังไม่สำเร็จ (รันซ้ำได้ทั้งวัน) · ' +
-      'foodstory: เหมือนกันใน login เดียว (กด captcha ครั้งเดียว) · ใช้คู่กับ --from/--to/--last-days/--baseline ไม่ได้',
+    "daily round — hoteltime: the per-day reports of yesterday, one file per day, plus today's snapshot reports; only what is not done yet (safe to re-run all day) · " +
+      'foodstory: the same in one login (one captcha) · cannot be combined with --from/--to/--last-days/--baseline',
     false,
   )
   .option(
@@ -75,25 +75,25 @@ program
   )
   .option(
     '--date <YYYY-MM-DD>',
-    'hoteltime: ดึงรายงานตามวันของวันของข้อมูลนั้นวันเดียวใหม่ (ฉบับเก่าไม่หาย) · ไม่ถ่ายรายงาน snapshot · ใช้คู่กับ --daily/--from/--to/--last-days/--baseline ไม่ได้',
+    'hoteltime: take the per-day reports of that one data day again (the old version is kept) · no snapshot reports · cannot be combined with --daily/--from/--to/--last-days/--baseline',
   )
   .option(
     '--baseline',
-    'hoteltime: ดึงรายงานตามวันของวันที่เคยดึงแล้วใหม่ ไฟล์ละวันของข้อมูล (ชื่อเดียวกับรอบรายวัน) ลง baseline/<วันที่รัน>/ · ไม่ใส่ --from/--to = ' +
-      'ช่วงเริ่มต้นถึงเมื่อวาน (--baseline-interval-days วัน) · รายงาน snapshot ไม่มี baseline · ใช้คู่กับ --last-days/--daily ไม่ได้',
+    'hoteltime: take the per-day reports of days already taken again, one file per data day (same names as the daily round), into baseline/<run date>/ · without --from/--to = ' +
+      'the default range up to yesterday (--baseline-interval-days days) · snapshot reports have no baseline · cannot be combined with --last-days/--daily',
     false,
   )
   .option(
     '--baseline-interval-days <n>',
-    `ระยะที่ baseline รอบนี้ตั้งใจครอบคลุม และจำนวนวันของช่วงเริ่มต้น (ค่าเริ่มต้น ${DEFAULT_BASELINE_INTERVAL_DAYS} — ยังไม่ยืนยันด้วยข้อมูลจริง)`,
+    `how far this baseline round is meant to reach, and the number of days of the default range (default ${DEFAULT_BASELINE_INTERVAL_DAYS} — not confirmed with real data yet)`,
   )
   // เลิกใช้แล้ว — ยังรับไว้แบบซ่อนเพื่อบอกเหตุผลให้คนที่พิมพ์ตามคู่มือเก่า แทน "unknown option" เฉย ๆ
   .addOption(new Option('-f, --format <x>').hideHelp())
   .addOption(new Option('--overlap-days <n>').hideHelp())
   .addOption(new Option('--retry-failed').hideHelp())
-  .option('--headful', 'เปิดหน้าต่างเบราว์เซอร์ให้เห็นมันทำงาน', false)
-  .option('--slow-mo <ms>', 'หน่วงทุก action กี่มิลลิวินาที ให้คนดูทัน (ใช้คู่กับ --headful)')
-  .option('--json', 'พิมพ์ผลเป็น JSON', false)
+  .option('--headful', 'show the browser window while it works', false)
+  .option('--slow-mo <ms>', 'slow every action by this many milliseconds so a person can follow (use with --headful)')
+  .option('--json', 'print the result as JSON', false)
   .action(async (opts: {
     site: string; report: string; from?: string; to?: string; lastDays?: string;
     daily: boolean; snapshotSlot?: string; round?: string; date?: string; overlapDays?: string; retryFailed?: boolean; baseline: boolean; baselineIntervalDays?: string;
@@ -101,22 +101,22 @@ program
   }) => {
     if (opts.format !== undefined) {
       console.error(
-        '--format เลิกใช้แล้ว — exporter เก็บแค่ไฟล์ดิบตามที่ Site ให้มา (.xlsx) พร้อม _manifest.json ไม่เขียน CSV อีก (ADR-0007) · เอา --format ออก',
+        '--format is gone — the exporter keeps only the raw files as the Site gives them (.xlsx) with _manifest.json and no longer writes CSV (ADR-0007) · remove --format',
       );
       process.exitCode = 1;
       return;
     }
     if (opts.overlapDays !== undefined || opts.retryFailed) {
       console.error(
-        `${opts.overlapDays !== undefined ? '--overlap-days' : '--retry-failed'} เลิกใช้แล้ว — --daily ดึงเมื่อวานไฟล์ละวันและทำเฉพาะ` +
-          'ที่ยังไม่สำเร็จเองทุกครั้ง (ADR-0008) ไม่มีช่วงเหลื่อมและไม่ต้องสั่งเก็บตกแยก · เอา flag นี้ออก',
+        `${opts.overlapDays !== undefined ? '--overlap-days' : '--retry-failed'} is gone — --daily takes yesterday, one file per day, and does only` +
+          ' what is not done yet, every time (ADR-0008); there is no overlap and no separate catch-up to order · remove this flag',
       );
       process.exitCode = 1;
       return;
     }
     const slowMo = opts.slowMo === undefined ? undefined : Number(opts.slowMo);
     if (slowMo !== undefined && (!Number.isFinite(slowMo) || slowMo < 0)) {
-      console.error(`--slow-mo ต้องเป็นตัวเลข >= 0 — ได้มา ${JSON.stringify(opts.slowMo)}`);
+      console.error(`--slow-mo must be a number >= 0 — got ${JSON.stringify(opts.slowMo)}`);
       process.exitCode = 1;
       return;
     }
@@ -137,14 +137,14 @@ program
       if (opts.baseline || opts.lastDays !== undefined || opts.baselineIntervalDays !== undefined || opts.date !== undefined) {
         console.error(
           '--baseline/--last-days/--baseline-interval-days/--date ' +
-            'ใช้กับ --site foodstory ไม่ได้ (มีแค่รอบรายเดือน กับ --daily · ใช้ --from/--to ' +
-            'แทนถ้าจะข้ามเดือนที่แล้ว)',
+            'cannot be used with --site foodstory (it has only the monthly round and --daily · use --from/--to ' +
+            'instead to skip last month)',
         );
         process.exitCode = 1;
         return;
       }
       if (opts.daily && (opts.from !== undefined || opts.to !== undefined)) {
-        console.error('--daily ของ foodstory เลือกวันเอง (เมื่อวาน + วันที่ยังขาด) — ใช้คู่กับ --from/--to ไม่ได้ (ใช้ --from/--to อย่างเดียวแทน)');
+        console.error("--daily of foodstory picks its own days (yesterday + the missing ones) — cannot be combined with --from/--to (use --from/--to alone instead)");
         process.exitCode = 1;
         return;
       }
@@ -231,13 +231,13 @@ async function notifyAfterDaily(trigger: 'hoteltime-daily' | 'hoteltime-round' |
 program
   .command('sweep')
   .description(
-    'กวาดทุกหน้าในเมนูแบบอ่านอย่างเดียว (ไม่คลิกไม่กรอก) บันทึกว่าหน้าไหนมี ' +
-      'ปุ่ม export, ฟิลด์บังคับ, ช่องวันที่ — ใช้เลือกว่าจะ recon เชิงลึกหน้าไหนต่อ',
+    'sweep every page of the menu read-only (no clicks, no typing) and record which pages have ' +
+      'an export button, mandatory fields, date fields — used to pick which page to recon in depth next',
   )
-  .addOption(siteOption('site ที่จะกวาด'))
-  .option('--headful', 'เปิดหน้าต่างเบราว์เซอร์ให้เห็นมันทำงาน', false)
-  .option('--json', 'พิมพ์สรุปผลเป็น JSON', false)
-  .option('--out <path>', 'path ของไฟล์ผลลัพธ์ (ค่าเริ่มต้น recon/menu-sweep.json)')
+  .addOption(siteOption('site to sweep'))
+  .option('--headful', 'show the browser window while it works', false)
+  .option('--json', 'print the summary as JSON', false)
+  .option('--out <path>', 'path of the result file (default recon/menu-sweep.json)')
   .action(async (opts: { site: string; headful: boolean; json: boolean; out?: string }) => {
     process.exitCode = await runSweep({ headful: opts.headful, json: opts.json, out: opts.out });
   });
@@ -245,14 +245,14 @@ program
 program
   .command('probe')
   .description(
-    'การตรวจเบื้องต้น (HotelTime): ลองค้นทุกหน้าผู้สมัครแบบอ่านอย่างเดียว ดูว่า export ได้จริงไหม มีข้อมูลไหม ' +
-      'เหมาะกับรอบรายวันแบบไหน — ผลอยู่ที่ recon/PROBE.md + recon/probe-<วันที่>.json',
+    'preliminary check (HotelTime): try every candidate page read-only to see whether export really works, whether there is data, ' +
+      'and which kind of daily round fits — the result goes to recon/PROBE.md + recon/probe-<date>.json',
   )
-  .option('--only <hrefs>', 'ตรวจเฉพาะหน้าที่ระบุ คั่นด้วยจุลภาค (path ตามผลการกวาด เช่น reports/PostingsReport.aspx)')
-  .option('--keep-dates', 'ไม่ตั้งช่วงวันที่ ใช้ค่าตั้งต้นของหน้า', false)
-  .option('--out <name>', 'ชื่อไฟล์ผลใน recon/ (ค่าเริ่มต้น PROBE → PROBE.md + probe-<วัน>.json)')
-  .option('--headful', 'เปิดหน้าต่างเบราว์เซอร์ให้เห็นมันทำงาน', false)
-  .option('--json', 'พิมพ์สรุปผลเป็น JSON', false)
+  .option('--only <hrefs>', 'check only the listed pages, comma separated (paths as in the sweep result, e.g. reports/PostingsReport.aspx)')
+  .option('--keep-dates', "do not set the date range; use the page's default", false)
+  .option('--out <name>', 'name of the result file in recon/ (default PROBE → PROBE.md + probe-<day>.json)')
+  .option('--headful', 'show the browser window while it works', false)
+  .option('--json', 'print the summary as JSON', false)
   .action(async (opts: { only?: string; keepDates: boolean; out?: string; headful: boolean; json: boolean }) => {
     const { runProbe } = await import('./sites/hoteltime/probe.ts');
     process.exitCode = await runProbe({
@@ -267,11 +267,11 @@ program
 program
   .command('migrate-legacy')
   .description(
-    'ย้ายผลเดิมใน downloads/ + downloads-archive/ (และ downloads-backfill/, downloads-baseline/) เข้าคลัง data/ — ' +
-      'ค่าเริ่มต้นแสดงแผนอย่างเดียว · --apply ก๊อปแล้วตรวจ sha256 · ไม่ลบโฟลเดอร์เดิม',
+    'move the old results in downloads/ + downloads-archive/ (and downloads-backfill/, downloads-baseline/) into the data/ store — ' +
+      'by default only shows the plan · --apply copies and checks sha256 · the old folders are not deleted',
   )
-  .option('--apply', 'ก๊อปจริงตามแผน (ไม่ทำอะไรเลยถ้ามี conflict)', false)
-  .option('--json', 'พิมพ์ผลเป็น JSON', false)
+  .option('--apply', 'really copy as planned (does nothing at all if there is a conflict)', false)
+  .option('--json', 'print the result as JSON', false)
   .action(async (opts: { apply: boolean; json: boolean }) => {
     const { runMigrateLegacy } = await import('./migration/run.ts');
     process.exitCode = await runMigrateLegacy({ apply: opts.apply, json: opts.json });
@@ -279,11 +279,11 @@ program
 
 program
   .command('status')
-  .description('สรุปภาษาไทยหน้าเดียวว่าระบบปกติไหม — อ่านจากคลัง data/ เท่านั้น ไม่เปิดเบราว์เซอร์ (exit 0 = ปกติ/มีสิ่งต้องทำ · 1 = มีปัญหา · 2 = ใช้คำสั่งผิด)')
-  .option('--json', 'พิมพ์ผลเป็น JSON', false)
-  .option('--days <n>', 'ย้อนดูกี่วัน', '7')
-  .option('--data <dir>', 'โฟลเดอร์คลัง (ค่าเริ่มต้น exporter/data)')
-  .option('--at <time>', 'ประเมินเหมือนเป็นเวลานี้ (ตรวจย้อนหลัง/ทดสอบ) — ไม่ใส่ timezone = เวลาไทย เช่น 2026-10-12T20:00')
+  .description('one-page summary of whether the system is healthy — reads the data/ store only, never opens a browser (exit 0 = fine / something to do · 1 = a problem · 2 = wrong usage)')
+  .option('--json', 'print the result as JSON', false)
+  .option('--days <n>', 'how many days to look back', '7')
+  .option('--data <dir>', 'data store folder (default exporter/data)')
+  .option('--at <time>', 'judge as if it were this time (looking back / testing) — without a timezone it is Thai time, e.g. 2026-10-12T20:00')
   .action(async (opts: { json: boolean; days: string; data?: string; at?: string }) => {
     const { buildStatus, defaultDataDir, readStoreSnapshot, renderStatus } = await import('./core/status.ts');
     const { statusSetup } = await import('./status-setup.ts');
@@ -296,10 +296,10 @@ program
     // ไม่มี timezone = เวลาไทย (คนอ่านเวลาไทย) · วันที่อย่างเดียว = เที่ยงคืนเวลาไทย
     const atText = opts.at && !/(Z|[+-]\d{2}:?\d{2})$/.test(opts.at) ? `${opts.at.includes('T') ? opts.at : `${opts.at}T00:00`}+07:00` : opts.at;
     const at = atText ? new Date(atText) : new Date();
-    if (!Number.isInteger(days) || days < 2) return usage('--days ต้องเป็นจำนวนเต็มตั้งแต่ 2 ขึ้นไป');
-    if (Number.isNaN(at.getTime())) return usage('--at อ่านไม่ออก — ใช้แบบ 2026-10-12T20:00 (เวลาไทย) หรือ 2026-10-12T13:00:00Z');
+    if (!Number.isInteger(days) || days < 2) return usage('--days must be a whole number of 2 or more');
+    if (Number.isNaN(at.getTime())) return usage('--at cannot be read — use 2026-10-12T20:00 (Thai time) or 2026-10-12T13:00:00Z');
     const dataDir = opts.data ?? defaultDataDir();
-    if (!existsSync(dataDir)) return usage(`ไม่พบโฟลเดอร์คลัง ${dataDir} — ใส่ --data ให้ถูก หรือรันจากโฟลเดอร์ exporter ที่ติดตั้งแล้ว`);
+    if (!existsSync(dataDir)) return usage(`data store folder ${dataDir} not found — give a correct --data, or run from an installed exporter folder`);
     const { readUploadBacklog } = await import('./upload.ts');
     const uploadBacklog = await Promise.all((['hoteltime', 'foodstory'] as const).map((site) => readUploadBacklog(dataDir, site)));
     // ค่าตั้งอ่านจาก exporter/.env ของโค้ดชุดนี้ (ไม่ใช่ของ --data) — อ่านแค่วันเริ่มใช้งานกับว่ามี URL webhook ไหม
@@ -310,10 +310,10 @@ program
 
 program
   .command('notify')
-  .description('แจ้งผลผ่าน Discord (ใบ 08) — ส่งเรื่องที่ต้องดูที่ยังไม่เคยส่ง (+ สรุปของวันนี้ถ้าใส่ --summary) · รอบ export --daily เรียกเองอยู่แล้ว')
-  .option('--summary', 'ส่งสรุปของวันนี้ด้วย (วันละครั้ง — ส่งแล้วไม่ส่งซ้ำ)', false)
-  .option('--dry-run', 'พิมพ์ข้อความที่จะส่ง ไม่ส่งจริงและไม่บันทึก', false)
-  .option('--data <dir>', 'โฟลเดอร์คลัง (ค่าเริ่มต้น exporter/data)')
+  .description("report through Discord (ticket 08) — sends what needs a look and has not been sent yet (+ today's summary with --summary) · the export --daily round already calls it")
+  .option('--summary', "also send today's summary (once a day — not sent again once sent)", false)
+  .option('--dry-run', 'print the messages that would be sent; nothing is sent or recorded', false)
+  .option('--data <dir>', 'data store folder (default exporter/data)')
   .action(async (opts: { summary: boolean; dryRun: boolean; data?: string }) => {
     const { describeNotify, notifyDiscord } = await import('./notify.ts');
     const result = await notifyDiscord({ trigger: 'manual', summary: opts.summary, dryRun: opts.dryRun, ...(opts.data ? { dataDir: opts.data } : {}) });
@@ -325,21 +325,21 @@ program
 program
   .command('upload')
   .description(
-    'ส่งไฟล์ดิบเข้า uploader จริง (ticket 01-07 ของ exporter-upload-to-uploader — HotelTime และ FoodStory · ' +
-      'retry ความล้มเหลวชั่วคราวเอง กัน as_of ย้อนหลัง ข้ามรายงานว่าง และแจ้ง Discord) ' +
-      'ใส่ --folder สำหรับโฟลเดอร์เดียว หรือ --site สำหรับทุกโฟลเดอร์ที่ยังค้างของ site นั้น (แบบที่ Windmill เรียก)',
+    'send the raw files to the uploader for real (tickets 01-07 of exporter-upload-to-uploader — HotelTime and FoodStory · ' +
+      'retries transient failures by itself, guards against a backdated as_of, skips empty reports and reports to Discord) ' +
+      'give --folder for one folder, or --site for every folder of that site that is still pending (the way Windmill calls it)',
   )
-  .option('--folder <path>', 'โฟลเดอร์รอบเดียวที่มี _manifest.json/_run.json เช่น data/hoteltime/daily/2026-10/2026-10-15 — ใช้คู่กับ --site ไม่ได้')
-  .addOption(new Option('--site <id>', 'ส่งทุกโฟลเดอร์ที่ยังค้างของ site นี้ (ticket 07) — ใช้คู่กับ --folder ไม่ได้').choices(KNOWN_SITES))
-  .option('--data <dir>', 'โฟลเดอร์คลัง (ค่าเริ่มต้น exporter/data) — เก็บ state ของ as_of/รายงานว่างไว้ที่นี่')
-  .option('--json', 'พิมพ์ผลเป็น JSON', false)
+  .option('--folder <path>', 'the folder of one round that holds _manifest.json/_run.json, e.g. data/hoteltime/daily/2026-10/2026-10-15 — cannot be combined with --site')
+  .addOption(new Option('--site <id>', 'send every pending folder of this site (ticket 07) — cannot be combined with --folder').choices(KNOWN_SITES))
+  .option('--data <dir>', 'data store folder (default exporter/data) — the as_of / empty-report state is kept here')
+  .option('--json', 'print the result as JSON', false)
   .action(async (opts: { folder?: string; site?: string; data?: string; json: boolean }) => {
     const usage = (message: string) => {
       console.error(message);
       process.exitCode = 2; // แยกจาก 1 (= มีไฟล์ค้าง/ปฏิเสธ) ให้รู้ว่าเป็นแค่สั่งผิด เหมือนคำสั่ง status
     };
-    if (opts.folder !== undefined && opts.site !== undefined) return usage('ใส่ --folder หรือ --site อย่างใดอย่างหนึ่ง ไม่ใช่ทั้งคู่');
-    if (opts.folder === undefined && opts.site === undefined) return usage('ต้องใส่ --folder <path> หรือ --site <hoteltime|foodstory>');
+    if (opts.folder !== undefined && opts.site !== undefined) return usage('give either --folder or --site, not both');
+    if (opts.folder === undefined && opts.site === undefined) return usage('give --folder <path> or --site <hoteltime|foodstory>');
     const { describeUploadResult, uploadFolder, uploadSite } = await import('./upload.ts');
     const { notifyUpload, describeNotify } = await import('./notify.ts');
     try {
@@ -359,22 +359,22 @@ program
 
 program
   .command('reports')
-  .description('แสดงรายงานทั้งหมดที่รองรับ')
-  .addOption(siteOption('site ที่จะแสดง'))
+  .description('list every supported report')
+  .addOption(siteOption('site to list'))
   .action(async (opts: { site: string }) => {
     if (opts.site === 'foodstory') {
       const { REPORTS } = await import('./sites/foodstory/reports/index.ts');
       for (const r of REPORTS) {
         console.log(`${r.id}\n  ${r.label}  ·  ${r.path}\n`);
       }
-      console.log(`salebychannel\n  ยอดขายแยกตามช่องทางการขาย  ·  /th/salebychannel  (ไม่ใช่ Report shape — ดู salebychannel.ts)\n`);
+      console.log(`salebychannel\n  sales by sales channel  ·  /th/salebychannel  (not a Report shape — see salebychannel.ts)\n`);
       return;
     }
     const { REPORTS } = await import('./sites/hoteltime/reports/index.ts');
     for (const r of REPORTS) {
       console.log(`${r.id}\n  ${r.label}  ·  /pms/${r.path}`);
-      console.log(`  แบ่งก้อน: ${r.chunk.kind === 'monthly' ? 'รายเดือน' : 'ทั้งช่วง'} — ${r.chunk.reason}`);
-      console.log(`  คอลัมน์ที่ใช้กรอง: ${r.dateColumn}\n`);
+      console.log(`  chunking: ${r.chunk.kind === 'monthly' ? 'monthly' : 'whole range'} — ${r.chunk.reason}`);
+      console.log(`  filter column: ${r.dateColumn}\n`);
     }
   });
 

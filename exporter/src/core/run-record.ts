@@ -263,10 +263,10 @@ function mergeSkipped(
 }
 
 const KIND_LABEL: Readonly<Record<StoreKind, string>> = {
-  daily: 'รอบรายวัน',
+  daily: 'daily round',
   baseline: 'baseline',
   manual: 'back-fill',
-  monthly: 'รอบรายเดือน',
+  monthly: 'monthly round',
 };
 
 /** เวลาไทย (ticket 27) — ไม่ใช้ getter แบบ local เพราะ job บน Windmill เป็น UTC */
@@ -286,36 +286,36 @@ function renderSummary(record: RunRecord): string {
   const lines = [
     // โฟลเดอร์ที่มีแต่ snapshot ปิดงวด (วันสุดท้ายของงวดก่อนวันเริ่มใช้งาน/ก่อนเครื่องเริ่มเก็บ) ไม่ใช่รอบรายวันของวันนั้น (ใบ 07)
     all.length > 0 && all.every((r) => r.report.endsWith(PERIOD_CLOSE_SUFFIX))
-      ? `${SITE_LABEL[record.site]} · snapshot ปิดงวดของงวดที่จบวันที่ ${record.dataThrough} (ไม่มีรายงานของวันนั้นในโฟลเดอร์นี้)`
-      : `${SITE_LABEL[record.site]} · ${KIND_LABEL[record.kind]} · ข้อมูลถึง ${record.dataThrough}`,
-    `รันล่าสุด ${localTime(last.finishedAt)} (รันในโฟลเดอร์นี้ ${record.runs.length} ครั้ง)`,
+      ? `${SITE_LABEL[record.site]} · period-close snapshot of the period that ended on ${record.dataThrough} (no report of that day in this folder)`
+      : `${SITE_LABEL[record.site]} · ${KIND_LABEL[record.kind]} · data through ${record.dataThrough}`,
+    `last run ${localTime(last.finishedAt)} (${record.runs.length} run(s) in this folder)`,
     ...(last.warnings ?? []).map((w) => `⚠ ${w}`),
     ...(last.notes ?? []),
     '',
-    `ผ่าน ${passed.length}/${all.length}` +
-      (failedList.length > 0 ? ` · ล้ม ${failedList.length}` : '') +
-      (record.skipped.length > 0 ? ` · ข้าม ${record.skipped.length}` : ''),
+    `passed ${passed.length}/${all.length}` +
+      (failedList.length > 0 ? ` · failed ${failedList.length}` : '') +
+      (record.skipped.length > 0 ? ` · skipped ${record.skipped.length}` : ''),
     '',
   ];
   for (const r of all) {
     if (r.status === 'ok') {
       const span = r.range.from === r.range.to ? r.range.from : `${r.range.from} → ${r.range.to}`;
-      const retry = r.attempts > 1 ? `  (ลอง ${r.attempts} ครั้ง)` : '';
-      lines.push(`✔ ${r.report.padEnd(width)}  ${String(r.rows).padStart(6)} แถว  ${span}${retry}`);
+      const retry = r.attempts > 1 ? `  (${r.attempts} attempts)` : '';
+      lines.push(`✔ ${r.report.padEnd(width)}  ${String(r.rows).padStart(6)} rows  ${span}${retry}`);
     } else {
       const firstLine = r.error.split('\n')[0] ?? '';
-      lines.push(`✘ ${r.report.padEnd(width)}  ล้ม (ลอง ${r.attempts} ครั้ง): ${firstLine}`);
+      lines.push(`✘ ${r.report.padEnd(width)}  failed (${r.attempts} attempts): ${firstLine}`);
       if (r.previousOk !== undefined) {
-        lines.push(`  ${' '.repeat(width)}  ไฟล์ที่ผ่านของรอบก่อน (${localTime(r.previousOk.finishedAt)}, ${r.previousOk.rows} แถว) ยังอยู่`);
+        lines.push(`  ${' '.repeat(width)}  the file that passed in an earlier run (${localTime(r.previousOk.finishedAt)}, ${r.previousOk.rows} rows) is still there`);
       }
     }
   }
-  for (const s of record.skipped) lines.push(`⏭ ${s.report.padEnd(width)}  ข้าม: ${s.reason}`);
+  for (const s of record.skipped) lines.push(`⏭ ${s.report.padEnd(width)}  skipped: ${s.reason}`);
   // FoodStory (รายเดือนและรายวัน): xlsx คือไฟล์ข้อมูลเลย ไม่มี _raw/ — manifest อยู่ที่ _manifest.json (ticket 03/10)
   const provenance = record.site === 'foodstory'
-    ? 'ที่มาของแต่ละไฟล์ + การเช็คไขว้ยอดขายอยู่ใน _manifest.json'
-    : 'ไฟล์ดิบอยู่ในโฟลเดอร์นี้ (ชื่อ ISO) · ที่มาของแต่ละไฟล์อยู่ใน _manifest.json';
-  lines.push('', `${provenance} · ข้อมูลเต็มของรอบอยู่ใน _run.json`, '');
+    ? 'the provenance of each file and the sales cross-check are in _manifest.json'
+    : 'the raw files are in this folder (ISO names) · the provenance of each file is in _manifest.json';
+  lines.push('', `${provenance} · the full data of the round is in _run.json`, '');
   return lines.join('\n');
 }
 
