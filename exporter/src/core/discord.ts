@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { addDaysISO } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import { createRedactor } from './redact.ts';
 import { isLoginFailureReason, loginFailureDetail } from './run-record.ts';
@@ -284,6 +285,10 @@ function alertsOf(report: StatusReport, today: string): Alert[] {
       // โหมดพนักงานกด: ยังไม่ได้ดึง = เรื่อง "ไม่ได้กด" (เตือนแยก) ไม่ใช่ปัญหาของวันนั้น
       if (site.mode === 'auto') {
         for (const id of d.perDay?.notFetched ?? []) out.push({ key: `missing@${site.site}@${d.day}@${id}`, line: `${at}: ${id} not fetched` });
+      }
+      // รอบที่ควรรันแต่ไม่มีผลเลย (ไม่ถูกสั่งรัน/ตายก่อนบันทึก) — รอบไม่ทิ้งร่องรอยอื่น จึงแจ้งจากการ "ไม่มีผล" · เฉพาะเมื่อวาน/วันนี้ (เก่ากว่านั้นย้อนไม่ได้ ไม่ใช่เรื่องต้องลงมือ)
+      if (site.mode === 'auto' && d.day >= addDaysISO(today, -1)) {
+        for (const h of d.pictures?.roundsMissed ?? []) out.push({ key: `round@${site.site}@${d.day}@${h}`, line: `${at}: round ${h}:00 left no result (did not run, or died before recording)${h === '23' ? ' — no end-of-day snapshot' : ''}` });
       }
       if (d.day === today && d.pictures && (site.mode === 'auto' || time >= MANUAL_PICTURE_ALERT_AT)) {
         for (const f of notLogin(d.pictures.failed)) out.push({ key: `picture@${site.site}@${d.day}@${f.report}`, line: `${at}: snapshot ${f.report} could not be taken — ${firstLine(f.error)}`, covered: true });

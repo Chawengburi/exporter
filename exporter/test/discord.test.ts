@@ -463,3 +463,23 @@ test('an extraction round (12:00) failing for some reports: the summary names th
   assert.match(all, /snapshots 2\/2 · 12:00 re-take failed: arrivals/);
   assert.doesNotMatch(all, /missing|@round/);
 });
+
+test('🔴 รอบที่ควรรันแต่ไม่มีผลเลย (เมื่อวาน) ขึ้นเป็น alert ต่อรอบ — กุญแจต่อวัน/รอบ ไม่ซ้ำเมื่อส่งแล้ว', () => {
+  const s = healthy();
+  const pics = (hours: string[]) => Object.fromEntries(hours.flatMap((h) => [[`arrivals@round-${h}`, 'data'], [`trial-balance@round-${h}`, 'data']])) as Record<string, 'data'>;
+  const snap = {
+    ...s,
+    hoteltime: [
+      folder('2026-10-12', { postings: 'data', invoices: 'data', cancelled: 'empty' }, pics(['08', '12', '16', '20', '23'])),
+      folder('2026-10-13', { postings: 'data', invoices: 'data', cancelled: 'empty' }, pics(['08', '12'])),
+      folder('2026-10-14', undefined, pics(['08', '12'])),
+    ],
+  };
+  const r = buildStatus(snap, thai('2026-10-14T12:30'), { ...SETUP, rounds: ['08', '12', '16', '20', '23'] });
+  const ms = discordMessages(r, { summary: false, alreadySent: NONE });
+  const keys = keysOf(ms);
+  assert.ok(keys.some((k) => k.startsWith('round@hoteltime@2026-10-13@23')), keys.join('\n'));
+  assert.ok(keys.some((k) => k.startsWith('round@hoteltime@2026-10-13@16')));
+  assert.ok(ms.some((m) => /round 23:00 left no result/.test(m.content) && /no end-of-day snapshot/.test(m.content)));
+  assert.deepEqual(keysOf(discordMessages(r, { summary: false, alreadySent: new Set(keys) })), []); // ส่งแล้วไม่ส่งซ้ำ
+});
