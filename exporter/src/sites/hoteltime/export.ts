@@ -20,7 +20,7 @@ import { applyUploadPolicy, perDayChangedNote, publishRawFiles, readRawManifest,
 import { DEFAULT_RETRY_POLICY, isTargetClosed, isTransientBrowserError, withBrowserRetry } from '../../core/retry.ts';
 import { closeStrayPages, createSharedSession, runInSharedSession, type SessionProvider } from '../../core/shared-session.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
-import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
+import { EMPTY_RANGES_CAP, exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
 import {
   PlanError, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, SNAPSHOT_SLOTS, SLOT_WINDOW, daysToRead, isSnapshotSlot, periodCloseId, planBaselineRun, planDailyRun, planSnapshotSlot, refreshId, planDateRun, planWarnings,
   slotRefreshId, storeStateFrom, withLookahead, type WorkPlan,
@@ -92,6 +92,8 @@ export type ExportPayload = {
   readonly runKind: RunKind;
   readonly range: { readonly from: string; readonly to: string };
   readonly chunks: { readonly total: number; readonly withData: number; readonly empty: number };
+  /** Date ranges (ISO) of the empty chunks, all of them — the cap for `_run.json` is applied in {@link outcomesOf} */
+  readonly emptyRanges: readonly { readonly from: string; readonly to: string }[];
   readonly totalRows: number;
   /** ช่วงวันที่ที่พบจริงในข้อมูล · null = ไม่มีแถวเลย */
   readonly actualRange: { readonly from: string; readonly to: string } | null;
@@ -501,6 +503,7 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
     runKind,
     range: { from: formatISO(dataRange.from), to: formatISO(dataRange.to) },
     chunks: { total: outcomes.length, withData: dataChunks, empty: emptyChunks },
+    emptyRanges: emptyRanges.map((r) => ({ from: formatISO(r.from), to: formatISO(r.to) })),
     totalRows: merged.totalRows,
     actualRange,
     files: files.map((f) => f.entry),
@@ -537,7 +540,7 @@ function requireReport(id: string): Report {
   return report;
 }
 
-type ReportResult = {
+export type ReportResult = {
   readonly done: ExportPayload[];
   readonly failed: (Failure & { readonly report: string })[];
   readonly attempts: Map<string, number>;
@@ -595,7 +598,7 @@ async function runReports(
 }
 
 /** ผลรายใบของโฟลเดอร์หนึ่ง → `_run.json` (รูปเดียวกันทุกชนิดรอบ) */
-function outcomesOf(result: ReportResult): ReportOutcome[] {
+export function outcomesOf(result: ReportResult): ReportOutcome[] {
   return [
     ...result.done.map((p): ReportOutcome => ({
       report: p.report,
@@ -604,6 +607,8 @@ function outcomesOf(result: ReportResult): ReportOutcome[] {
       range: p.range,
       actualRange: p.actualRange,
       files: p.files.map((f) => ({ file: f.file, rows: f.rows, sha256: f.sha256 })),
+      chunks: p.chunks,
+      ...(p.emptyRanges.length > 0 ? { emptyRanges: p.emptyRanges.slice(0, EMPTY_RANGES_CAP) } : {}),
       ...(p.blankRows !== undefined ? { blankRows: p.blankRows } : {}),
       attempts: result.attempts.get(p.report) ?? 1,
     })),
