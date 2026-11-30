@@ -13,7 +13,9 @@ export type ErrorKind = 'login' | 'dns' | 'network' | 'form' | 'other';
 // A DNS error needs its own marker: the Chromium code, or node's getaddrinfo ENOTFOUND / EAI_AGAIN. A bare "ENOTFOUND" word in other text is not DNS.
 const DNS = /ERR_NAME_NOT_RESOLVED|getaddrinfo\s+(?:ENOTFOUND|EAI_AGAIN)/;
 // Includes a `page.goto` timeout: a navigation that never completes is a connectivity cause (a click timeout on a loaded page is not).
-const NETWORK = /net::ERR_|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|page\.goto: Timeout/;
+// `[exporter:preflight]` is our own tag on a failed reachability probe: whatever the probe could not complete is a connectivity cause, never a login problem.
+export const PREFLIGHT_TAG = '[exporter:preflight]';
+const NETWORK = /net::ERR_|\[exporter:preflight\]|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|page\.goto: Timeout/;
 // Our own error classes. An Error stack starts with the class name, optionally after "Error: " prefixes or the status word FoodStory puts in front of a note ("failed: ", "truncated: ").
 // Anchored on purpose: page content that merely quotes "* invalid date" must not count as a form error.
 const PREFIX = '(?:(?:Error|failed|truncated): )*';
