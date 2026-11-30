@@ -481,33 +481,52 @@ export function setDatePayload(range: DateRange): { readonly start_date: string;
  * กฎเดิมยังอยู่: รอ request ที่ค้างจบก่อน (กัน laravel_session ถูกเขียนทับย้อนหลัง ดู inflight.ts) · หลังยิงต้อง **โหลดหน้าใหม่** เพื่อให้หน้า
  * สะท้อนค่า แล้วตรวจช่วงที่หน้าแสดงด้วย `sessionDateRangeProblem` — ไม่ตรง = `DateRangeNotAppliedError` (caller ถอยไปใช้ picker ได้)
  */
-export async function setDateRangeViaApi(page: Page, range: DateRange): Promise<void> {
+/**
+ * Reads the answer of `POST /api/setDate`: HTTP status and body. A Laravel app can answer 200 with `{"status": false}` — that is a failure
+ * too, and finding out here saves the reload. Returns a description of the problem, or null when the answer looks fine. Pure.
+ */
+export function setDateResponseProblem(status: number, body: string): string | null {
+  if (status === -1) return 'no csrf-token found on the page';
+  if (status !== 200) return `HTTP ${status}`;
+  try {
+    const parsed = JSON.parse(body) as { status?: unknown; success?: unknown };
+    if (parsed.status === false || parsed.success === false) return `HTTP 200 but the body says it failed: ${body.slice(0, 200)}`;
+  } catch {
+    // not JSON: nothing to judge by, the check of the page's range after the reload decides
+  }
+  return null;
+}
+
+export async function setDateRangeViaApi(
+  page: Page,
+  range: DateRange,
+  allowedControls: readonly string[],
+  reportId: string,
+): Promise<void> {
   await settlePageRequests(page, SETTLE_BEFORE_SET_DATE_TIMEOUT_MS);
   const payload = setDatePayload(range);
-  let result: { status: number };
+  let result: { status: number; body: string };
   try {
-  result = await page.evaluate(async (body) => {
-    const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
-    if (token === '') return { status: -1 };
-    const res = await fetch('/api/setDate', {
-      method: 'POST',
-      headers: {
-        'X-CSRF-TOKEN': token,
-        'X-Requested-With': 'XMLHttpRequest',
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        Accept: 'application/json',
-      },
-      body: new URLSearchParams(body).toString(),
-    });
-    return { status: res.status };
-  }, payload);
-  if (result.status !== 200) {
-    throw new InteractionError(
-      `POST /api/setDate answered ${result.status === -1 ? 'no csrf-token found on the page' : `HTTP ${result.status}`} (${page.url()})`,
-    );
-  }
-  await page.reload();
-  await waitForReady(page);
+    result = await page.evaluate(async (body) => {
+      const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+      if (token === '') return { status: -1, body: '' };
+      const res = await fetch('/api/setDate', {
+        method: 'POST',
+        headers: {
+          'X-CSRF-TOKEN': token,
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json',
+        },
+        body: new URLSearchParams(body).toString(),
+      });
+      return { status: res.status, body: await res.text().catch(() => '') };
+    }, payload);
+    const answerProblem = setDateResponseProblem(result.status, result.body);
+    if (answerProblem !== null) throw new InteractionError(`POST /api/setDate answered: ${answerProblem} (${page.url()})`);
+    await page.reload();
+    await dismissInterstitial(page, allowedControls, reportId); // the notice can come back after a reload and would sit on top of the page
+    await waitForReady(page);
   } catch (err) {
     if (err instanceof InteractionError) throw err;
     // a network blip or a timeout is not a reason to give up: wrapped, so the caller falls back to the picker

@@ -115,23 +115,23 @@ export async function login(
   const watcher = watchLoginRateLimit(page);
   const rateLimit = watcher.current;
   try {
-  await page.goto(resolved.loginUrl ?? cfg.baseUrl);
-  await fillCredentials(page, creds);
+    await page.goto(resolved.loginUrl ?? cfg.baseUrl);
+    await fillCredentials(page, creds);
 
-  // `&& solver` คงไว้เพื่อให้ TS narrow เป็น non-null — mode มาจาก `solver != null` อยู่แล้ว
-  if (mode === 'auto-solve' && solver) {
-    await solveCaptchaAndSubmit(page, solver, cfg.timeoutMs, rateLimit);
-  } else if (mode === 'human-wait') {
-    await waitForHumanToPassLogin(page, rateLimit);
-  } else {
-    // cannot-solve โยนไปแล้วก่อนเปิดหน้าเว็บ — มาถึงตรงนี้ = มีเส้นทางใหม่ที่ยังไม่ได้จัดการ: ล้มดัง ๆ ไม่ตกไปรอคน 5 นาทีเงียบ ๆ (code review ใบ 03)
-    throw new LoginError(`login path not handled: ${mode}`);
-  }
+    // `&& solver` คงไว้เพื่อให้ TS narrow เป็น non-null — mode มาจาก `solver != null` อยู่แล้ว
+    if (mode === 'auto-solve' && solver) {
+      await solveCaptchaAndSubmit(page, solver, cfg.timeoutMs, rateLimit);
+    } else if (mode === 'human-wait') {
+      await waitForHumanToPassLogin(page, rateLimit);
+    } else {
+      // cannot-solve โยนไปแล้วก่อนเปิดหน้าเว็บ — มาถึงตรงนี้ = มีเส้นทางใหม่ที่ยังไม่ได้จัดการ: ล้มดัง ๆ ไม่ตกไปรอคน 5 นาทีเงียบ ๆ (code review ใบ 03)
+      throw new LoginError(`login path not handled: ${mode}`);
+    }
 
-  await waitForUrlToSettle(page);
-  // หน้า landing (/th/summary) ยิง POST /summary/get-* ที่พกช่วงวันที่เดิมของ session — ต้องรอให้
-  // จบฝั่ง server ก่อน ไม่งั้นมันเขียน session ทับช่วงวันที่ที่ caller จะตั้งต่อ ดู inflight.ts
-  await settlePageRequests(page, LANDING_SETTLE_TIMEOUT_MS);
+    await waitForUrlToSettle(page);
+    // หน้า landing (/th/summary) ยิง POST /summary/get-* ที่พกช่วงวันที่เดิมของ session — ต้องรอให้
+    // จบฝั่ง server ก่อน ไม่งั้นมันเขียน session ทับช่วงวันที่ที่ caller จะตั้งต่อ ดู inflight.ts
+    await settlePageRequests(page, LANDING_SETTLE_TIMEOUT_MS);
   } finally {
     watcher.dispose();
   }
@@ -283,7 +283,7 @@ async function waitForHumanToPassLogin(page: Page, rateLimit: () => string | nul
  * (ยืนยันจริง 2026-11-25 หลัง login ถี่ ~10 รอบ) · เดิมโค้ดรายงานแค่ "ล็อกอินไม่สำเร็จภายใน 60 วินาที" ซึ่งดูเหมือน captcha พัง
  * ทั้งที่ต้องรอ ไม่ใช่แก้ — ฟังตอบกลับแล้วให้ `waitForPasswordGone` ล้มทันทีพร้อมสาเหตุจริง (ไม่ลองซ้ำ: การลองซ้ำอาจต่ออายุการบล็อก)
  */
-function watchLoginRateLimit(page: Page): { readonly current: () => string | null; readonly dispose: () => void } {
+export function watchLoginRateLimit(page: Page): { readonly current: () => string | null; readonly dispose: () => void } {
   let message: string | null = null;
   const onResponse = (res: Response): void => {
     if (res.status() !== 429 || !res.url().includes('/api/doLogin')) return;

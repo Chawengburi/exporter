@@ -435,7 +435,7 @@ export async function resetSessionDateRange(page: Page, cfg: Config, range: Date
   await dismissInterstitial(page, salebysumdate.allowedControls, salebysumdate.id);
   // ทางหลัก: POST /api/setDate ตรง ๆ (เร็ว ~150ms ไม่พึ่งปุ่มใน picker) · ล้ม → ถอยไปพิมพ์ใน picker แบบเดิม (ยืนยันจริง 2026-11-25)
   try {
-    await setDateRangeViaApi(page, range);
+    await setDateRangeViaApi(page, range, salebysumdate.allowedControls, salebysumdate.id);
   } catch (err) {
     if (!(err instanceof InteractionError)) throw err;
     await page.goto(`${cfg.baseUrl}${salebysumdate.path}`);
