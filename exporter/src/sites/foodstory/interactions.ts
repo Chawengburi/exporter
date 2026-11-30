@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { assertControlAllowed } from '../../core/gate.ts';
-import { formatDMY, type DateRange } from '../../core/order.ts';
+import { formatDMY, formatISO, type DateRange } from '../../core/order.ts';
 import { settlePageRequests } from './inflight.ts';
 
 /**
@@ -145,7 +145,7 @@ export async function dismissInterstitial(
 ): Promise<void> {
   assertControlAllowed(allowedControls, CONTROL_DISMISS_INTERSTITIAL, reportId);
 
-  const button = page.getByRole('button', { name: 'เข้าใจแล้ว' /* site-text: the button of the site's notice */ });
+  const button = page.getByRole('button', { name: DISMISS_BUTTON_PATTERN });
   if ((await button.count()) > 0 && (await button.first().isVisible())) {
     await button.first().click();
   }
@@ -168,6 +168,9 @@ export async function assertBranch(page: Page, expectedBranchName: string): Prom
     );
   }
 }
+
+/** ปุ่มปิด popup ประกาศ — ข้อความตามภาษาหน้า (`/th/` → เข้าใจแล้ว · `/en/` → Got it, ยืนยันจริง 2026-11-25) */
+export const DISMISS_BUTTON_PATTERN = /^(เข้าใจแล้ว|Got it)$/; // site-text: the button labels of the site's notice, Thai and English
 
 const SHOW_N_ROWS_BUTTON_PATTERN = /^Show \d+ rows$/;
 const LARGEST_OPTION_PATTERN = /5000|Show all|ทั้งหมด/; // site-text: the option labels of the site's page-size menu
@@ -284,6 +287,16 @@ async function findDateRangeTrigger(page: Page): Promise<Locator> {
  * `page.goto()` ถัดไปพัง `net::ERR_ABORTED` เพราะชนกับ navigation ที่ยังค้างอยู่ — ปัญหาคลาสเดียวกับ
  * race condition ที่เคยแก้ใน session.ts::login()) แก้โดยรอ URL นิ่งก่อนคืนค่าจากฟังก์ชันนี้ด้วย
  */
+/** ปุ่มยืนยันใน date-range picker — `/th/` เลือก · `/en/` Apply (ยืนยันจริง 2026-11-25) */
+export const PICKER_APPLY_PATTERN = /^(เลือก|Apply)$/; // site-text: the picker's confirm button, Thai and English
+/**
+ * ปุ่ม apply ร่วมของแผงตัวกรอง (class `apply-c`) — `/th/` ตกลง · `/en/` Apply (ยืนยันจริง 2026-11-25)
+ * 🔴 ไม่ใช้ `^…$` กับ `hasText`: regex จับข้อความดิบของ element ที่มีช่องว่าง/ขึ้นบรรทัดรอบคำ → ไม่ตรงแล้ว click รอ 60 วิ (พังจริงกับ salebymonthsum)
+ */
+const FILTER_APPLY_TEXT = /ตกลง|Apply/; // site-text: for hasText (unanchored, see above)
+/** The same labels anchored — for getByRole, which matches substrings and would hit a second "Apply" button (strict-mode violation) */
+export const FILTER_APPLY_PATTERN = /^(ตกลง|Apply)$/; // site-text: the filter panel's apply button, Thai and English
+
 const SETTLE_BEFORE_SET_DATE_TIMEOUT_MS = 90_000;
 
 export async function setDateRangeByTyping(page: Page, range: DateRange): Promise<void> {
@@ -321,8 +334,11 @@ export async function setDateRangeByTyping(page: Page, range: DateRange): Promis
   // "ตกลง" ยิง POST /api/setDate — request อื่นที่ยังค้างฝั่ง server (เช่น getdata ของหน้านี้เอง)
   // จะเขียน session ทับย้อนหลังถ้าจบทีหลัง setDate ต้องรอให้จบก่อน ดู inflight.ts
   await settlePageRequests(page, SETTLE_BEFORE_SET_DATE_TIMEOUT_MS);
-  await page.getByRole('button', { name: 'เลือก' /* site-text: a button of the site's date picker */ }).click();
-  await page.getByRole('button', { name: 'ตกลง' /* site-text: a button of the site's date picker */ }).click();
+  // ข้อความปุ่มเปลี่ยนตามภาษา (เลือก/Apply · ตกลง/Apply, ยืนยันจริง 2026-11-25) และ `/en/` มีปุ่ม "Apply" ซ้ำ (ใน picker + แผงตัวกรอง)
+  // → ปุ่มแรกจำกัดอยู่ใน `.daterangepicker` · ปุ่มที่สองเรียกหลัง picker ปิดแล้ว เหลือ Apply ของแผงตัวกรองตัวเดียว
+  await page.locator('.daterangepicker').getByRole('button', { name: PICKER_APPLY_PATTERN }).click();
+  await page.locator('.daterangepicker').waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined); // let it close first: two "Apply" buttons otherwise
+  await page.getByRole('button', { name: FILTER_APPLY_PATTERN }).click();
   await waitForReady(page);
 
   const expectedHeader = `${fromText} - ${toText}`;
@@ -415,7 +431,7 @@ export async function setPeriodFilter(
     await page.locator('#control_month').selectOption(String(period.month));
   }
 
-  await page.locator('button.apply-c', { hasText: 'ตกลง' /* site-text: the apply button of the site's date picker */ }).click();
+  await page.locator('button.apply-c', { hasText: FILTER_APPLY_TEXT }).click();
   await waitForUrlSettle(page);
   await waitForReady(page);
 }
@@ -448,6 +464,59 @@ export async function triggerIconDownloadAndCapture(
   const destPath = path.join(downloadDir, destFileName);
   await download.saveAs(destPath);
   return destPath;
+}
+
+/** ตัว body ของ `POST /api/setDate` — รูปแบบ `yyyy-mm-dd` (จับจาก request ที่ picker ยิงจริง 2026-11-25) · บริสุทธิ์ ทดสอบได้ */
+export function setDatePayload(range: DateRange): { readonly start_date: string; readonly end_date: string } {
+  return { start_date: formatISO(range.from), end_date: formatISO(range.to) };
+}
+
+/**
+ * ตั้งช่วงวันที่ของ session ด้วยการยิง `POST /api/setDate` ตรง ๆ แทนการพิมพ์ใน picker — ตัว picker ก็แค่ยิง request นี้เหมือนกัน
+ * (ช่วงเป็น state ฝั่ง server ใน laravel_session)
+ *
+ * ทำไม: เร็วกว่ามาก (วัดจริง 2026-11-25: ~150ms เทียบ 4–5 วินาทีผ่าน picker) และตัดจุดพังของ UI ทิ้ง (ปุ่ม apply ไม่ติด — เห็นค่ากลับเป็นช่วงเดิม
+ * เป็นครั้งคราว) · ผลเทียบแล้วเท่ากัน: จำนวนแถวตรงกับทาง picker และ `assertSessionDateRange` ผ่านหลังโหลดหน้าใหม่
+ *
+ * กฎเดิมยังอยู่: รอ request ที่ค้างจบก่อน (กัน laravel_session ถูกเขียนทับย้อนหลัง ดู inflight.ts) · หลังยิงต้อง **โหลดหน้าใหม่** เพื่อให้หน้า
+ * สะท้อนค่า แล้วตรวจช่วงที่หน้าแสดงด้วย `sessionDateRangeProblem` — ไม่ตรง = `DateRangeNotAppliedError` (caller ถอยไปใช้ picker ได้)
+ */
+export async function setDateRangeViaApi(page: Page, range: DateRange): Promise<void> {
+  await settlePageRequests(page, SETTLE_BEFORE_SET_DATE_TIMEOUT_MS);
+  const payload = setDatePayload(range);
+  let result: { status: number };
+  try {
+  result = await page.evaluate(async (body) => {
+    const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+    if (token === '') return { status: -1 };
+    const res = await fetch('/api/setDate', {
+      method: 'POST',
+      headers: {
+        'X-CSRF-TOKEN': token,
+        'X-Requested-With': 'XMLHttpRequest',
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        Accept: 'application/json',
+      },
+      body: new URLSearchParams(body).toString(),
+    });
+    return { status: res.status };
+  }, payload);
+  if (result.status !== 200) {
+    throw new InteractionError(
+      `POST /api/setDate answered ${result.status === -1 ? 'no csrf-token found on the page' : `HTTP ${result.status}`} (${page.url()})`,
+    );
+  }
+  await page.reload();
+  await waitForReady(page);
+  } catch (err) {
+    if (err instanceof InteractionError) throw err;
+    // a network blip or a timeout is not a reason to give up: wrapped, so the caller falls back to the picker
+    throw new InteractionError(`setting the date range through the API failed: ${err instanceof Error ? err.message : String(err)} (${page.url()})`);
+  }
+  const problem = await sessionDateRangeProblem(page, range);
+  if (problem) {
+    throw new DateRangeNotAppliedError(`the date range was set through the API but the page shows something else — ${problem} (${page.url()})`);
+  }
 }
 
 /**

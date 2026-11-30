@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, Page, Response } from 'playwright';
 import type { Config, Credentials } from './config.ts';
 import { type CaptchaSolver, DEFAULT_SOLVE_ATTEMPTS, detectCaptcha, selectLoginMode, solveWithRetry } from './captcha.ts';
 import { captchaSolverFromConfig } from './two-captcha.ts';
@@ -73,6 +73,8 @@ const SUBMIT_BUTTON_ENABLE_TIMEOUT_MS = 30_000;
 export type LoginDeps = {
   /** บริการแก้ reCAPTCHA — มีเมื่อ `TWOCAPTCHA_API_KEY` ถูกตั้ง (ไม่ส่ง deps เลย = สร้างจาก config) */
   readonly solver?: CaptchaSolver;
+  /** หน้า login ที่จะเปิด (ไม่ส่ง = `cfg.baseUrl` ซึ่งเป็นหน้าไทย) — `<baseUrl>/en` = หน้า login ภาษาอังกฤษ (ใช้ทดสอบว่ารองรับสองภาษา) */
+  readonly loginUrl?: string;
 };
 
 /**
@@ -110,14 +112,17 @@ export async function login(
     );
   }
 
-  await page.goto(cfg.baseUrl);
+  const watcher = watchLoginRateLimit(page);
+  const rateLimit = watcher.current;
+  try {
+  await page.goto(resolved.loginUrl ?? cfg.baseUrl);
   await fillCredentials(page, creds);
 
   // `&& solver` คงไว้เพื่อให้ TS narrow เป็น non-null — mode มาจาก `solver != null` อยู่แล้ว
   if (mode === 'auto-solve' && solver) {
-    await solveCaptchaAndSubmit(page, solver, cfg.timeoutMs);
+    await solveCaptchaAndSubmit(page, solver, cfg.timeoutMs, rateLimit);
   } else if (mode === 'human-wait') {
-    await waitForHumanToPassLogin(page);
+    await waitForHumanToPassLogin(page, rateLimit);
   } else {
     // cannot-solve โยนไปแล้วก่อนเปิดหน้าเว็บ — มาถึงตรงนี้ = มีเส้นทางใหม่ที่ยังไม่ได้จัดการ: ล้มดัง ๆ ไม่ตกไปรอคน 5 นาทีเงียบ ๆ (code review ใบ 03)
     throw new LoginError(`login path not handled: ${mode}`);
@@ -127,6 +132,9 @@ export async function login(
   // หน้า landing (/th/summary) ยิง POST /summary/get-* ที่พกช่วงวันที่เดิมของ session — ต้องรอให้
   // จบฝั่ง server ก่อน ไม่งั้นมันเขียน session ทับช่วงวันที่ที่ caller จะตั้งต่อ ดู inflight.ts
   await settlePageRequests(page, LANDING_SETTLE_TIMEOUT_MS);
+  } finally {
+    watcher.dispose();
+  }
 }
 
 async function fillCredentials(page: Page, creds: Credentials): Promise<void> {
@@ -138,7 +146,12 @@ async function fillCredentials(page: Page, creds: Credentials): Promise<void> {
  * เส้นทาง auto-solve (ADR-0010): อ่าน sitekey จากหน้า → ให้ 2captcha แก้ (retry) → ยัด token → กดเข้าสู่ระบบ
  * ความล้มเหลวของการแก้ captcha ถูกแปลงเป็น `LoginError` ที่ขอบนี้ (orchestrator บริสุทธิ์โยน `CaptchaError`)
  */
-async function solveCaptchaAndSubmit(page: Page, solver: CaptchaSolver, timeoutMs: number): Promise<void> {
+async function solveCaptchaAndSubmit(
+  page: Page,
+  solver: CaptchaSolver,
+  timeoutMs: number,
+  rateLimit: () => string | null,
+): Promise<void> {
   // Turnstile ก่อน (หน้า login ปัจจุบัน) — div อยู่ใน HTML ตั้งแต่โหลด จึงรอสั้น ๆ พอ
   const turnstileSitekey = await page
     .locator('.cf-turnstile[data-sitekey]')
@@ -174,7 +187,7 @@ async function solveCaptchaAndSubmit(page: Page, solver: CaptchaSolver, timeoutM
 
   await (kind === 'turnstile' ? injectTurnstileToken(page, token) : injectRecaptchaToken(page, token));
   await submitLoginForm(page);
-  await waitForPasswordGone(page, timeoutMs);
+  await waitForPasswordGone(page, timeoutMs, rateLimit);
 }
 
 /** ยัด token ของ Turnstile ลง `cf-turnstile-response` — ฟอร์ม login เป็น POST /api/doLogin ธรรมดา อ่านค่าจาก input นี้ตอน submit */
@@ -234,33 +247,72 @@ async function injectRecaptchaToken(page: Page, token: string): Promise<void> {
   }, token);
 }
 
-/** กดปุ่ม "เข้าสู่ระบบ" — รอให้ปุ่มเลิก disabled (reCAPTCHA มี token แล้ว) ก่อน */
+/**
+ * ปุ่ม submit ของหน้า login — `<input id="btn_submit" type="submit">` ที่ข้อความ (value) เปลี่ยนตามภาษา
+ * (`เข้าสู่ระบบ` ที่ `/` และ `/th` · `Login` ที่ `/en`, ยืนยันจริง 2026-11-25) จึงเลือกด้วย id ไม่ใช่ข้อความ
+ */
+export const LOGIN_SUBMIT_SELECTOR = '#btn_submit';
+
+/** กดปุ่ม login (ไทย "เข้าสู่ระบบ" / อังกฤษ "Login") — รอให้ปุ่มเลิก disabled (captcha มี token แล้ว) ก่อน */
 async function submitLoginForm(page: Page): Promise<void> {
   await page
     .waitForFunction(
-      () => {
-        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'เข้าสู่ระบบ'); // site-text: the login button of the site
-        return btn != null && !(btn as HTMLButtonElement).disabled;
+      (sel) => {
+        const btn = document.querySelector<HTMLInputElement>(sel);
+        return btn != null && !btn.disabled;
       },
+      LOGIN_SUBMIT_SELECTOR,
       { timeout: SUBMIT_BUTTON_ENABLE_TIMEOUT_MS },
     )
     .catch(() => undefined);
-  await page.getByRole('button', { name: 'เข้าสู่ระบบ', exact: true }).click(); // site-text: the login button of the site
+  await page.locator(LOGIN_SUBMIT_SELECTOR).click();
 }
 
 /** รอให้คนแก้ reCAPTCHA + กด submit เองจนฟอร์มรหัสผ่านหายไป (เส้นทาง human-wait) */
-async function waitForHumanToPassLogin(page: Page): Promise<void> {
+async function waitForHumanToPassLogin(page: Page, rateLimit: () => string | null): Promise<void> {
   console.log(
     'browser opened — email/password are filled in; only the reCAPTCHA is left to solve, then press\n' +
       `the login button yourself — waits until the login succeeds (at most ${LOGIN_WAIT_TIMEOUT_MS / 1000} seconds)`,
   );
-  await waitForPasswordGone(page, LOGIN_WAIT_TIMEOUT_MS);
+  await waitForPasswordGone(page, LOGIN_WAIT_TIMEOUT_MS, rateLimit);
 }
 
 /** รอจนช่องรหัสผ่านหายไป (= ผ่าน login) ภายใน `timeoutMs` ไม่งั้นโยน `LoginError` */
-async function waitForPasswordGone(page: Page, timeoutMs: number): Promise<void> {
+/**
+ * FoodStory จำกัดอัตรา login: `POST /api/doLogin` ตอบ 429 + `show_text` "ลองใหม่ในอีก N นาที / Too many attempts…"
+ * (ยืนยันจริง 2026-11-25 หลัง login ถี่ ~10 รอบ) · เดิมโค้ดรายงานแค่ "ล็อกอินไม่สำเร็จภายใน 60 วินาที" ซึ่งดูเหมือน captcha พัง
+ * ทั้งที่ต้องรอ ไม่ใช่แก้ — ฟังตอบกลับแล้วให้ `waitForPasswordGone` ล้มทันทีพร้อมสาเหตุจริง (ไม่ลองซ้ำ: การลองซ้ำอาจต่ออายุการบล็อก)
+ */
+function watchLoginRateLimit(page: Page): { readonly current: () => string | null; readonly dispose: () => void } {
+  let message: string | null = null;
+  const onResponse = (res: Response): void => {
+    if (res.status() !== 429 || !res.url().includes('/api/doLogin')) return;
+    message = 'Too many attempts'; // set at once; refined below when the body arrives
+    void res
+      .text()
+      .then((body) => {
+        try {
+          message = (JSON.parse(body) as { show_text?: string }).show_text ?? 'Too many attempts';
+        } catch {
+          message = 'Too many attempts';
+        }
+      })
+      .catch(() => {
+        message = 'Too many attempts';
+      });
+  };
+  page.on('response', onResponse);
+  // dispose: a 429 of this attempt must not leak into a later login() on the same page
+  return { current: () => message, dispose: () => page.off('response', onResponse) };
+}
+
+async function waitForPasswordGone(page: Page, timeoutMs: number, rateLimit: () => string | null): Promise<void> {
   const deadlineAt = Date.now() + timeoutMs;
   for (;;) {
+    const limited = rateLimit();
+    if (limited !== null) {
+      throw new LoginError(`FoodStory rate-limited the login (HTTP 429) — ${limited} · do not retry at once (it may extend the block)`);
+    }
     const stillOnLoginForm = (await page.locator(PASSWORD_FIELD_SELECTOR).count()) > 0;
     if (!stillOnLoginForm) break;
 
