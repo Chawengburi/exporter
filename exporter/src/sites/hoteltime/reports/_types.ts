@@ -16,6 +16,8 @@ import type { DateRange } from '../../../core/order.ts';
 export type ChunkStrategy = {
   /** `monthly` = ต้องซอยรายเดือน · `whole` = ยิงทั้งช่วงทีเดียวได้ */
   readonly kind: 'monthly' | 'whole';
+  /** `kind: 'monthly'` เท่านั้น — ส่วนของช่วงตั้งแต่วันนี้เป็นต้นไปซอยรายวัน (ดู `planChunks` ใน core/order.ts) */
+  readonly dailyFromToday?: true;
   /** เหตุผล — เขียนไว้ให้คนที่มาอ่านทีหลังไม่เผลอ "ปรับให้เร็วขึ้น" แล้วข้อมูลหาย */
   readonly reason: string;
 };

@@ -8,7 +8,7 @@ import {
   assertContiguous,
   formatDMY,
   formatISO,
-  monthChunks,
+  planChunks,
   partitionForRunAll,
   resolveRunPlan,
   parseISODate,
@@ -409,7 +409,7 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
 
   // รายงานภาพรวมที่ค้นช่วงอื่น (ticket 26): ชื่อไฟล์และช่วงใน _run.json เป็นช่วงข้อมูลจริง ไม่ใช่วันที่ดึง
   const dataRange = dataRangeOf(report, range);
-  const chunks = report.chunk.kind === 'monthly' ? monthChunks(range) : [range];
+  const chunks = planChunks(report.chunk, range, thaiToday());
   assertContiguous(chunks, range);
 
   // ดึงลงที่พักในโฟลเดอร์รอบก่อน แล้วค่อยวางแทนของรอบก่อนเมื่อผ่านทุกด่าน — รันซ้ำแล้วล้มกลางทางต้องไม่ทำให้
@@ -431,7 +431,7 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
     console.log(`${chalk.dim('รายงาน')}   ${report.label}  (${report.id})`);
     console.log(`${chalk.dim('ช่วง')}      ${formatDMY(range.from)} → ${formatDMY(range.to)}`);
     console.log(
-      `${chalk.dim('แบ่งก้อน')}  ${report.chunk.kind === 'monthly' ? `รายเดือน ${chunks.length} ก้อน` : 'ทั้งช่วงทีเดียว'}`,
+      `${chalk.dim('แบ่งก้อน')}  ${report.chunk.kind === 'monthly' ? `${report.chunk.dailyFromToday === true ? 'รายเดือน (อดีต) + รายวัน (ตั้งแต่วันนี้)' : 'รายเดือน'} ${chunks.length} ก้อน` : 'ทั้งช่วงทีเดียว'}`,
     );
     console.log(chalk.dim(`          เหตุผล: ${report.chunk.reason}`));
     console.log();
