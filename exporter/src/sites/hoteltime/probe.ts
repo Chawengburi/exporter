@@ -21,6 +21,8 @@ import {
 import { REPORTS } from './reports/index.ts';
 import {
   EXPORT_LINK_NAME,
+  NoDownloadError,
+  SessionLostError,
   WebFormsError,
   assertStillLoggedIn,
   clickAndSettle,
@@ -130,7 +132,7 @@ async function probeOne(
       await downloadExport(page, dest, DOWNLOAD_TIMEOUT_MS);
     } catch (err) {
       // ผลว่าง HotelTime ไม่ส่งไฟล์มาเลยทั้งที่ลิงก์ยังอยู่ (webforms.ts) — นับเป็น "ไม่มีข้อมูล" ไม่ใช่ error
-      if (err instanceof WebFormsError && /ไม่มีไฟล์ส่งมา/.test(err.message)) {
+      if (err instanceof NoDownloadError) {
         return { ...base, exportLinkCount, formRejected, downloaded: false, rows: null, dateColumns: [], error: null };
       }
       throw err;
@@ -211,14 +213,15 @@ export async function runProbe(opts: ProbeOptions): Promise<number> {
       await login(session, cfg, creds, redact);
       for (const [i, target] of targets.entries()) {
         let obs: ProbeObservation;
-        const sessionLost = (text: string | null) => text !== null && /session หลุด/.test(text);
+        let sessionLost = false;
         try {
           obs = await probeOne(session.page, target, cfg, redact, downloadDir, opts.keepDates ?? false).catch((err: unknown) => {
-            if (!sessionLost(err instanceof Error ? err.message : null)) throw err;
+            if (!(err instanceof SessionLostError)) throw err;
+            sessionLost = true;
             return { ...EMPTY_OBS(target), error: 'session หลุด' };
           });
           // session หลุดกลางทาง (ASP.NET หมดอายุเอง) — ล็อกอินใหม่แล้วลองหน้านี้ซ้ำครั้งเดียว
-          if (sessionLost(obs.error)) {
+          if (sessionLost) {
             await login(session, cfg, creds, redact);
             obs = await probeOne(session.page, target, cfg, redact, downloadDir, opts.keepDates ?? false);
           }

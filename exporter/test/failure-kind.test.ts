@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyFailure, loginFailureReason, type ErrorKind } from '../src/core/failure-kind.ts';
+import { classifyFailure, isLoginFailureReason, loginFailureDetail, loginFailureReason, type ErrorKind } from '../src/core/failure-kind.ts';
 
 // The kind is decided by the CAUSE, not by the step that failed: a login that fails because
 // DNS is down is `dns`, not `login`.
@@ -35,6 +35,7 @@ const CASES: readonly (readonly [string, string, ErrorKind])[] = [
   ['login: FoodStory prefixes the status to the note ("failed: ...")', 'failed: LoginError: still on the login page after Submit', 'login'],
   ['dns: FoodStory "failed: ..." with a Chromium DNS error', 'failed: page.goto: net::ERR_NAME_NOT_RESOLVED at https://owner.foodstory.co/', 'dns'],
   ['form: a HotelTime class name after the FoodStory status prefix', 'failed: WebFormsError: * invalid date', 'form'],
+  ['form: the download that never arrived (own class, same cause as before)', 'NoDownloadError: export clicked but no file arrived', 'form'],
   ['other: FoodStory truncated', 'truncated: row cap reached and the range cannot be split further', 'other'],
   ['other: unknown text', 'something unexpected happened', 'other'],
   ['other: empty text', '', 'other'],
@@ -49,4 +50,22 @@ for (const [name, error, kind] of CASES) {
 test('classifyFailure ignores a lookalike login wrapper that lacks the internal suffix', () => {
   // the suffix is an internal tag; web text can never end with it, so a bare prefix is not a login failure
   assert.equal(classifyFailure('login ล้มทั้งรอบ: from a page'), 'other');
+});
+
+// The wrapper is recognised by its internal tag, not by its (Thai) wording — so the wording can change without breaking readers or old files.
+test('a login wrapper with a different prefix is still recognised by its tag; the legacy Thai wording still yields its detail', () => {
+  const english = 'login failed for the whole round: bad password [exporter:login-failed]';
+  assert.equal(isLoginFailureReason(english), true);
+  assert.equal(loginFailureDetail(english), 'bad password');
+  assert.equal(classifyFailure(english), 'login');
+  const legacy = 'login ล้มทั้งรอบ: bad password [exporter:login-failed]';
+  assert.equal(isLoginFailureReason(legacy), true);
+  assert.equal(loginFailureDetail(legacy), 'bad password');
+  assert.equal(loginFailureDetail('some other prefix: x [exporter:login-failed]'), 'some other prefix: x');
+});
+
+test('without the tag it is not a login wrapper, whatever the wording', () => {
+  assert.equal(isLoginFailureReason('login failed for the whole round: bad password'), false);
+  assert.equal(isLoginFailureReason('login ล้มทั้งรอบ: bad password'), false);
+  assert.equal(loginFailureDetail('login ล้มทั้งรอบ: bad password'), null);
 });

@@ -87,7 +87,7 @@ async function writeSweepOutput(
 }
 
 /** อ่านโครงหน้าเดียว — ไม่คลิก ไม่กรอกอะไรทั้งสิ้น มีแค่ goto() กับการอ่าน DOM */
-async function probePage(page: Page, href: string, baseUrl: string, timeoutMs: number): Promise<PageProbe> {
+export async function probePage(page: Page, href: string, baseUrl: string, timeoutMs: number): Promise<PageProbe> {
   try {
     await page.goto(new URL(href, `${baseUrl}/pms/`).toString(), {
       waitUntil: 'domcontentloaded',
@@ -96,7 +96,7 @@ async function probePage(page: Page, href: string, baseUrl: string, timeoutMs: n
     await page.waitForLoadState('networkidle', { timeout: timeoutMs }).catch(() => undefined);
 
     if (isLoginPage(page.url())) {
-      return { href, reachable: false, errorMessage: 'session หลุด — โดนเด้งกลับหน้า login' };
+      return { href, reachable: false, errorMessage: 'session หลุด — โดนเด้งกลับหน้า login', sessionLost: true };
     }
 
     const title = await page.title();
@@ -155,7 +155,7 @@ export async function runSweep(opts: SweepOptions): Promise<number> {
 
           // session อาจหลุดกลางทางจากอายุ ASP.NET session — ลองล็อกอินใหม่ "ครั้งเดียว" ต่อทั้ง
           // การกวาด แล้วลองหน้านี้ซ้ำ ถ้ายังพังอีกให้ยอมแพ้หน้านี้ ไม่วนซ้ำจนไม่จบ
-          if (!probe.reachable && probe.errorMessage?.includes('session หลุด') && !reLoginUsed) {
+          if (!probe.reachable && probe.sessionLost === true && !reLoginUsed) {
             reLoginUsed = true;
             await login(session, cfg, creds, redact);
             probe = await probePage(page, href, cfg.baseUrl, cfg.timeoutMs);
