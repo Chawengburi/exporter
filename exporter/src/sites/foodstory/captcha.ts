@@ -69,7 +69,7 @@ export function extractSitekey(input: {
   }
 
   throw new CaptchaError(
-    'หา sitekey ของ reCAPTCHA ไม่เจอ (ทั้ง data-sitekey attribute และ k ใน src ของ anchor iframe)',
+    'could not find the reCAPTCHA sitekey (neither the data-sitekey attribute nor k in the src of the anchor iframe)',
   );
 }
 
@@ -98,15 +98,15 @@ export async function solveWithRetry(
   solve: () => Promise<string>,
   opts: { readonly attempts: number },
 ): Promise<string> {
-  let lastReason = 'ไม่มีข้อมูลสาเหตุ';
+  let lastReason = 'no cause recorded';
   for (let i = 0; i < opts.attempts; i += 1) {
     try {
       const token = await solve();
       if (token.trim() !== '') return token;
-      lastReason = '2captcha คืน token ว่าง';
+      lastReason = '2captcha returned an empty token';
     } catch (err) {
       lastReason = err instanceof Error ? err.message : String(err);
     }
   }
-  throw new CaptchaError(`แก้ captcha ไม่สำเร็จหลังลอง ${opts.attempts} ครั้ง — สาเหตุล่าสุด: ${lastReason}`);
+  throw new CaptchaError(`could not solve the captcha after ${opts.attempts} attempts — last cause: ${lastReason}`);
 }

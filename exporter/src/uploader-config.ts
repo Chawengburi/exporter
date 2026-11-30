@@ -61,9 +61,9 @@ export function loadUploaderSetup(): UploaderSetup {
 
   if (missing.length > 0) {
     throw new UploaderConfigError(
-      `ยังไม่ได้ตั้ง ${missing.join(', ')}\n` +
-        `  แก้โดย: เพิ่มบรรทัดนี้ลงใน ${ENV_FILE}\n` +
-        '  UPLOADER_URL=https://uploader.chawengbot.cloud (หรือ URL เครื่อง local ตอน dev)\n' +
+      `${missing.join(', ')} not set\n` +
+        `  fix: add these lines to ${ENV_FILE}\n` +
+        '  UPLOADER_URL=https://uploader.chawengbot.cloud (or the URL of a local machine when developing)\n' +
         '  UPLOADER_EMAIL=...\n' +
         '  UPLOADER_PASSWORD=...',
     );

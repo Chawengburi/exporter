@@ -15,7 +15,7 @@ import type { Report } from './_types.ts';
  */
 export const salebymonthsum: Report = {
   id: 'salebymonthsum',
-  label: 'ยอดขายรวมตามเดือน',
+  label: 'ยอดขายรวมตามเดือน', // site-text: the report name on the site
   path: '/th/salebymonthsum',
   // toolbar B → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
@@ -26,13 +26,13 @@ export const salebymonthsum: Report = {
     CONTROL_EXCEL_BUTTON,
   ],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'เดือน', 'ยอดก่อนลด', 'ส่วนลดสินค้า', 'ส่วนลดบิล', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า',
     'ค่าบริการ', 'ยอดขายสินค้าไม่มีภาษี', 'ยอดก่อนภาษี ยอดรวม + ค่าบริการ', 'ภาษี',
     'มูลค่า Voucher มูลค่า Voucher มีโอกาสที่จะมากกว่ายอดรวมทั้งบิล ส่วนลดที่ใช้ได้สูงสุดจึงเป็นยอดรวมของบิล',
     'ส่วนลด Voucher', 'ยอดปัดเศษ', 'ค่าจัดส่ง',
     'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี', 'ทิป', 'คืนเงิน',
     'จำนวนบิล', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

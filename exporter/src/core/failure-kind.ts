@@ -73,7 +73,7 @@ export function classifyFailure(error: string): ErrorKind {
 const LOGIN_FAILED_SUFFIX = ' [exporter:login-failed]';
 // Only the TAG says "this is our wrapper" (web text can never end with our internal tag); the wording in front of the detail is cosmetic and may change.
 // Known wordings, used to cut the detail out: the one written today (Thai — a later ticket makes it English) and the English one it will become.
-const LOGIN_FAILED_PREFIXES = ['login ล้มทั้งรอบ: ', 'login failed for the whole round: '] as const;
+const LOGIN_FAILED_PREFIXES = ['login failed for the whole round: ', 'login ล้มทั้งรอบ: '] as const; // legacy-text: the Thai wording older runs wrote into _run.json; still recognised
 export const loginFailureReason = (detail: string): string => `${LOGIN_FAILED_PREFIXES[0]}${detail}${LOGIN_FAILED_SUFFIX}`;
 export const isLoginFailureReason = (error: string): boolean => error.endsWith(LOGIN_FAILED_SUFFIX);
 /** รายละเอียดของ login ที่ล้ม (ไม่มีตัวบอก) · ผลล้มแบบอื่น = null */

@@ -19,12 +19,12 @@ import type { Report } from './_types.ts';
  */
 export const promotionUse: Report = {
   id: 'promotion_use',
-  label: 'รายงานการใช้โปรโมชั่น',
+  label: 'รายงานการใช้โปรโมชั่น', // site-text: the report name on the site
   path: '/th/promotion/use',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['ชื่อโปรโมชั่น', 'ประเภทโปรโมชั่น', 'จำนวนการใช้', 'ยอดส่วนลด', 'สาขา'],
+  expectedColumns: ['ชื่อโปรโมชั่น', 'ประเภทโปรโมชั่น', 'จำนวนการใช้', 'ยอดส่วนลด', 'สาขา'], // site-text: the column headers of the site's file
   headerRowIndex: 1,
 };

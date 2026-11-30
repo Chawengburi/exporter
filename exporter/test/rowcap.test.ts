@@ -45,7 +45,7 @@ test('🔴 ผ่าจนเหลือวันเดียวแล้วย
   const { fetchOne } = makeFetcher(10_000, 5000); // วันเดียวก็เกินเพดานแล้ว
   await assert.rejects(
     () => fetchWithRowCapSplit(R('01/01/2025', '01/01/2025'), 5000, fetchOne),
-    (err: unknown) => err instanceof RowCapError && /ผ่าต่อไม่ได้/.test((err as Error).message),
+    (err: unknown) => err instanceof RowCapError && /cannot be split further/.test((err as Error).message),
   );
 });
 

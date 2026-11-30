@@ -26,7 +26,7 @@ test('parseCsv รองรับไฟล์ที่ใช้ LF ล้วน'
 });
 
 test('parseCsv ล้มเมื่อไฟล์ขาดกลางเครื่องหมายคำพูด', () => {
-  assert.throws(() => parseCsv('a,b\r\n"ยังไม่ปิด,2\r\n'), /ไม่ครบ/);
+  assert.throws(() => parseCsv('a,b\r\n"ยังไม่ปิด,2\r\n'), /incomplete/);
 });
 
 test('ตารางว่าง (มีแต่หัว) อ่านได้', () => {

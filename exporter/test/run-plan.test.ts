@@ -37,7 +37,7 @@ test('🔴 --baseline --from --to — ดึงวันของข้อมู
   assert.equal(plan.kind, 'baseline');
   assert.equal(formatDMY(plan.range.from), '11/09/2026');
   assert.equal(formatDMY(plan.range.to), '13/09/2026');
-  assert.throws(() => resolveRunPlan({ baseline: true, from: '11/09/2026', to: '18/09/2026' }, TODAY), /วันนี้/);
+  assert.throws(() => resolveRunPlan({ baseline: true, from: '11/09/2026', to: '18/09/2026' }, TODAY), /today/);
   assert.throws(() => resolveRunPlan({ baseline: true, from: '11/09/2026' }, TODAY), /--to/);
 });
 

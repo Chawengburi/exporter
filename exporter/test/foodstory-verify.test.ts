@@ -18,7 +18,7 @@ test('จำนวนแถวตรงกับที่หน้าเว็�
 test('🔴 จับกรณีไฟล์ถูกตัด (เช่นลืมเปลี่ยน Show N rows)', () => {
   assert.throws(
     () => verifyRowCount(sheet(25), showing(5000)),
-    /จำนวนแถวในไฟล์ \(25\) ไม่ตรงกับที่หน้าเว็บบอก \(5000\)/,
+    /the number of rows in the file \(25\) does not match what the page says \(5000\)/,
   );
 });
 

@@ -32,17 +32,17 @@ import type { Report } from './_types.ts';
  */
 export const promotion: Report = {
   id: 'promotion',
-  label: 'รายงานโปรโมชั่น',
+  label: 'รายงานโปรโมชั่น', // site-text: the report name on the site
   path: '/th/promotion',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ตารางแรก "ส่วนลดรายเมนู" เท่านั้น (ดูคอมเมนต์
   // ด้านบน) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันเวลา', 'หมายเลขใบเสร็จ / ID', 'ชื่อเมนู', 'ชื่อโปรโมชั่น', 'ประเภทโปรโมชั่น', 'โปรโมชั่นโค้ด',
     'เหตุผล', 'จำนวนการใช้', 'ส่วนลด ส่วนลดสินค้า + ส่วนลดบิล', 'ชื่อผู้ใช้', 'สาขา', 'ชื่อลูกค้า CRM',
     'เบอร์ลูกค้า CRM',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

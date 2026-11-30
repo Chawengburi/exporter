@@ -111,16 +111,16 @@ export function documentTypeFor(site: SiteId, report: string): string | undefine
  * เพื่อไม่ให้ต้อง duplicate string literal ข้ามไฟล์ (upload.ts สร้าง, discord.ts เช็ค) — เรื่องนี้ต่างจาก `rejected`
  * แบบอื่น (catalog ไม่ตรง, as_of หาไม่เจอ, uploader ปฏิเสธจริง) ตรงที่ **รู้สาเหตุอยู่แล้วและทำอะไรไม่ได้จนกว่า
  * จะเพิ่มรายงานนั้นลงตาราง** (เดิมคือ ticket 08 ซึ่งปิดแล้ว) ไม่ควรแจ้งเตือนแบบเร่งด่วนซ้ำ ๆ ทุกไฟล์ (พบว่าสร้าง spam 57 ข้อความจริงกับ FoodStory 2026-10-19) */
-const UNRESOLVED_DOCUMENT_TYPE_PREFIX = 'ยังไม่มี document_type ของ site "';
+const UNRESOLVED_DOCUMENT_TYPE_PREFIX = 'ยังไม่มี document_type ของ site "'; // legacy-text: the wording older runs wrote into the upload state; still recognised
 /** The tag that says "this is our own wording" — the wording in front of it is cosmetic and may change; only this tag (or the legacy form below) is looked for. */
 const UNRESOLVED_DOCUMENT_TYPE_TAG = ' [exporter:unresolved-document-type]';
 /** เลขอ้างอิง ticket ภายในของเราเอง — uploader (ฝั่งเซิร์ฟเวอร์จริง) ไม่มีทางรู้จักเลขนี้ จึงไม่มีทางส่ง reason
  * ที่ตรงกับทั้ง prefix และ suffix นี้มาเองโดยบังเอิญ (เทียบกับเช็ค prefix อย่างเดียว ซึ่งในทางทฤษฎี server อาจส่ง
  * ข้อความที่ขึ้นต้นคล้ายกันมาเองก็ได้ — พบจาก code review ว่าเสี่ยงกลืนปัญหาจริงแบบเงียบ ๆ ถ้าแค่เช็ค prefix) */
-const UNRESOLVED_DOCUMENT_TYPE_SUFFIX = '(ticket 08 ถ้าเป็น FoodStory)';
+const UNRESOLVED_DOCUMENT_TYPE_SUFFIX = '(ticket 08 ถ้าเป็น FoodStory)'; // legacy-text: see above
 
 export function unresolvedDocumentTypeReason(site: SiteId, report: string): string {
-  return `${UNRESOLVED_DOCUMENT_TYPE_PREFIX}${site}" รายงาน "${report}" ${UNRESOLVED_DOCUMENT_TYPE_SUFFIX}${UNRESOLVED_DOCUMENT_TYPE_TAG}`;
+  return `no document_type yet for site "${site}" report "${report}" (ticket 08 if it is FoodStory)${UNRESOLVED_DOCUMENT_TYPE_TAG}`;
 }
 
 export function isUnresolvedDocumentTypeReason(reason: string): boolean {
@@ -205,7 +205,7 @@ export type FinalOutcome = Exclude<IngestOutcome, { kind: 'retryable' }> | { rea
  * รหัสอื่นที่ไม่รู้จัก (เช่น 413) ปลอดภัยไว้ก่อน ถือเป็นไม่ retry แทนการเดาว่าลองใหม่แล้วจะผ่าน
  */
 export function classifyIngestResponse(httpStatus: number, body: unknown, retryAfterHeader?: string | null): IngestOutcome {
-  if (httpStatus === 400) return { kind: 'rejected', reason: stringField(asRecord(body), 'message') ?? 'คำขอไม่ถูกต้อง (400) — ไม่มีรายละเอียดเพิ่ม' };
+  if (httpStatus === 400) return { kind: 'rejected', reason: stringField(asRecord(body), 'message') ?? 'bad request (400) — no further detail' };
   if (httpStatus === 429) {
     const seconds = retryAfterHeader === undefined || retryAfterHeader === null ? NaN : Number(retryAfterHeader);
     return {
@@ -219,7 +219,7 @@ export function classifyIngestResponse(httpStatus: number, body: unknown, retryA
 
   const results = asRecord(body)?.results;
   const result = asRecord(Array.isArray(results) ? results[0] : undefined);
-  if (result === undefined) return { kind: 'rejected', reason: 'คำตอบไม่มี results[0] ตามที่คาด' };
+  if (result === undefined) return { kind: 'rejected', reason: 'the answer has no results[0] as expected' };
 
   if (result.ok !== true) {
     const stage = stringField(result, 'stage');
@@ -229,7 +229,7 @@ export function classifyIngestResponse(httpStatus: number, body: unknown, retryA
 
   // ok:true ต้องมี file_id เป็นสตริงไม่ว่าง — ไม่งั้นบันทึก uploaded.fileId ว่างเปล่าไปเงียบ ๆ ดีกว่าถือเป็นปฏิเสธ
   const fileId = stringField(result, 'file_id');
-  if (fileId === undefined || fileId === '') return { kind: 'rejected', reason: 'ok:true แต่ไม่มี file_id ในคำตอบ' };
+  if (fileId === undefined || fileId === '') return { kind: 'rejected', reason: 'ok:true but no file_id in the answer' };
   if (result.rows_mismatch !== undefined) return { kind: 'rows-mismatch', fileId };
   // `retried:true` มาคู่กับ `duplicate:true` เสมอตามคู่มือ (§7.2) แต่เช็คแยกไว้ด้วยเผื่อวันหนึ่งมาโดดๆ — ทั้งคู่ถือว่าซ้ำ
   return result.duplicate === true || result.retried === true ? { kind: 'duplicate', fileId } : { kind: 'sent', fileId };
@@ -374,7 +374,7 @@ export function finalizeEmptyAfterRetries(outcome: EmptyOutcome, attempts: numbe
 }
 
 function classifyEmptyResultItem(result: Record<string, unknown> | undefined): EmptyOutcome {
-  if (result === undefined) return { kind: 'rejected', reason: 'คำตอบไม่มี empty_results[i] ตามที่คาด' };
+  if (result === undefined) return { kind: 'rejected', reason: 'the answer has no empty_results[i] as expected' };
   if (result.ok !== true) {
     const stage = stringField(result, 'stage');
     const message = stringField(result, 'error') ?? `stage:"${stage ?? 'unknown'}"`;
@@ -396,7 +396,7 @@ function classifyEmptyResultItem(result: Record<string, unknown> | undefined): E
 export function classifyEmptyBatchResponse(httpStatus: number, body: unknown, count: number, retryAfterHeader?: string | null): readonly EmptyOutcome[] {
   const repeat = (outcome: EmptyOutcome): readonly EmptyOutcome[] => Array.from({ length: count }, () => outcome);
 
-  if (httpStatus === 400) return repeat({ kind: 'rejected', reason: stringField(asRecord(body), 'message') ?? 'คำขอไม่ถูกต้อง (400) — ไม่มีรายละเอียดเพิ่ม' });
+  if (httpStatus === 400) return repeat({ kind: 'rejected', reason: stringField(asRecord(body), 'message') ?? 'bad request (400) — no further detail' });
   if (httpStatus === 429) {
     const seconds = retryAfterHeader === undefined || retryAfterHeader === null ? NaN : Number(retryAfterHeader);
     return repeat({

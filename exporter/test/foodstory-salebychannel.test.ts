@@ -32,5 +32,5 @@ test('🔴 แกะ Excel forced-text ("=""ค่า""") ออกจากท�
 test('ไฟล์ว่างเปล่าล้มดัง ๆ แทนตีความมั่ว', async () => {
   const p = path.join(tmp, 'empty.csv');
   writeFileSync(p, '', 'utf-8');
-  await assert.rejects(() => readSaleByChannelCsv(p), /ไฟล์ไม่มีแถวเลยสักแถว/);
+  await assert.rejects(() => readSaleByChannelCsv(p), /the file has no row at all/);
 });

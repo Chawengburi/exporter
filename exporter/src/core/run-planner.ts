@@ -409,18 +409,18 @@ export class PlanError extends Error {
 export function planDateRun(input: { readonly now: Date; readonly reports: readonly PlannedReport[]; readonly day: string }): WorkPlan {
   const { day } = input;
   if (parseISODate(day) === null) {
-    throw new PlanError(`--date ต้องเป็นวันที่จริงแบบ YYYY-MM-DD (เช่น 2026-10-12) — ได้มา ${JSON.stringify(day)}`);
+    throw new PlanError(`--date must be a real date as YYYY-MM-DD (e.g. 2026-10-12) — got ${JSON.stringify(day)}`);
   }
   const last = lastDueDay(input.now);
   if (day > last) {
     throw new PlanError(
-      `--date ${day} ยังไม่ถึงกำหนด — วันของข้อมูลล่าสุดที่จบครบแล้วคือ ${last} ` +
-        '(เมื่อวานถึงกำหนดตั้งแต่ 07:00 เวลาไทย เพราะรายงานยกเลิกตัดวันตาม UTC)',
+      `--date ${day} is not due yet — the latest data day that is complete is ${last} ` +
+        '(yesterday is due from 07:00 Thai time, because the cancellation report cuts the day by UTC)',
     );
   }
   const perDay = input.reports.filter((r) => r.family === 'per-day').map((r) => ({ report: r.id, day }));
   if (perDay.length === 0) {
-    throw new PlanError('--date ใช้กับรายงานตามวันเท่านั้น — รายงาน snapshot เป็น snapshot ณ เวลาที่ถ่าย ดึงย้อนเป็น snapshot ของวันที่ผ่านไปแล้วไม่ได้');
+    throw new PlanError('--date works with per-day reports only — a snapshot report is a snapshot of the time it is taken and cannot be taken again as a snapshot of a past day');
   }
   return { perDay, pictures: [], refreshes: [], periodCloses: [] };
 }
@@ -440,7 +440,7 @@ export function planBaselineRun(input: { readonly reports: readonly PlannedRepor
   }
   const skipped = input.reports
     .filter((r) => r.family === 'picture')
-    .map((r) => ({ report: r.id, reason: 'รายงาน snapshot ไม่มี baseline — เป็น snapshot ณ เวลาที่ถ่าย ดึงย้อนหลังไม่ได้ (ADR-0003/0008)' }));
+    .map((r) => ({ report: r.id, reason: 'a snapshot report has no baseline — it is a snapshot of the time it is taken and cannot be taken again later (ADR-0003/0008)' }));
   return { items, skipped };
 }
 
@@ -500,7 +500,7 @@ export function parseGoLive(raw: string | undefined): { readonly goLive: string 
   if (raw === undefined || raw.trim() === '') return { goLive: null };
   const v = raw.trim();
   if (parseISODate(v) === null) {
-    return { error: `${GO_LIVE_ENV} ต้องเป็นวันที่จริงแบบ YYYY-MM-DD (เช่น 2026-10-20) — ได้มา ${JSON.stringify(raw)}` };
+    return { error: `${GO_LIVE_ENV} must be a real date as YYYY-MM-DD (e.g. 2026-10-20) — got ${JSON.stringify(raw)}` };
   }
   return { goLive: v };
 }
@@ -511,21 +511,21 @@ export function planWarnings(plan: DailyPlan, goLive: string | null, site: { rea
   if (plan.backlogDays > 0) {
     // แนะนำ --date เฉพาะ Site ที่สั่งได้ — FoodStory ไม่มี --date (กด captcha ต่อรอบ · ADR-0006)
     out.push(
-      `ยังขาดอีก ${plan.backlogDays} วันของข้อมูล เกินจำนวนวันสูงสุดต่อรอบ (${CATCH_UP_CAP_DAYS}) — รอบถัดไปเติมต่อเอง` +
-        (site.dateOption ? ' (หรือสั่ง --date ทีละวันถ้าต้องการเร็วกว่านั้น)' : ''),
+      `${plan.backlogDays} more days of data are missing, more than the most one round takes (${CATCH_UP_CAP_DAYS}) — the next rounds keep filling them in` +
+        (site.dateOption ? ' (or run --date one day at a time to go faster)' : ''),
     );
   }
   if (plan.goLiveMissing) {
     out.push(
-      'ยังไม่ได้ตั้งวันเริ่มใช้งาน — ดึงแค่เมื่อวาน ไม่เติมวันที่ขาด · ตั้งใน exporter/.env เป็นวันแรกที่ระบบต้องมีข้อมูลครบ ' +
-        'เช่น EXPORTER_GO_LIVE=2026-10-20',
+      'go-live date not set — only yesterday is pulled, missing days are not filled in · set it in exporter/.env to the first day that must have complete data ' +
+        'e.g. EXPORTER_GO_LIVE=2026-10-20',
     );
   }
   for (const c of plan.failingCloses) {
-    out.push(`snapshot ปิดงวด ${c} ยังไม่สำเร็จ — ลองซ้ำทุกรอบภายใน ${PERIOD_CLOSE_WINDOW_DAYS} วันแรกของงวดถัดไป พ้นแล้วจะไม่มี snapshot ปิดงวดนี้`);
+    out.push(`period-close snapshot ${c} is not done — retried every round within the first ${PERIOD_CLOSE_WINDOW_DAYS} days of the next period; after that there will be no period-close snapshot for it`);
   }
   if (plan.goLiveInFuture) {
-    out.push(`วันเริ่มใช้งาน (EXPORTER_GO_LIVE=${goLive}) ยังไม่มาถึง — ยังไม่ดึงรายงานตามวันเลย · ถ้าพิมพ์ผิดให้แก้ใน exporter/.env`);
+    out.push(`go-live date (EXPORTER_GO_LIVE=${goLive}) has not arrived — no per-day report is pulled yet · if it is a typo, fix it in exporter/.env`);
   }
   return out;
 }

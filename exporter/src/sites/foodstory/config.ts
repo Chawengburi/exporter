@@ -58,7 +58,7 @@ function envBool(name: string, fallback: boolean): boolean {
   const v = raw.trim().toLowerCase();
   if (v === 'true' || v === '1' || v === 'yes') return true;
   if (v === 'false' || v === '0' || v === 'no') return false;
-  throw new ConfigError(`${name} ต้องเป็น true/false — ได้มา ${JSON.stringify(raw)}`);
+  throw new ConfigError(`${name} must be true/false — got ${JSON.stringify(raw)}`);
 }
 
 function envInt(name: string, fallback: number): number {
@@ -66,7 +66,7 @@ function envInt(name: string, fallback: number): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) {
-    throw new ConfigError(`${name} ต้องเป็นตัวเลข >= 0 — ได้มา ${JSON.stringify(raw)}`);
+    throw new ConfigError(`${name} must be a number >= 0 — got ${JSON.stringify(raw)}`);
   }
   return Math.trunc(n);
 }
@@ -108,8 +108,8 @@ export function loadCredentials(): Credentials {
 
   if (missing.length > 0) {
     throw new ConfigError(
-      `ยังไม่ได้ตั้ง ${missing.join(' และ ')}\n` +
-        `  แก้โดยใส่ค่าจริงลงใน ${path.join(PROJECT_ROOT, '.env')} (ดูตัวอย่างใน .env.example)`,
+      `${missing.join(' and ')} not set\n` +
+        `  fix: put the real values in ${path.join(PROJECT_ROOT, '.env')} (see .env.example)`,
     );
   }
 

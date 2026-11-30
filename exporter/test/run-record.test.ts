@@ -300,7 +300,7 @@ test('recordUploaded: บันทึก uploaded เข้า _manifest.json �
 
 test('recordUploaded: โฟลเดอร์ที่ไม่มี _manifest.json เลย throw ข้อความชัดเจน', async () => {
   const folder = await mkdtemp(path.join(tmpdir(), 'raw-manifest-empty-'));
-  await assert.rejects(recordUploaded(folder, 'a.xlsx', { at: 'x', fileId: 'y' }), /ไม่มี.*_manifest\.json/);
+  await assert.rejects(recordUploaded(folder, 'a.xlsx', { at: 'x', fileId: 'y' }), /no .*_manifest\.json/);
 });
 
 // ADR-0012 / ADR-0005: ไฟล์ดิบแบบ scrape (CSV) ดึงวันเดิมซ้ำ — ไบต์เหมือนกัน = เก็บชุดเดียว · ไบต์ต่าง = ฉบับเก่าย้ายไป _superseded/ ไม่ทับไม่ลบ
@@ -365,13 +365,13 @@ test('ดึงซ้ำไบต์เดิม: manifest ยังเก็บ
 
 test('notes ของรอบ (เช่น per-day เปลี่ยนจากรอบก่อน) ขึ้นใน _summary.txt เป็นบรรทัดข้อมูล ไม่ใช่คำเตือน', async () => {
   const { folder } = await dayFolder();
-  await recordRun(folder, { ...BASE, outcomes: [ok('postings')], notes: ['per-day เปลี่ยนจากรอบก่อน: postings 1 วัน'] });
+  await recordRun(folder, { ...BASE, outcomes: [ok('postings')], notes: ['per-day files changed since the earlier round: postings 1 day'] });
   const summary = await readFile(path.join(folder, '_summary.txt'), 'utf8');
-  assert.match(summary, /^per-day เปลี่ยนจากรอบก่อน: postings 1 วัน$/m);
+  assert.match(summary, /^per-day files changed since the earlier round: postings 1 day$/m);
   assert.doesNotMatch(summary, /⚠ per-day/);
   const second = await recordRun(folder, { ...BASE, outcomes: [ok('postings')] });
   assert.equal(second.runs.at(-1)!.notes, undefined);
-  assert.doesNotMatch(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /per-day เปลี่ยน/);
+  assert.doesNotMatch(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /per-day files changed/);
 });
 
 // 4h-rounds ticket 07: as_of ต้องเป็นของรอบที่สร้างไฟล์ที่อยู่ในโฟลเดอร์จริง — ชื่อไฟล์ per-day ไม่มีเวลา ผลของหลายรอบจึงระบุไฟล์ชื่อเดียวกัน

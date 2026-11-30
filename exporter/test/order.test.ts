@@ -98,20 +98,20 @@ test('spanOf คืนช่วงที่ครอบทุกก้อน', (
 test('assertContiguous จับรูที่หายไประหว่างก้อน', () => {
   const chunks = monthChunks(R('01/01/2025', '31/03/2025'));
   const missingMiddle = [chunks[0]!, chunks[2]!];
-  assert.throws(() => assertContiguous(missingMiddle, R('01/01/2025', '31/03/2025')), /มีรูระหว่างก้อน/);
+  assert.throws(() => assertContiguous(missingMiddle, R('01/01/2025', '31/03/2025')), /gap between chunks/);
 });
 
 test('assertContiguous จับก้อนที่ทับกัน', () => {
   assert.throws(
     () => assertContiguous([R('01/01/2025', '20/01/2025'), R('15/01/2025', '31/01/2025')], R('01/01/2025', '31/01/2025')),
-    /ทับกัน/,
+    /chunks overlap/,
   );
 });
 
 test('assertContiguous จับกรณีก้อนไม่ครอบคลุมปลายช่วงที่สั่ง', () => {
   const chunks = monthChunks(R('01/01/2025', '31/03/2025'));
-  assert.throws(() => assertContiguous(chunks.slice(0, 2), R('01/01/2025', '31/03/2025')), /ก้อนสุดท้ายจบที่/);
-  assert.throws(() => assertContiguous(chunks.slice(1), R('01/01/2025', '31/03/2025')), /ก้อนแรกเริ่มที่/);
+  assert.throws(() => assertContiguous(chunks.slice(0, 2), R('01/01/2025', '31/03/2025')), /the last chunk ends at/);
+  assert.throws(() => assertContiguous(chunks.slice(1), R('01/01/2025', '31/03/2025')), /the first chunk starts at/);
 });
 
 test('ก้อนที่ผ่าครึ่งแล้วยังต่อกันสนิทกับก้อนข้างเคียง', () => {

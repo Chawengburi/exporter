@@ -35,7 +35,7 @@ export async function fetchWithRowCapSplit<T>(
   const split = splitRange(range);
   if (!split) {
     throw new RowCapError(
-      `ช่วงเหลือวันเดียวแล้วยังมีข้อมูล ${total} แถว (เพดาน ${cap}) — ผ่าต่อไม่ได้ ต้องแก้ด้วยมือ`,
+      `the range is down to one day and still has ${total} rows (cap ${cap}) — it cannot be split further, fix it by hand`,
     );
   }
   const [first, second] = split;

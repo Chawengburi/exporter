@@ -124,7 +124,7 @@ export async function waitForReady(page: Page): Promise<ShowingInfo> {
     }
     if (Date.now() >= deadlineAt) {
       throw new InteractionError(
-        `ไม่เจอข้อความ "Showing X to Y of Z entries" ที่นิ่งแล้วภายใน ${READY_TIMEOUT_MS / 1000} วินาที (${page.url()})`,
+        `the text "Showing X to Y of Z entries" did not settle within ${READY_TIMEOUT_MS / 1000} seconds (${page.url()})`,
       );
     }
     await page.waitForTimeout(500);
@@ -145,7 +145,7 @@ export async function dismissInterstitial(
 ): Promise<void> {
   assertControlAllowed(allowedControls, CONTROL_DISMISS_INTERSTITIAL, reportId);
 
-  const button = page.getByRole('button', { name: 'เข้าใจแล้ว' });
+  const button = page.getByRole('button', { name: 'เข้าใจแล้ว' /* site-text: the button of the site's notice */ });
   if ((await button.count()) > 0 && (await button.first().isVisible())) {
     await button.first().click();
   }
@@ -163,14 +163,14 @@ export async function assertBranch(page: Page, expectedBranchName: string): Prom
   const bodyText = await page.evaluate(() => document.body?.innerText ?? '');
   if (!bodyText.includes(expectedBranchName)) {
     throw new InteractionError(
-      `ไม่พบชื่อสาขา "${expectedBranchName}" บนหน้า (${page.url()})\n` +
-        `  อาจเลือกสาขาผิด หรือหน้าเว็บเปลี่ยนตำแหน่งแสดงชื่อสาขา — ตรวจด้วยตาก่อนเชื่อไฟล์ที่ได้`,
+      `branch name "${expectedBranchName}" not found on the page (${page.url()})\n` +
+        `  the wrong branch may be selected, or the page moved where it shows the branch name — look at it before trusting the file`,
     );
   }
 }
 
 const SHOW_N_ROWS_BUTTON_PATTERN = /^Show \d+ rows$/;
-const LARGEST_OPTION_PATTERN = /5000|Show all|ทั้งหมด/;
+const LARGEST_OPTION_PATTERN = /5000|Show all|ทั้งหมด/; // site-text: the option labels of the site's page-size menu
 
 /**
  * เปิดเมนู "Show N rows" แล้วเลือกตัวเลือกที่มากที่สุด — **อ่านตัวเลือกจริงจากเมนู ไม่เดา index**
@@ -201,8 +201,8 @@ export async function selectShowNRows(
 
   if (largestIndex === -1) {
     throw new InteractionError(
-      `เมนู "Show N rows" เปิดมาแต่ไม่เจอตัวเลือกที่ตรงกับ ${LARGEST_OPTION_PATTERN}\n` +
-        `  ตัวเลือกที่เจอจริง: ${JSON.stringify(texts)}`,
+      `the "Show N rows" menu opened but has no option that matches ${LARGEST_OPTION_PATTERN}\n` +
+        `  options really found: ${JSON.stringify(texts)}`,
     );
   }
 
@@ -254,9 +254,9 @@ async function findDateRangeTrigger(page: Page): Promise<Locator> {
   }
 
   throw new InteractionError(
-    'หาช่องแสดงช่วงวันที่ (รูปแบบ dd/mm/yyyy - dd/mm/yyyy) ไม่เจอเลย ทั้งแบบ text node และแบบ ' +
-      '<input value="..."> — ลองทั้งสองวิธีแล้ว (ดูคอมเมนต์ของ findDateRangeTrigger)\n' +
-      `  URL ตอนนี้: ${page.url()}`,
+    'no date-range display (format dd/mm/yyyy - dd/mm/yyyy) found at all, neither as a text node nor as ' +
+      '<input value="..."> — both ways were tried (see the comment of findDateRangeTrigger)\n' +
+      `  current URL: ${page.url()}`,
   );
 }
 
@@ -311,9 +311,9 @@ export async function setDateRangeByTyping(page: Page, range: DateRange): Promis
     const actual = await input.inputValue();
     if (actual !== text) {
       throw new InteractionError(
-        `พิมพ์ "${text}" ลงช่องแล้ว แต่อ่านค่ากลับมาได้ "${actual}" — ` +
-          `พิมพ์ผิดช่อง (input[type="text"]:visible เจอมากกว่าที่คาด) หรือ widget ไม่รับค่าที่พิมพ์\n` +
-          `  URL ตอนนี้: ${page.url()}`,
+        `typed "${text}" into the field but read back "${actual}" — ` +
+          `typed into the wrong field (input[type="text"]:visible found more than expected) or the widget did not accept the value\n` +
+          `  current URL: ${page.url()}`,
       );
     }
   }
@@ -321,8 +321,8 @@ export async function setDateRangeByTyping(page: Page, range: DateRange): Promis
   // "ตกลง" ยิง POST /api/setDate — request อื่นที่ยังค้างฝั่ง server (เช่น getdata ของหน้านี้เอง)
   // จะเขียน session ทับย้อนหลังถ้าจบทีหลัง setDate ต้องรอให้จบก่อน ดู inflight.ts
   await settlePageRequests(page, SETTLE_BEFORE_SET_DATE_TIMEOUT_MS);
-  await page.getByRole('button', { name: 'เลือก' }).click();
-  await page.getByRole('button', { name: 'ตกลง' }).click();
+  await page.getByRole('button', { name: 'เลือก' /* site-text: a button of the site's date picker */ }).click();
+  await page.getByRole('button', { name: 'ตกลง' /* site-text: a button of the site's date picker */ }).click();
   await waitForReady(page);
 
   const expectedHeader = `${fromText} - ${toText}`;
@@ -331,8 +331,8 @@ export async function setDateRangeByTyping(page: Page, range: DateRange): Promis
   if (triggerValueNow !== expectedHeader) {
     // ค่าที่อ่านได้อยู่บรรทัดแรก — log ต่อรายงาน/ข้อความลองใหม่แสดงแค่บรรทัดแรก (ครั้งก่อน ๆ ค่านี้หายไปจากหลักฐานทุกครั้ง)
     throw new DateRangeNotAppliedError(
-      `ตั้งช่วงวันที่แล้วแต่ช่องแสดงช่วงวันที่ไม่ขึ้น "${expectedHeader}" ตามที่คาด — อ่านได้ ${JSON.stringify(triggerValueNow)} (${page.url()})\n` +
-        `  อาจกรอกผิดช่อง หรือปฏิทินไม่รับค่าที่พิมพ์ไป — ตรวจด้วยตาก่อนเชื่อไฟล์ที่ได้`,
+      `set the date range but the date-range display does not show "${expectedHeader}" as expected — read ${JSON.stringify(triggerValueNow)} (${page.url()})\n` +
+        `  the wrong field may have been filled, or the calendar did not accept the typed value — look at it before trusting the file`,
     );
   }
 
@@ -415,7 +415,7 @@ export async function setPeriodFilter(
     await page.locator('#control_month').selectOption(String(period.month));
   }
 
-  await page.locator('button.apply-c', { hasText: 'ตกลง' }).click();
+  await page.locator('button.apply-c', { hasText: 'ตกลง' /* site-text: the apply button of the site's date picker */ }).click();
   await waitForUrlSettle(page);
   await waitForReady(page);
 }
@@ -457,10 +457,10 @@ export async function triggerIconDownloadAndCapture(
  */
 export function checkSessionDateRange(values: readonly string[], range: DateRange): string | null {
   const expected = `${formatDMY(range.from)} - ${formatDMY(range.to)}`;
-  if (values.length === 0) return `ไม่เจอช่อง input[name="daterange"] บนหน้าเลย (คาด "${expected}") — เว็บอาจเปลี่ยน`;
+  if (values.length === 0) return `no input[name="daterange"] on the page at all (expected "${expected}") — the site may have changed`;
   const wrong = values.filter((v) => v !== expected);
   if (wrong.length === 0) return null;
-  return `ช่วงวันที่ของ session บนหน้าเป็น ${JSON.stringify(wrong[0])} ไม่ใช่ "${expected}" ที่ตั้งไว้`;
+  return `the session date range on the page is ${JSON.stringify(wrong[0])}, not the "${expected}" that was set`;
 }
 
 /** อ่านทุกช่อง `input[name="daterange"]` บนหน้าแล้วเทียบกับช่วงที่คาด — null = ตรง */
@@ -482,7 +482,7 @@ export async function assertSessionDateRange(page: Page, range: DateRange): Prom
   if (problem) {
     throw new InteractionError(
       `${problem} (${page.url()})\n` +
-        `  session ถูก request ที่ค้างฝั่ง server เขียนทับย้อนหลัง — ไฟล์ที่จะได้เป็นข้อมูลผิดช่วง ไม่ export`,
+        `  the session was overwritten afterwards by a request still pending on the server — the file would be data of the wrong range, not exported`,
     );
   }
 }

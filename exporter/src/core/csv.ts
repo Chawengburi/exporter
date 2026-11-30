@@ -37,7 +37,7 @@ export function parseCsv(text: string): string[][] {
     if (ch === '\n') { endRow(); i += 1; continue; }
     field += ch; i += 1;
   }
-  if (inQuotes) throw new CsvError('CSV จบกลางเครื่องหมายคำพูด — ไฟล์น่าจะไม่ครบ');
+  if (inQuotes) throw new CsvError('the CSV ends inside quotation marks — the file is probably incomplete');
   if (field !== '' || row.length > 0) endRow();
   return rows;
 }

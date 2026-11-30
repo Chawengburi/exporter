@@ -7,15 +7,15 @@ import type { Report } from './_types.ts';
  */
 export const salebyoption: Report = {
   id: 'salebyoption',
-  label: 'ยอดขายตามตัวเลือก',
+  label: 'ยอดขายตามตัวเลือก', // site-text: the report name on the site
   path: '/th/salebyoption',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-25/26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'ชื่อสินค้า', 'ชื่อกลุ่มตัวเลือก', 'ชื่อตัวเลือก', 'จำนวนการขาย', 'ราคาขาย', 'ต้นทุนเฉลี่ย',
     'ราคาขายรวม', 'ราคาต้นทุนรวม', 'กำไร ยอดรวม - ต้นทุน - ส่วนลด', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

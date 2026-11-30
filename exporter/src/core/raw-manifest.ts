@@ -124,8 +124,8 @@ export function perDayChangedNote(manifests: readonly RawManifest[], since: Date
     }
   }
   if (days.size === 0) return null;
-  const parts = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([report, set]) => `${report} ${set.size} วัน`);
-  return `per-day เปลี่ยนจากรอบก่อน: ${parts.join(', ')}`;
+  const parts = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([report, set]) => `${report} ${set.size} ${set.size === 1 ? 'day' : 'days'}`);
+  return `per-day files changed since the earlier round: ${parts.join(', ')}`;
 }
 
 export async function readRawManifest(folder: string): Promise<RawManifest | null> {
@@ -166,7 +166,7 @@ export async function recordPublished(
  */
 export async function recordUploaded(folder: string, file: string, result: { readonly at: string; readonly fileId: string }): Promise<void> {
   const manifest = await readRawManifest(folder);
-  if (manifest === null) throw new Error(`ไม่มี ${RAW_MANIFEST} ในโฟลเดอร์ ${folder} — บันทึกผลอัปโหลดไม่ได้`);
+  if (manifest === null) throw new Error(`no ${RAW_MANIFEST} in folder ${folder} — the upload result cannot be recorded`);
   await writeRawManifest(folder, { ...manifest, files: manifest.files.map((e) => (e.file === file ? { ...e, uploaded: result } : e)) });
 }
 

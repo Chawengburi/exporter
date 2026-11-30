@@ -113,7 +113,7 @@ test('🔴 ไฟล์ที่มีแถวน้อยกว่า headerRo
     'too-few-rows.xlsx',
     `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ชื่อรายงาน</t></is></c></row></sheetData></worksheet>`,
   );
-  assert.throws(() => readFoodStorySheet(p, { headerRowIndex: 1 }), /คาดว่า header อยู่ที่แถว 1/);
+  assert.throws(() => readFoodStorySheet(p, { headerRowIndex: 1 }), /the header is expected at row 1/);
 });
 
 test('🔴 outputtax มีชีต "Full Tax Invoice" ต่อท้าย — ประกาศไว้แล้วอ่านชีตแรกเป็นข้อมูล ไม่ล้ม', () => {

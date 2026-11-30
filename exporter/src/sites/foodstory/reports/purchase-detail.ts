@@ -17,15 +17,15 @@ import type { Report } from './_types.ts';
  */
 export const purchaseDetail: Report = {
   id: 'purchase-detail',
-  label: 'รายละเอียดการเติมวัตถุดิบ',
+  label: 'รายละเอียดการเติมวัตถุดิบ', // site-text: the report name on the site
   path: '/th/inventory/purchase-detail?type=pr',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่', 'ชื่อ', 'รหัสวัตถุดิบ', 'ป้ายกำกับ', 'PR', 'ประเภท', 'หน่วย', 'เติมสินค้า',
     'ค่าใช้จ่ายต่อหน่วย', 'ค่าใช้จ่ายสุทธิ', 'PO', 'วันที่ออก PO', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

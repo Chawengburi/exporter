@@ -77,7 +77,7 @@ export function planLegacyMigration(
   };
   const isJunk = (file: LegacyFile) => {
     if (!JUNK.has(file.path.slice(file.path.lastIndexOf('/') + 1))) return false;
-    ignored.push({ from: file.path, reason: 'ไฟล์จุกจิกของระบบ' });
+    ignored.push({ from: file.path, reason: 'incidental system file' });
     return true;
   };
 

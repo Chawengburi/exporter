@@ -19,16 +19,16 @@ import type { Report } from './_types.ts';
  */
 export const order: Report = {
   id: 'order',
-  label: 'สถานะการสั่งสินค้า',
+  label: 'สถานะการสั่งสินค้า', // site-text: the report name on the site
   path: '/th/order',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [
+  expectedColumns: [ // site-text-begin: the column headers of the site's file
     'วันที่เปิดบิล', 'เวลาเปิดบิล', 'เวลาสั่ง', 'รหัสถาดเก็บเงิน', 'หมายเลขใบเสร็จ / ID',
     'ชื่อสินค้า', 'จำนวน', 'ราคารวม', 'รับออเดอร์โดย', 'สถานะ', 'ช่วงเวลายกเลิก', 'สถานะบิล',
     'ประเภทการสั่ง', 'หมายเหตุ', 'สาขา',
-  ],
+  ], // site-text-end
   headerRowIndex: 1,
 };

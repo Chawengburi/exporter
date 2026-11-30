@@ -80,11 +80,11 @@ test('ทั้งวัน 0 แถวคืนตารางที่มี�
 
 test('🔴 หน้าเว็บคืนแถวนอกช่วงที่ขอ (ฟิลเตอร์ไม่ทำงาน/รอยต่อรั่ว) = ล้ม ไม่ปล่อยให้ซ้ำเงียบ ๆ', async () => {
   const leaky = async (start: number, end: number) => (start === 0 && end === 1440 ? [HEADER, ...many(0, 600, 1)] : [HEADER, ev(end, 0, 'leak')]);
-  await assert.rejects(fetchSplitTable({ ...OPTS, rowCap: 500, fetchWindow: leaky }), /นอกช่วง/);
+  await assert.rejects(fetchSplitTable({ ...OPTS, rowCap: 500, fetchWindow: leaky }), /outside the range/);
 });
 
 test('หัวตารางผิดในช่วงใดช่วงหนึ่ง = ล้ม', async () => {
   const bad = async (start: number) => (start === 0 && bad.n++ === 0 ? [HEADER, ...many(0, 600, 1)] : [['x'], ev(1)]);
   bad.n = 0;
-  await assert.rejects(fetchSplitTable({ ...OPTS, rowCap: 500, fetchWindow: bad }), /หัวตาราง/);
+  await assert.rejects(fetchSplitTable({ ...OPTS, rowCap: 500, fetchWindow: bad }), /table header/);
 });

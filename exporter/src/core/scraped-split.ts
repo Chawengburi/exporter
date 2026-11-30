@@ -12,7 +12,7 @@ export const MIN_WINDOW_MINUTES = 60;
 /** ดึงหนึ่งช่วง คืนตารางเต็มตามหน้าเว็บ (แถวแรกคือหัว) */
 export type WindowFetcher = (startMinute: number, endMinute: number) => Promise<readonly (readonly string[])[]>;
 
-const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}${m === DAY_MINUTES ? ' (วันถัดไป)' : ''}`;
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}${m === DAY_MINUTES ? ' (next day)' : ''}`;
 
 export async function fetchSplitTable(opts: {
   readonly fetchWindow: WindowFetcher;
@@ -32,10 +32,10 @@ export async function fetchSplitTable(opts: {
       const m = scrapedMinuteOfDay(r[iDate] ?? '');
       if (m === null || m < start || m >= end) outside++;
     }
-    if (outside > 0) throw new ScrapeError(`ช่วง ${hhmm(start)}–${hhmm(end)} มี ${outside} แถวนอกช่วงที่ขอ — ฟิลเตอร์เวลาของหน้าเว็บไม่ทำงานตามที่สั่ง`);
+    if (outside > 0) throw new ScrapeError(`range ${hhmm(start)}–${hhmm(end)} has ${outside} rows outside the range asked — the time filter of the page did not work as ordered`);
     if (body.length < opts.rowCap) return body;
     if (end - start <= MIN_WINDOW_MINUTES) {
-      throw new ScrapeError(`ช่วง ${hhmm(start)}–${hhmm(end)} ได้ ${body.length} แถว ถึงเพดาน ${opts.rowCap} ทั้งที่เป็นช่วงเล็กสุด (${MIN_WINDOW_MINUTES} นาที) — แบ่งต่อไม่ได้ ข้อมูลอาจถูกตัด`);
+      throw new ScrapeError(`range ${hhmm(start)}–${hhmm(end)} got ${body.length} rows, the cap of ${opts.rowCap}, although it is the smallest range (${MIN_WINDOW_MINUTES} minutes) — it cannot be split further, the data may be cut`);
     }
     // ผ่าครึ่งแล้วปัดลงเป็นชั่วโมงเต็ม (อย่างน้อย 1 ชั่วโมง): 1440→720, 720→360, 180→60+120
     const mid = start + Math.max(MIN_WINDOW_MINUTES, Math.floor((end - start) / 120) * 60);
