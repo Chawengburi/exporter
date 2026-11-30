@@ -28,15 +28,15 @@ export function rowCapHalves(report: Report, range: DateRange): [DateRange, Date
   const label = `${formatDMY(range.from)}–${formatDMY(range.to)}`;
   if (report.rowCapFatal === true) {
     throw new RowCapError(
-      `รายงาน "${report.id}" ช่วง ${label} ชนเพดาน ${ROW_CAP} แถว — ข้อมูลถูกตัด ไม่ผ่าครึ่งเพราะรายงานนี้ต้องได้ไฟล์เดียวต่อรอบ\n` +
-        `  ลดจำนวนวันล่วงหน้า (HOTELTIME_LOOKAHEAD_DAYS) หรือเรียกคนมาตัดสินใจ`,
+      `report "${report.id}" range ${label} hit the ${ROW_CAP}-row cap — the data was cut; it is not split in half because this report must give one file per round\n` +
+        `  lower the look-ahead days (HOTELTIME_LOOKAHEAD_DAYS) or ask a person to decide`,
     );
   }
   const halves = splitRange(range);
   if (halves === null) {
     throw new RowCapError(
-      `ช่วง ${label} เหลือวันเดียวแล้วแต่ยังชนเพดาน ${ROW_CAP} แถว\n` +
-        `  ดึงข้อมูลวันนี้ให้ครบด้วยเครื่องมือนี้ไม่ได้ ต้องเรียกคนมาตัดสินใจ`,
+      `range ${label} is down to one day and still hits the ${ROW_CAP}-row cap\n` +
+        `  this tool cannot take the complete data of that day; a person has to decide`,
     );
   }
   return halves;
@@ -73,17 +73,17 @@ export function verifyChunk(
   // occupancy-by-nationality-stay-reason · ชีตที่ไม่มีแถวเลยไม่ต้องมีหัวตาราง แต่ทั้งไฟล์ต้องมีอย่างน้อยหนึ่งชีตที่มีแถว
   const sheets = readSheets(filePath); // โยน XlsxError เองพร้อมข้อความที่ใช้ได้
   const sheetsWithRows = sheets.filter((s) => s.header.length > 0);
-  if (sheetsWithRows.length === 0) throw new VerifyError(`ไม่พบแถวใดเลยในชีต: ${filePath}`);
+  if (sheetsWithRows.length === 0) throw new VerifyError(`no row at all in the sheet: ${filePath}`);
 
   // 1) หัวตารางต้องตรงเป๊ะทุกชีต — ต่างเมื่อไหร่แปลว่ารายงานเปลี่ยน ต้องสำรวจใหม่ก่อนเชื่อข้อมูล
   for (const s of sheetsWithRows) {
     if (!headerMatches(s.header, report)) {
       throw new VerifyError(
-        `หัวตารางไม่ตรงกับที่บันทึกไว้สำหรับรายงาน "${report.id}"` +
-          (sheets.length > 1 ? ` (ชีต "${s.name}")` : '') +
-          `\n  คาดหวัง (${report.expectedColumns.length}): ${report.expectedColumns.join(' | ')}\n` +
-          `  ได้จริง  (${s.header.length}): ${s.header.join(' | ')}\n` +
-          `  รายงานน่าจะถูกแก้ที่ฝั่ง HotelTime — ต้องสำรวจใหม่และอัปเดต expectedColumns ก่อนใช้ข้อมูลนี้`,
+        `the table header does not match what is recorded for report "${report.id}"` +
+          (sheets.length > 1 ? ` (sheet "${s.name}")` : '') +
+          `\n  expected (${report.expectedColumns.length}): ${report.expectedColumns.join(' | ')}\n` +
+          `  got      (${s.header.length}): ${s.header.join(' | ')}\n` +
+          `  the report was probably changed on the HotelTime side — survey it again and update expectedColumns before using this data`,
       );
     }
   }
@@ -98,8 +98,8 @@ export function verifyChunk(
   //    (runner ควรกรองก้อนว่างออกด้วย hasResults ตั้งแต่ก่อน export แล้ว มาถึงนี่แปลว่าผิดปกติ)
   if (rowCount === 0) {
     throw new VerifyError(
-      `ไฟล์ของช่วง ${formatDMY(range.from)}–${formatDMY(range.to)} ไม่มีแถวข้อมูลเลย\n` +
-        `  ถ้าช่วงนี้ควรไม่มีข้อมูลจริง ๆ runner ต้องข้ามตั้งแต่ก่อน export ไม่ใช่มาตรวจตอนนี้`,
+      `the file of range ${formatDMY(range.from)}–${formatDMY(range.to)} has no data row at all\n` +
+        `  if this range really should have no data, the runner must skip it before the export, not discover it here`,
     );
   }
 
@@ -107,16 +107,16 @@ export function verifyChunk(
   //    หลังโดนตัดแล้ว มันจึงตรงกับไฟล์เสมอและกลบปัญหานี้ทั้งหมด
   if (report.hasRowCap && rowCount === ROW_CAP) {
     throw new RowCapError(
-      `ได้ ${ROW_CAP} แถวพอดีสำหรับช่วง ${formatDMY(range.from)}–${formatDMY(range.to)} — ถือว่าชนเพดานของ HotelTime\n` +
-        `  ข้อมูลถูกตัดเงียบ ๆ โดยไม่มี error · ต้องผ่าครึ่งช่วงแล้วดึงใหม่`,
+      `exactly ${ROW_CAP} rows for range ${formatDMY(range.from)}–${formatDMY(range.to)} — counted as hitting HotelTime's cap\n` +
+        `  the data is cut silently with no error · split the range in half and fetch again`,
     );
   }
 
   // 4) เทียบกับจำนวนที่หน้าเว็บบอก (เฉพาะใบที่ตัวเลขเชื่อถือได้)
   if (reportedRowCount !== null && reportedRowCount !== rowCount) {
     throw new VerifyError(
-      `จำนวนแถวไม่ตรงกับที่หน้าเว็บแสดง — หน้าเว็บบอก ${reportedRowCount} แต่ไฟล์มี ${rowCount} แถว\n` +
-        `  ช่วง ${formatDMY(range.from)}–${formatDMY(range.to)} · อาจโดนแบ่งหน้า หรือไฟล์ที่ได้เป็นของผลลัพธ์เก่า`,
+      `the row count does not match what the page shows — the page says ${reportedRowCount} but the file has ${rowCount} rows\n` +
+        `  range ${formatDMY(range.from)}–${formatDMY(range.to)} · it may be paginated, or the file may belong to an old result`,
     );
   }
 
@@ -149,8 +149,8 @@ export function verifyChunk(
 
   if (blanks > 0) {
     throw new VerifyError(
-      `คอลัมน์ "${report.dateColumn}" มีค่าว่าง ${blanks} จาก ${rowCount} แถว\n` +
-        `  ตรวจช่วงวันที่ต่อไม่ได้ถ้าไม่รู้ว่าแถวเหล่านั้นอยู่ช่วงไหน`,
+      `column "${report.dateColumn}" is blank in ${blanks} of ${rowCount} rows\n` +
+        `  the date range cannot be checked without knowing which range those rows fall in`,
     );
   }
 
@@ -162,10 +162,10 @@ export function verifyChunk(
   const slackMs = report.boundaryToleranceDays * 86_400_000;
   if (from.getTime() < range.from.getTime() - slackMs || to.getTime() > range.to.getTime() + slackMs) {
     throw new VerifyError(
-      `ช่วงวันที่ในไฟล์หลุดออกนอกที่สั่ง — filter ไม่ได้ทำงานอย่างที่คิด\n` +
-        `  สั่ง:    ${formatDMY(range.from)} → ${formatDMY(range.to)}` +
-        (report.boundaryToleranceDays > 0 ? ` (เผื่อขอบ ±${report.boundaryToleranceDays} วัน)` : '') +
-        `\n  ได้จริง: ${formatDMY(from)} → ${formatDMY(to)}  (คอลัมน์ "${report.dateColumn}")`,
+      `the date range in the file falls outside what was ordered — the filter did not work as thought\n` +
+        `  ordered: ${formatDMY(range.from)} → ${formatDMY(range.to)}` +
+        (report.boundaryToleranceDays > 0 ? ` (edge tolerance ±${report.boundaryToleranceDays} days)` : '') +
+        `\n  actual:  ${formatDMY(from)} → ${formatDMY(to)}  (column "${report.dateColumn}")`,
     );
   }
 
@@ -199,13 +199,13 @@ export function checkOverlapCoverage(
   }
   if (blanks > 0) {
     throw new VerifyError(
-      `คอลัมน์ "${columns.from}"/"${columns.to}" มีค่าว่าง ${blanks} จาก ${rows.length} แถว — ตรวจไม่ได้ว่าแถวเหล่านั้นคร่อมช่วงไหน`,
+      `columns "${columns.from}"/"${columns.to}" are blank in ${blanks} of ${rows.length} rows — cannot tell which range those rows span`,
     );
   }
   if (outside > 0) {
     throw new VerifyError(
-      `${outside} แถวไม่คร่อมช่วงที่สั่ง ${formatDMY(range.from)} → ${formatDMY(range.to)} — filter ไม่ได้ทำงานอย่างที่คิด\n` +
-        `  (คอลัมน์ "${columns.from}" → "${columns.to}")`,
+      `${outside} rows do not span the ordered range ${formatDMY(range.from)} → ${formatDMY(range.to)} — the filter did not work as thought\n` +
+        `  (columns "${columns.from}" → "${columns.to}")`,
     );
   }
   return { from: new Date(min), to: new Date(max) };

@@ -46,7 +46,7 @@ function dailySnapshot(spec: SnapshotSpec): Report {
     period: 'none',
     skipDateCoverageCheck: spec.coverageColumn === null && spec.overlap === undefined,
     ...(spec.overlap ? { overlapColumns: spec.overlap } : {}),
-    chunk: { kind: 'whole', reason: 'dailyOnly — ช่วงเป็นวันเดียวเสมอ ไม่มีอะไรให้แบ่งก้อน' },
+    chunk: { kind: 'whole', reason: 'dailyOnly — the range is always one day, nothing to chunk' },
     hasRowCap: spec.hasRowCap,
     // รายงาน dailyOnly ที่ข้ามด่านวันที่ไม่ใช้คอลัมน์นี้เลย (ดู _types.ts) — ใส่คอลัมน์แรกที่มีจริงให้ type ผ่าน
     dateColumn: spec.coverageColumn ?? spec.expectedColumns[0]!,

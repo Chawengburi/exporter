@@ -37,7 +37,7 @@ type WindowFields = {
 /** ค่าที่กรอกลงหน้าเว็บสำหรับช่วงครึ่งเปิด `[start, end)` นาทีของวัน D (end = 1440 → 00:00 ของวันถัดไป) */
 export function auditWindowMinutes(day: Date, startMinute: number, endMinute: number): WindowFields {
   const next = parseISODate(addDaysISO(formatISO(day), 1));
-  if (next === null) throw new Error(`วันที่ไม่ถูกต้อง: ${formatISO(day)}`);
+  if (next === null) throw new Error(`invalid date: ${formatISO(day)}`);
   const at = (m: number) => ({ date: formatDMY(m >= DAY_MINUTES ? next : day), hour: String(Math.floor(m / 60) % 24).padStart(2, '0'), minute: String(m % 60).padStart(2, '0') });
   const [f, t] = [at(startMinute), at(endMinute)];
   return { fromDate: f.date, fromHour: f.hour, fromMinute: f.minute, toDate: t.date, toHour: t.hour, toMinute: t.minute };
@@ -72,11 +72,11 @@ export const auditTrail: Report = {
 
   chunk: {
     kind: 'whole',
-    reason: 'dailyOnly — วันของข้อมูลวันเดียว (ปกติ 100–170 แถวต่อวัน) · ชนเพดาน 500 → แบ่งช่วงเวลาลงไปถึง 1 ชั่วโมง (core/scraped-split.ts) ชั่วโมงเดียวยังชน = ล้ม',
+    reason: 'dailyOnly — one data day (usually 100–170 rows a day) · hitting the cap of 500 → the time range is split down to 1 hour (core/scraped-split.ts); one hour that still hits = fail',
   },
   hasRowCap: true,
   dateColumn: 'Date',
-  filterNote: 'กรองด้วยเวลาเกิดเหตุการณ์ (Date) ช่วงครึ่งเปิด [วัน 00:00, วันถัดไป 00:00) — ไฟล์ดิบแบบ scrape (ADR-0012)',
+  filterNote: 'filtered by the time of the event (Date), half-open range [day 00:00, next day 00:00) — a scraped raw file (ADR-0012)',
   boundaryToleranceDays: 0,
   searchButton: FIND,
 

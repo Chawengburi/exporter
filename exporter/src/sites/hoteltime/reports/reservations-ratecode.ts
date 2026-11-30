@@ -33,8 +33,8 @@ export const reservationsRateCode: Report = {
   chunk: {
     kind: 'whole',
     reason:
-      'ใบนี้ไม่มีเพดาน 2000 — ทดสอบ created ทั้งปี 2025 ได้ 4,644 แถวครบ ' +
-      'จึงยิงทั้งช่วงทีเดียวได้ ไม่ต้องซอย',
+      'this report has no cap of 2000 — created for the whole of 2025 returned all 4,644 rows ' +
+      'so the whole range can be fired in one go, no chunking',
   },
   hasRowCap: false,
   dailyOnly: false,

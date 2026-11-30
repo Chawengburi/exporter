@@ -59,10 +59,10 @@ export const managerSummary: Report = {
   family: 'picture',
   period: 'month',
   skipDateCoverageCheck: true, // ยอดรวมต่อ revenue centre ไม่มีคอลัมน์วันที่
-  chunk: { kind: 'whole', reason: 'ยอดรวมเดือนนี้ถึงวันนี้ — ค้นทีเดียว' },
+  chunk: { kind: 'whole', reason: 'the total of this month up to today — one search' },
   hasRowCap: false,
   dateColumn: 'Name',
-  filterNote: 'รายได้รวมต่อ revenue centre เดือนนี้ถึงวันนี้ (ค่าตั้งต้นของหน้า)',
+  filterNote: "revenue per revenue centre, this month up to today (the page's default)",
   dataWindow: monthToDate,
   searchButton: FIND,
   boundaryToleranceDays: 0,
@@ -87,10 +87,10 @@ export const managerItems: Report = {
   family: 'per-day',
   skipDateCoverageCheck: false,
   // baseline 2026-10-08: 313,495 แถวใน 34 ก้อน สูงสุด 21,212 แถวในไฟล์เดียว — export นี้ไม่ถูกตัดที่ 2000 (ไม่มีก้อนไหนได้ 2000 พอดี)
-  chunk: { kind: 'monthly', reason: 'สูงสุด ~21,000 แถว/เดือน และ export ไม่ถูกตัดที่ 2000 — รายเดือนพอ' },
+  chunk: { kind: 'monthly', reason: 'at most ~21,000 rows/month and the export is not cut at 2000 — monthly is enough' },
   hasRowCap: false,
   dateColumn: 'Date',
-  filterNote: 'รายการรายได้ กรองด้วยวันที่ของรายการ (Date)',
+  filterNote: 'revenue items, filtered by the date of the item (Date)',
   searchButton: FIND,
   boundaryToleranceDays: 0,
   expectedColumns: [
@@ -115,12 +115,12 @@ export const managerDayDetail: Report = {
   dailyOnly: true,
   family: 'per-day',
   skipDateCoverageCheck: true, // รายได้ต่อรายการของวันเดียว ไม่มีคอลัมน์วันที่
-  chunk: { kind: 'whole', reason: 'รายได้ของวันของข้อมูลวันเดียว' },
+  chunk: { kind: 'whole', reason: 'the revenue of one data day' },
   hasRowCap: true,
   dateColumn: 'Revenue centre',
   // รายงานตามวัน (ADR-0008): ช่วงที่ขอคือวันของข้อมูลวันเดียว — รอบรายวันส่งเมื่อวาน (วันที่ปิดยอดแล้ว) มาเอง · ยัง dailyOnly
   // เพราะตัวกรองเป็นวันเดียว (setSingleDate) ดึงทีละหลายวันในรอบ back-fill/baseline ไม่ได้
-  filterNote: 'รายได้รายการของวันของข้อมูลวันเดียว (ปิดยอดแล้ว)',
+  filterNote: 'the revenue items of one data day (closed)',
   searchButton: DD_SHOW,
   boundaryToleranceDays: 0,
   expectedColumns: ['Revenue centre', 'Item', 'Including VAT', 'Total excl. VAT', 'Currency', 'Room'],

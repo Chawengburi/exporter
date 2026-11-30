@@ -33,7 +33,7 @@ test('🔴 ชีตที่สองหัวตารางไม่ตรง
     { name: 'No group', file: 'sheet1.xml', xml: sheetXml([HEADER, row('Thailand')]) },
     { name: 'LEI - Leisure', file: 'sheet2.xml', xml: sheetXml([['Nationality', 'Something else'], ['Poland', '5']]) },
   ]);
-  assert.throws(() => verifyChunk(stayReason, OCT, p, null), /หัวตารางไม่ตรง[\s\S]*ชีต "LEI - Leisure"/);
+  assert.throws(() => verifyChunk(stayReason, OCT, p, null), /table header does not match[\s\S]*sheet "LEI - Leisure"/);
 });
 
 test('ชีตที่ไม่มีแถวเลยไม่ทำให้ด่านล้ม แต่ยังอยู่ในรายชื่อชีต', () => {
@@ -51,7 +51,7 @@ test('ทุกชีตไม่มีแถวเลย = ไฟล์ว่�
     { name: 'A', file: 'sheet1.xml', xml: '<worksheet><sheetData></sheetData></worksheet>' },
     { name: 'B', file: 'sheet2.xml', xml: '<worksheet><sheetData></sheetData></worksheet>' },
   ]);
-  assert.throws(() => verifyChunk(stayReason, OCT, p, null), /ไม่พบแถวใดเลย/);
+  assert.throws(() => verifyChunk(stayReason, OCT, p, null), /no row at all/);
 });
 
 // ledger ที่มีด่านช่วงวันและเพดานแถว — ย่อคอลัมน์ให้เหลือสองช่องเพื่อให้อ่านง่าย (สิ่งที่พิสูจน์คือ "ตรวจทุกชีต")
@@ -63,7 +63,7 @@ test('🔴 ด่านช่วงวันตรวจแถวของทุ
     { name: 'Sheet1', file: 'sheet1.xml', xml: sheetXml([['Reserved:', 'Guest'], ['12/10/2026', 'a']]) },
     { name: 'Sheet2', file: 'sheet2.xml', xml: sheetXml([['Reserved:', 'Guest'], ['14/10/2026', 'b']]) },
   ]);
-  assert.throws(() => verifyChunk(ledger, DAY, p, null), /ช่วงวันที่ในไฟล์หลุดออกนอกที่สั่ง[\s\S]*14\/10\/2026/);
+  assert.throws(() => verifyChunk(ledger, DAY, p, null), /date range in the file falls outside what was ordered[\s\S]*14\/10\/2026/);
 });
 
 test('🔴 เพดานแถวนับรวมทุกชีต — 1,000 + 1,000 = 2,000 คือชนเพดาน', () => {
@@ -92,14 +92,14 @@ test('🔴 คอลัมน์นำผิด = รายงานเปลี
   const p = makeWorkbook('segment-bad.xlsx', [{
     name: 'Sheet1', file: 'sheet1.xml', xml: sheetXml([['Country', '&nbsp;', 'OTA'], ['Europe', 'Germany', '5']]),
   }]);
-  assert.throws(() => verifyChunk(segment, YEAR_2025, p, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(segment, YEAR_2025, p, null), /table header does not match/);
 });
 
 test('คอลัมน์นำถูกแต่ไม่มีคอลัมน์ segment เลย = ไม่ใช่รายงานที่ตั้งใจ ล้มดัง ๆ', () => {
   const p = makeWorkbook('segment-empty-cols.xlsx', [{
     name: 'Sheet1', file: 'sheet1.xml', xml: sheetXml([['Region', '&nbsp;'], ['Europe', 'Germany']]),
   }]);
-  assert.throws(() => verifyChunk(segment, YEAR_2025, p, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(segment, YEAR_2025, p, null), /table header does not match/);
 });
 
 // accounts-open (ticket 02 ของ exporter-hoteltime-gold-feed): ไฟล์จริงมีหัว "Open balance" ซ้ำสองคอลัมน์ — เทียบตามตำแหน่งต้องผ่าน และหัวผิดต้องล้าง
@@ -117,8 +117,8 @@ test('accounts-open: ตำแหน่งคอลัมน์ซ้ำสล�
   swapped[11] = 'Audited revenue'; // "Open balance" ตัวแรก (ตำแหน่ง 11) กับตัวที่สอง (ตำแหน่ง 15) ต้องอยู่ที่เดิม
   swapped[14] = 'Open balance';
   const p = makeWorkbook('accounts-open-bad.xlsx', [{ name: 'Sheet1', file: 'sheet1.xml', xml: sheetXml([swapped, aoRow]) }]);
-  assert.throws(() => verifyChunk(accountsOpen, OCT, p, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(accountsOpen, OCT, p, null), /table header does not match/);
   const missing = AO_HEADER.slice(0, -1);
   const p2 = makeWorkbook('accounts-open-short.xlsx', [{ name: 'Sheet1', file: 'sheet1.xml', xml: sheetXml([missing, aoRow.slice(0, -1)]) }]);
-  assert.throws(() => verifyChunk(accountsOpen, OCT, p2, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(accountsOpen, OCT, p2, null), /table header does not match/);
 });

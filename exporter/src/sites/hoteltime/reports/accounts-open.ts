@@ -27,12 +27,12 @@ export const accountsOpen: Report = {
   period: 'none',
   // ไม่มีช่วงวันที่ให้เทียบกับวันที่ดึง (ล้างตัวกรองแล้วได้ทุกบัญชีที่เปิดอยู่)
   skipDateCoverageCheck: true,
-  chunk: { kind: 'whole', reason: 'snapshot ของวันที่ดึง ไม่มีอะไรให้แบ่งก้อน (62 บัญชี ณ 2026-11-04)' },
+  chunk: { kind: 'whole', reason: 'snapshot of the day it is taken, nothing to chunk (62 accounts on 2026-11-04)' },
   // ถ้าวันหนึ่งเปิดค้างถึง 2000 บัญชี ชั้นตรวจจะล้มดัง ๆ ซึ่งดีกว่าได้รายการขาดเงียบ ๆ
   hasRowCap: true,
   dateColumn: 'Opened from',
   exportLink: 'pc_btnExportXLS_Open',
-  filterNote: 'บัญชีที่ยังเปิดอยู่ทั้งหมด ณ วันที่ดึง (ล้างตัวกรอง Departure to) — บัญชีที่ปิดแล้วหายจากรายการ',
+  filterNote: 'every account still open on the day it is taken (the Departure to filter is cleared) — closed accounts drop out of the list',
   searchButton: OPENED_BUTTON,
   boundaryToleranceDays: 0,
   expectedColumns: [

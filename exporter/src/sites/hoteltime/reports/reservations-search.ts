@@ -28,8 +28,8 @@ export const reservationsSearch: Report = {
   chunk: {
     kind: 'monthly',
     reason:
-      'HotelTime ตัดผลลัพธ์ที่ 2000 แถวเงียบ ๆ — ปี 2025 และ 2026 ชนเพดานทั้งคู่ ' +
-      'แม้แต่ครึ่งปีก็ชน · เดือนที่หนาสุดที่วัดได้คือ 662 แถว เหลือ headroom 3 เท่า',
+      'HotelTime cuts the result silently at 2000 rows — 2025 and 2026 both hit the cap, ' +
+      'and so does even half a year · the thickest month measured is 662 rows, leaving 3x headroom',
   },
   hasRowCap: true,
   dailyOnly: false,

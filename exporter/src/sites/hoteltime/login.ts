@@ -11,8 +11,8 @@ export type LoginCheckOptions = {
 
 function describeCookie(c: CookieInfo): string {
   const kind = c.isSessionCookie
-    ? 'session cookie (หายเมื่อปิดเบราว์เซอร์)'
-    : `หมดอายุ ${c.expiresAt}`;
+    ? 'session cookie (gone when the browser closes)'
+    : `expires ${c.expiresAt}`;
   const flags = [c.httpOnly ? 'httpOnly' : null, c.secure ? 'secure' : null]
     .filter(Boolean)
     .join(' ');
@@ -22,14 +22,14 @@ function describeCookie(c: CookieInfo): string {
 function printHuman(target: string, headless: boolean, result: LoginResult): void {
   const seconds = (result.elapsedMs / 1000).toFixed(1);
 
-  console.log(`${chalk.dim('เป้าหมาย')}  ${target}`);
-  console.log(`${chalk.dim('โหมด')}      ${headless ? 'headless' : 'headful'}`);
-  console.log(`${chalk.dim('ล็อกอิน')}   ${chalk.green('✔ สำเร็จ')} ใน ${seconds} วินาที`);
-  console.log(`${chalk.dim('ปลายทาง')}   ${result.finalUrl}`);
-  console.log(`${chalk.dim('ชื่อหน้า')}   ${result.title}`);
+  console.log(`${chalk.dim('target')}  ${target}`);
+  console.log(`${chalk.dim('mode')}      ${headless ? 'headless' : 'headful'}`);
+  console.log(`${chalk.dim('login')}   ${chalk.green('✔ succeeded')} in ${seconds} seconds`);
+  console.log(`${chalk.dim('landed on')}   ${result.finalUrl}`);
+  console.log(`${chalk.dim('page title')}   ${result.title}`);
 
   if (result.cookies.length === 0) {
-    console.log(`${chalk.dim('cookie')}    ${chalk.yellow('ไม่มีเลย — ผิดปกติ ควรตรวจดู')}`);
+    console.log(`${chalk.dim('cookie')}    ${chalk.yellow('none at all — unusual, worth a look')}`);
     return;
   }
 
@@ -42,8 +42,8 @@ function printHuman(target: string, headless: boolean, result: LoginResult): voi
   if (result.cookies.every((c) => c.isSessionCookie)) {
     console.log(
       chalk.dim(
-        '\ncookie ทุกใบเป็น session cookie — ฝั่ง server (ASP.NET) ยังหมดอายุเองได้อีกชั้น\n' +
-          'จะรู้อายุจริงต้องทิ้งไว้แล้วลองเรียกหน้า protected ซ้ำ ดูตาราง Verification ในแผน',
+        '\nevery cookie is a session cookie — the server (ASP.NET) can expire the session on its own as well\n' +
+          'to know the real lifetime, leave it and call a protected page again; see the Verification table in the plan',
       ),
     );
   }
@@ -87,7 +87,7 @@ export async function runLoginCheck(opts: LoginCheckOptions): Promise<number> {
     if (opts.json) {
       console.log(JSON.stringify({ ok: false, code, text }, null, 2));
     } else {
-      console.error(`${chalk.red('✘ ไม่สำเร็จ')}\n${text}`);
+      console.error(`${chalk.red('✘ failed')}\n${text}`);
     }
     return 1;
   }

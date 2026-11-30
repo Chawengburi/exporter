@@ -72,8 +72,8 @@ async function writeSweepOutput(
     JSON.stringify(
       {
         _comment: complete
-          ? 'ผลการกวาดเมนูแบบอ่านอย่างเดียว ไม่ผ่าน recon เชิงลึก — ดู docs/adr/0001-recon-is-a-script-sweep.md'
-          : 'checkpoint ระหว่างกวาด — ยังไม่ครบ ดู sweptAt/total เทียบกับจำนวนลิงก์ที่เจอจริง',
+          ? 'result of a read-only sweep of the menu, no deep recon — see docs/adr/0001-recon-is-a-script-sweep.md'
+          : 'checkpoint during the sweep — not complete yet; compare sweptAt/total with the number of links really found',
         sweptAt: new Date().toISOString(),
         complete,
         baseUrl,
@@ -96,7 +96,7 @@ export async function probePage(page: Page, href: string, baseUrl: string, timeo
     await page.waitForLoadState('networkidle', { timeout: timeoutMs }).catch(() => undefined);
 
     if (isLoginPage(page.url())) {
-      return { href, reachable: false, errorMessage: 'session หลุด — โดนเด้งกลับหน้า login', sessionLost: true };
+      return { href, reachable: false, errorMessage: 'session lost — bounced back to the login page', sessionLost: true };
     }
 
     const title = await page.title();
@@ -140,8 +140,8 @@ export async function runSweep(opts: SweepOptions): Promise<number> {
       const links = await discoverMenuLinks(page, cfg.baseUrl);
 
       if (!opts.json) {
-        console.log(`${chalk.dim('เจอลิงก์ใต้ /pms/ ไม่ซ้ำ')}  ${links.length} หน้า`);
-        console.log(chalk.dim('เริ่มกวาด — อ่านอย่างเดียว ไม่คลิกไม่กรอก\n'));
+        console.log(`${chalk.dim('distinct links under /pms/')}  ${links.length} pages`);
+        console.log(chalk.dim('starting the sweep — read-only, no clicks, no typing\n'));
       }
 
       summaries = [];
@@ -172,10 +172,10 @@ export async function runSweep(opts: SweepOptions): Promise<number> {
 
         if (!opts.json) {
           const tag = !summary.reachable
-            ? chalk.red('✘ เปิดไม่ได้')
+            ? chalk.red('✘ cannot open')
             : summary.hasExportLink
-              ? chalk.green('✔ มี export')
-              : chalk.dim('  ไม่มี export');
+              ? chalk.green('✔ has export')
+              : chalk.dim('  no export');
           console.log(`${chalk.dim(`[${i + 1}/${links.length}]`)} ${tag}  ${href}`);
         }
 
@@ -206,12 +206,12 @@ export async function runSweep(opts: SweepOptions): Promise<number> {
     } else {
       console.log();
       console.log(chalk.dim('═'.repeat(60)));
-      console.log(`${chalk.dim('หน้าทั้งหมด')}      ${result.total}`);
-      console.log(`${chalk.dim('เปิดได้')}          ${result.reachable}`);
-      console.log(`${chalk.dim('เปิดไม่ได้')}       ${result.unreachable}`);
-      console.log(`${chalk.dim('มีปุ่ม export')}    ${result.withExportLink}`);
-      console.log(`${chalk.dim('มีฟิลด์บังคับ')}    ${result.withMandatoryField}`);
-      console.log(`${chalk.dim('บันทึกไว้ที่')}     ${outPath}`);
+      console.log(`${chalk.dim('all pages')}         ${result.total}`);
+      console.log(`${chalk.dim('reachable')}         ${result.reachable}`);
+      console.log(`${chalk.dim('unreachable')}       ${result.unreachable}`);
+      console.log(`${chalk.dim('export button')}     ${result.withExportLink}`);
+      console.log(`${chalk.dim('mandatory field')}   ${result.withMandatoryField}`);
+      console.log(`${chalk.dim('saved to')}          ${outPath}`);
     }
 
     return 0;
@@ -221,7 +221,7 @@ export async function runSweep(opts: SweepOptions): Promise<number> {
     if (opts.json) {
       console.log(JSON.stringify({ ok: false, code: isConfig ? 'config' : 'sweep_failed', text }, null, 2));
     } else {
-      console.error(`${chalk.red('✘ ไม่สำเร็จ')}\n${text}`);
+      console.error(`${chalk.red('✘ failed')}\n${text}`);
     }
     return 1;
   }

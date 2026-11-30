@@ -21,13 +21,13 @@ test('แถวที่คร่อมช่วงผ่าน แม้วั�
 test('🔴 แถวที่ไม่แตะช่วงที่ขอเลย = filter ไม่ทำงาน', () => {
   assert.throws(
     () => checkOverlapCoverage([['01/09/2026', '20/09/2026']], RANGE, { from: 'Reservation from', to: 'Reservation to' }),
-    (e: unknown) => e instanceof VerifyError && /ไม่คร่อมช่วงที่สั่ง/.test(e.message),
+    (e: unknown) => e instanceof VerifyError && /do not span the ordered range/.test(e.message),
   );
 });
 
 test('🔴 วันเริ่มหรือวันจบว่าง = ตรวจไม่ได้ ต้องล้ม', () => {
   assert.throws(
     () => checkOverlapCoverage([['', '05/10/2026']], RANGE, { from: 'Reservation from', to: 'Reservation to' }),
-    (e: unknown) => e instanceof VerifyError && /ค่าว่าง/.test(e.message),
+    (e: unknown) => e instanceof VerifyError && /blank/.test(e.message),
   );
 });

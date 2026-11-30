@@ -38,7 +38,7 @@ function monthToDateReport(spec: MtdSpec): Report {
     family: 'picture',
     period: 'month',
     skipDateCoverageCheck: true, // ตัวเลขรวม ไม่มีคอลัมน์วันที่
-    chunk: { kind: 'whole', reason: 'ตัวเลขรวมของเดือนนี้ถึงวันนี้ — ค้นทีเดียว' },
+    chunk: { kind: 'whole', reason: 'the totals of this month up to today — one search' },
     hasRowCap: false, // ตัวเลขรวม สูงสุดราว 80 แถว
     dateColumn: spec.expectedColumns[0]!,
     filterNote: spec.filterNote,
@@ -75,7 +75,7 @@ export const trialBalance = monthToDateReport({
   path: 'trialbalance/TrialBalance.aspx',
   searchButton: 'ctl00$pc$btnFind',
   grid: null,
-  filterNote: 'งบทดลอง เดือนนี้ถึงวันนี้ (สกุลเงินบ้าน THB)',
+  filterNote: 'trial balance, this month up to today (home currency THB)',
   selects: [['ctl00$pc$ddlCurrency', 'THB']],
   // คอลัมน์แรกไม่มีชื่อในไฟล์จริง (ชื่อบัญชี)
   expectedColumns: ['', 'Vatcharge', 'Debit total', 'Credit total', 'Currency'],
@@ -87,7 +87,7 @@ export const nationalityRevenue = monthToDateReport({
   path: 'reports/NationalityRevenue.aspx',
   searchButton: 'ctl00$pc$btnShow',
   grid: 'dtgData',
-  filterNote: 'รายได้/คืนเข้าพักแยกตามสัญชาติ เดือนนี้ถึงวันนี้',
+  filterNote: 'revenue / nights by nationality, this month up to today',
   selects: [],
   expectedColumns: [
     'State', 'Person', 'Bednights', 'Roomnights', 'Roomnight %', 'Bednight %', 'Receipt in home currency',
@@ -101,7 +101,7 @@ export const occupancyByNationality = monthToDateReport({
   path: 'reports/StatsOccupationForeign.aspx',
   searchButton: 'ctl00$pc$btnFind',
   grid: 'rptDetailedGroups_dtgDetailed',
-  filterNote: 'การเข้าพักแยกตามสัญชาติ เดือนนี้ถึงวันนี้ (ไม่แบ่งกลุ่ม)',
+  filterNote: 'stays by nationality, this month up to today (no grouping)',
   selects: [['ctl00$pc$ddlSplitBy', '--- do not split ---'], ['ctl00$pc$ddlResNationalityMode', 'Each separately']],
   expectedColumns: ['Nationality', 'Reservations arrivals', 'Guest arrivals', 'Room nights', 'Guest nights', 'Nights count'],
 });
@@ -112,7 +112,7 @@ export const occupancyByNationalityAndStayReason = monthToDateReport({
   path: 'reports/StatsOccupationForeign.aspx?g=4',
   searchButton: 'ctl00$pc$btnFind',
   grid: 'rptDetailedGroups_dtgDetailed',
-  filterNote: 'การเข้าพักแยกตามสัญชาติ แบ่งตามเหตุผลการเข้าพัก เดือนนี้ถึงวันนี้',
+  filterNote: 'stays by nationality, grouped by reason for the stay, this month up to today',
   selects: [['ctl00$pc$ddlSplitBy', 'stay reason'], ['ctl00$pc$ddlResNationalityMode', 'Each separately']],
   expectedColumns: ['Nationality', 'Reservations arrivals', 'Guest arrivals', 'Room nights', 'Guest nights', 'Nights count', 'Out of all groups'],
 });

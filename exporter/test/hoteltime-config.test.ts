@@ -57,7 +57,7 @@ test('loadCredentials บอกชื่อตัวแปรใหม่ที�
     () => loadCredentials(),
     (err: unknown) => {
       assert.ok(err instanceof ConfigError);
-      assert.match((err as Error).message, /HOTELTIME_USERNAME และ HOTELTIME_PASSWORD/);
+      assert.match((err as Error).message, /HOTELTIME_USERNAME and HOTELTIME_PASSWORD/);
       return true;
     },
   );

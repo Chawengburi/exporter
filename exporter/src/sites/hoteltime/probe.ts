@@ -78,7 +78,7 @@ async function clickSearch(page: Page, name: string, cfg: Config, allowed: reado
   assertControlAllowed(allowed, name, id);
   const link = page.locator(`a[href*="__doPostBack('${name}'"]`);
   const n = await link.count();
-  if (n !== 1) throw new WebFormsError(`คาดว่าจะเจอปุ่มค้นหา ${name} ชิ้นเดียว แต่เจอ ${n} ชิ้นที่ ${page.url()}`);
+  if (n !== 1) throw new WebFormsError(`expected exactly one search button ${name} but found ${n} at ${page.url()}`);
   await link.click();
   await page.waitForLoadState('domcontentloaded', { timeout: cfg.timeoutMs });
   await page.waitForLoadState('networkidle', { timeout: cfg.timeoutMs }).catch(() => undefined);
@@ -123,7 +123,7 @@ async function probeOne(
     if (formRejected || exportLinkCount !== 1) {
       return {
         ...base, exportLinkCount, formRejected, downloaded: false, rows: null, dateColumns: [],
-        error: exportLinkCount > 1 ? `เจอลิงก์ export ${exportLinkCount} ชิ้น` : null,
+        error: exportLinkCount > 1 ? `found ${exportLinkCount} export links` : null,
       };
     }
 
@@ -154,25 +154,25 @@ async function probeOne(
 }
 
 const VERDICT_LABEL: Readonly<Record<ProbeVerdict['verdict'], string>> = {
-  pass: '✅ ผ่าน',
-  'no-data': '⚪ ไม่มีข้อมูล',
-  'no-export': '⚪ ไม่มีปุ่ม export',
-  undetermined: '🟡 ต้องให้คนตัดสิน',
+  pass: '✅ pass',
+  'no-data': '⚪ no data',
+  'no-export': '⚪ no export button',
+  undetermined: '🟡 needs a person to decide',
 };
-const MODE_LABEL = { ledger: 'ledger ย้อน 3 วัน', snapshot: 'snapshot ของวันนั้น', whole: 'ภาพรวมทั้งก้อน' } as const;
+const MODE_LABEL = { ledger: 'ledger, 3 days back', snapshot: 'snapshot of that day', whole: 'overview of the whole' } as const;
 
 function renderMarkdown(rows: readonly ProbeRow[], probedAt: string, keepDates: boolean): string {
   const order: ProbeVerdict['verdict'][] = ['pass', 'undetermined', 'no-data', 'no-export'];
   const count = (v: ProbeVerdict['verdict']) => rows.filter((r) => r.result.verdict === v).length;
   const lines = [
-    '# ผลการตรวจเบื้องต้น HotelTime',
+    '# HotelTime preliminary check',
     '',
-    `ตรวจเมื่อ ${probedAt} · ${rows.length} หน้า · ช่วงที่ลองค้น ${keepDates ? 'ค่าตั้งต้นของแต่ละหน้า (--keep-dates)' : `${PROBE_DAYS} วันล่าสุด`} · สร้างโดย \`exporter probe\``,
-    '(ticket 09 ของ `.scratch/exporter-daily-expansion-and-data-store/` — คำว่า "การตรวจเบื้องต้น" ดู CONTEXT.md)',
+    `checked at ${probedAt} · ${rows.length} pages · range tried ${keepDates ? "each page's default (--keep-dates)" : `the last ${PROBE_DAYS} days`} · created by \`exporter probe\``,
+    '(ticket 09 of `.scratch/exporter-daily-expansion-and-data-store/` — for the term "probe" see CONTEXT.md)',
     '',
-    `ผ่าน ${count('pass')} · ต้องให้คนตัดสิน ${count('undetermined')} · ไม่มีข้อมูล ${count('no-data')} · ไม่มีปุ่ม export ${count('no-export')}`,
+    `pass ${count('pass')} · needs a person ${count('undetermined')} · no data ${count('no-data')} · no export button ${count('no-export')}`,
     '',
-    '| ผล | หน้า | path | แบบรอบรายวัน | แถว | คอลัมน์วันที่ | เหตุผล |',
+    '| result | page | path | daily mode | rows | date columns | reason |',
     '|---|---|---|---|---|---|---|',
   ];
   for (const v of order) {
@@ -180,7 +180,7 @@ function renderMarkdown(rows: readonly ProbeRow[], probedAt: string, keepDates: 
       const mode = r.result.verdict === 'pass' ? MODE_LABEL[r.result.dailyMode] : '—';
       const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
       lines.push(
-        `| ${VERDICT_LABEL[v]} | ${cell(r.title || '(ไม่มีชื่อ)')} | \`${cell(r.href)}\` | ${mode} | ${r.rows ?? '—'} | ${cell(r.dateColumns.join(', ') || '—')} | ${cell(r.result.reason)} |`,
+        `| ${VERDICT_LABEL[v]} | ${cell(r.title || '(no title)')} | \`${cell(r.href)}\` | ${mode} | ${r.rows ?? '—'} | ${cell(r.dateColumns.join(', ') || '—')} | ${cell(r.result.reason)} |`,
       );
     }
   }
@@ -201,11 +201,11 @@ export async function runProbe(opts: ProbeOptions): Promise<number> {
       const wanted = new Set(opts.only.split(',').map((h) => h.trim()));
       targets = targets.filter((t) => wanted.has(t.href));
     }
-    if (targets.length === 0) throw new ConfigError(`ไม่มีหน้าให้ตรวจ${opts.only ? ` (ไม่รู้จัก "${opts.only}" หรืออยู่ในรายการที่ตัดออก)` : ''}`);
+    if (targets.length === 0) throw new ConfigError(`no page to check${opts.only ? ` ("${opts.only}" is unknown or on the excluded list)` : ''}`);
 
     const downloadDir = path.join(cfg.captureDir, 'probe');
     await mkdir(downloadDir, { recursive: true });
-    if (!opts.json) console.log(`${chalk.dim('หน้าที่จะตรวจ')}  ${targets.length} หน้า — อ่านอย่างเดียว ไม่เปิด 5 หน้าที่ห้ามตรวจ\n`);
+    if (!opts.json) console.log(`${chalk.dim('pages to check')}  ${targets.length} pages — read-only; the 5 pages that must not be checked are not opened\n`);
 
     const session: Session = await openSession({ ...cfg, headless: opts.headful ? false : cfg.headless });
     const rows: ProbeRow[] = [];
@@ -218,7 +218,7 @@ export async function runProbe(opts: ProbeOptions): Promise<number> {
           obs = await probeOne(session.page, target, cfg, redact, downloadDir, opts.keepDates ?? false).catch((err: unknown) => {
             if (!(err instanceof SessionLostError)) throw err;
             sessionLost = true;
-            return { ...EMPTY_OBS(target), error: 'session หลุด' };
+            return { ...EMPTY_OBS(target), error: 'session lost' };
           });
           // session หลุดกลางทาง (ASP.NET หมดอายุเอง) — ล็อกอินใหม่แล้วลองหน้านี้ซ้ำครั้งเดียว
           if (sessionLost) {
@@ -256,14 +256,14 @@ export async function runProbe(opts: ProbeOptions): Promise<number> {
     if (opts.json) {
       console.log(JSON.stringify({ ok: true, code: 'probed', total: rows.length, pass, jsonPath, mdPath }, null, 2));
     } else {
-      console.log(`\n${chalk.dim('ผ่าน')} ${pass}/${rows.length}  ${chalk.dim('ตาราง')} ${mdPath}`);
+      console.log(`\n${chalk.dim('pass')} ${pass}/${rows.length}  ${chalk.dim('table')} ${mdPath}`);
     }
     return 0;
   } catch (err) {
     const isConfig = err instanceof ConfigError;
     const text = isConfig ? redact((err as Error).message) : redactError(err, redact);
     if (opts.json) console.log(JSON.stringify({ ok: false, code: isConfig ? 'config' : 'probe_failed', text }, null, 2));
-    else console.error(`${chalk.red('✘ ไม่สำเร็จ')}\n${text}`);
+    else console.error(`${chalk.red('✘ failed')}\n${text}`);
     return 1;
   }
 }

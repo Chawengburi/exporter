@@ -26,7 +26,7 @@ export const departures: Report = {
 
   chunk: {
     kind: 'whole',
-    reason: 'dailyOnly — ช่วงเป็นวันเดียวเสมอ ไม่มีอะไรให้แบ่งก้อน',
+    reason: 'dailyOnly — the range is always one day, nothing to chunk',
   },
   // เหตุผลเดียวกับ arrivals.ts — ยังไม่วัดวันที่ยุ่งที่สุด แต่ query ได้ทีละวันอยู่แล้ว
   hasRowCap: false,

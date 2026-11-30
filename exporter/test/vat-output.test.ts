@@ -40,12 +40,12 @@ test('หัวตารางเปลี่ยน (ชื่อคอลัม
   const p = makeWorkbook('vat-output-bad-header.xlsx', [
     { name: 'export', file: 'sheet1.xml', xml: sheetXml([changed, row(1, 'DEP000001', '01/10/2026', '01/10/2026')]) },
   ]);
-  assert.throws(() => verifyChunk(report, OCT, p, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(report, OCT, p, null), /table header does not match/);
 });
 
 test('วันที่ใน Issue date หลุดช่วงที่สั่ง — ล้างดัง ๆ (ใบที่ Tax effective date อยู่ในช่วงแต่ Issue date ไม่อยู่ ไม่นับ)', () => {
   const p = makeWorkbook('vat-output-out-of-range.xlsx', [
     { name: 'export', file: 'sheet1.xml', xml: sheetXml([HEADER, row(1, 'DEP000001', '30/09/2026', '01/10/2026')]) },
   ]);
-  assert.throws(() => verifyChunk(report, OCT, p, null), /ช่วง|วันที่|range/i);
+  assert.throws(() => verifyChunk(report, OCT, p, null), /range/i);
 });

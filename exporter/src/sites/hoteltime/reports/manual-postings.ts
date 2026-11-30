@@ -23,10 +23,10 @@ export const manualPostings: Report = {
   family: 'per-day',
   skipDateCoverageCheck: false,
   // วัดจริง 2,061 แถวใน 90 วัน (~700/เดือน) — ก้อนรายเดือนห่างเพดาน แต่ทั้งช่วงตั้งแต่ 2024 เกิน 2000 แน่
-  chunk: { kind: 'monthly', reason: '~700 แถว/เดือน — ทั้งช่วงตั้งแต่ 2024 เกินเพดาน 2000' },
+  chunk: { kind: 'monthly', reason: '~700 rows/month — the whole range since 2024 exceeds the cap of 2000' },
   hasRowCap: true,
   dateColumn: 'Date from',
-  filterNote: 'กรองด้วยวันที่ลงรายการ (Date from)',
+  filterNote: 'filtered by the posting date (Date from)',
   searchButton: FIND,
   boundaryToleranceDays: 0,
   // คอลัมน์ที่ 2 ไม่มีชื่อในไฟล์จริง

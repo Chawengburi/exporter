@@ -105,8 +105,8 @@ export async function login(
 
   if (!isLoginPage(page.url())) {
     throw new LoginError(
-      `คาดว่าจะได้หน้า login แต่ถูกพาไป ${page.url()}\n` +
-        `  ตรวจ HOTELTIME_BASE_URL / HOTELTIME_LOGIN_PATH ใน .env ว่าชี้ถูก shard หรือเปล่า`,
+      `expected the login page but was taken to ${page.url()}\n` +
+        `  check that HOTELTIME_BASE_URL / HOTELTIME_LOGIN_PATH in .env point at the right shard`,
     );
   }
 
@@ -131,9 +131,9 @@ export async function login(
     if (isSignedInUrl(page.url(), cfg.baseUrl)) return loginResult(session, startedAt);
     const capturePath = await capture(session, cfg, 'login-failed');
     throw new LoginError(
-      `ล็อกอินไม่สำเร็จ — ยังอยู่ที่หน้า login หลังกด Submit (${page.url()})\n` +
-        `  สาเหตุที่เป็นไปได้: รหัสผิด / บัญชีถูกล็อก / หน้าเว็บเปลี่ยน\n` +
-        `  โครงหน้าเว็บตอนนี้:\n${await describePage(page, redact)}` +
+      `login failed — still on the login page after Submit (${page.url()})\n` +
+        `  possible causes: wrong password / account locked / the page changed\n` +
+        `  the page structure right now:\n${await describePage(page, redact)}` +
         (capturePath ? `\n  screenshot: ${capturePath}` : ''),
       capturePath,
     );

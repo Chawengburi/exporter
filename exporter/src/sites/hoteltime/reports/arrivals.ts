@@ -26,7 +26,7 @@ export const arrivals: Report = {
 
   chunk: {
     kind: 'whole',
-    reason: 'dailyOnly — ช่วงเป็นวันเดียวเสมอ (ตัววางแผนของรอบรายวันส่งมาวันเดียว) ไม่มีอะไรให้แบ่งก้อน',
+    reason: 'dailyOnly — the range is always one day (the daily planner sends one day), nothing to chunk',
   },
   // 🔴 ยังไม่วัดวันที่ยุ่งที่สุด (วันนี้ที่ recon มีแค่ 3 แถว) — ตั้ง false เพราะ query
   // ได้ทีละวันอยู่แล้ว ไม่ใช่เพราะพิสูจน์แล้วว่าไม่มีทางชน 2000 แถวในวันเดียว

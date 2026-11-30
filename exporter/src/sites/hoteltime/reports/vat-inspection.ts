@@ -32,11 +32,11 @@ export const vatInspection: Report = {
   dailyOnly: false,
   family: 'per-day',
   skipDateCoverageCheck: false,
-  chunk: { kind: 'monthly', reason: 'ราว 470-820 ใบ/เดือน (ต.ค. 2026 = 466, พ.ย. 2025 = 814) — รายเดือนห่างเพดานหน้า (ช่อง Limit ตั้งต้น 10000)' },
+  chunk: { kind: 'monthly', reason: 'about 470-820 invoices/month (Oct 2026 = 466, Nov 2025 = 814) — monthly stays well below the page cap (the Limit field defaults to 10000)' },
   // หน้านี้ไม่มีเพดาน 2000 แบบหน้าอื่น (ช่อง Limit = 10000) — ไม่ผ่าครึ่งตามเพดาน
   hasRowCap: false,
   dateColumn: 'Tax effective day',
-  filterNote: 'กรองด้วยวันที่ภาษีมีผล (Tax effective day) — ยืนยันกับหน้าจริงแล้ว (recon 2026-11-16)',
+  filterNote: 'filtered by the tax effective day (Tax effective day) — confirmed on the real page (recon 2026-11-16)',
   exportLink: 'pc_btnExportXLS',
   searchButton: FIND,
   boundaryToleranceDays: 0,

@@ -53,8 +53,8 @@ test('ด่านวันที่: แถวที่ Arrival อยู่ใ
 });
 
 test('🔴 ด่านวันที่จับ "filter ไม่ทำงาน": มีแถวที่ Arrival นอกช่วง (ไม่มีค่าเผื่อขอบ) = ล้ม', () => {
-  assert.throws(() => verifyChunk(ahead, WINDOW, book('ahead-after.xlsx', [row('23/11/2026'), row('08/12/2026')]), null), /หลุดออกนอกที่สั่ง/);
-  assert.throws(() => verifyChunk(ahead, WINDOW, book('ahead-before.xlsx', [row('22/11/2026'), row('24/11/2026')]), null), /หลุดออกนอกที่สั่ง/);
+  assert.throws(() => verifyChunk(ahead, WINDOW, book('ahead-after.xlsx', [row('23/11/2026'), row('08/12/2026')]), null), /falls outside what was ordered/);
+  assert.throws(() => verifyChunk(ahead, WINDOW, book('ahead-before.xlsx', [row('22/11/2026'), row('24/11/2026')]), null), /falls outside what was ordered/);
 });
 
 test('🔴 ชนเพดาน 2000 แถว = RowCapError', () => {

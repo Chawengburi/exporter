@@ -29,7 +29,7 @@ export const housekeeping: Report = {
 
   chunk: {
     kind: 'whole',
-    reason: 'dailyOnly — ช่วงเป็นวันเดียวเสมอ ไม่มีอะไรให้แบ่งก้อน',
+    reason: 'dailyOnly — the range is always one day, nothing to chunk',
   },
   // วัดจริง 2026-09-22: 120 ห้องพอดี (จำนวนห้องทั้งหมดของโรงแรม) — คงที่ตามจำนวนห้อง
   // ไม่ใช่ตามธุรกรรม จึงไม่มีทางชนเพดาน 2000 เว้นแต่โรงแรมขยายห้องมหาศาล
