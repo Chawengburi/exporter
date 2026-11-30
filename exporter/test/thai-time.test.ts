@@ -31,7 +31,7 @@ test('รอบที่จบ 11:48 UTC สรุปเขียน "รัน�
     outcomes: [],
   });
   const summary = await readFile(path.join(folder, '_summary.txt'), 'utf8');
-  assert.match(summary, /รันล่าสุด 2026-10-08 18:48 /);
+  assert.match(summary, /last run 2026-10-08 18:48 /);
 });
 
 test('thaiIsoString: เวลาไทยแบบ ISO เต็มพร้อม offset +07:00 (เวลาที่ถ่ายใน manifest) — ข้ามเที่ยงคืนตามเวลาไทย', () => {

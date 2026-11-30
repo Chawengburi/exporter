@@ -68,7 +68,7 @@ test('บันทึก _run.json และ _summary.txt ที่มีทุ�
   assert.match(summary, /✔ arrivals/);
   assert.match(summary, /✘ housekeeping/);
   assert.match(summary, /Timeout 60000ms exceeded/);
-  assert.match(summary, /ผ่าน 1\/2/);
+  assert.match(summary, /passed 1\/2/);
 });
 
 test('รันซ้ำในโฟลเดอร์เดิมรวมผลกับรอบก่อน — ใบที่รันใหม่แทนผลเดิม ใบอื่นคงเดิม', async () => {
@@ -85,7 +85,7 @@ test('รันซ้ำในโฟลเดอร์เดิมรวมผ�
   assert.equal(record?.reports['arrivals']?.status, 'ok');
   assert.equal(record?.reports['housekeeping']?.status, 'ok');
   assert.equal(record?.runs.length, 2);
-  assert.match(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /ผ่าน 2\/2/);
+  assert.match(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /passed 2\/2/);
 });
 
 test('latest ชี้โฟลเดอร์ของรอบที่ผ่านอย่างน้อยหนึ่งใบ (path แบบ relative)', async () => {
@@ -148,7 +148,7 @@ test('รันซ้ำแล้วล้ม — บันทึกว่าล
   const entry = (await readRunRecord(folder))?.reports['arrivals'];
   assert.equal(entry?.status, 'failed');
   assert.equal(entry?.status === 'failed' ? entry.previousOk?.rows : undefined, 5);
-  assert.match(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /ไฟล์ที่ผ่านของรอบก่อน.*ยังอยู่/);
+  assert.match(await readFile(path.join(folder, '_summary.txt'), 'utf8'), /the file that passed in an earlier run.*is still there/);
 });
 
 test('baseline ปัจจุบันของ (รายงาน, วันของข้อมูล) = โฟลเดอร์ baseline ล่าสุดที่วันนั้นผ่าน ข้ามโฟลเดอร์ที่วันนั้นล้ม (ใบ 09 — บันทึกด้วย id `<รายงาน>@<วัน>`)', async () => {
@@ -234,7 +234,7 @@ test('_summary.txt ของรอบรายเดือน FoodStory ชี�
   const folder = path.join(await mkdtemp(path.join(tmpdir(), 'run-record-')), 'monthly', '2026-09');
   await recordRun(folder, { ...BASE, site: 'foodstory', kind: 'monthly', dataThrough: '2026-09-30', outcomes: [ok('salebysumdate')] });
   const summary = await readFile(path.join(folder, '_summary.txt'), 'utf8');
-  assert.match(summary, /FoodStory · รอบรายเดือน/);
+  assert.match(summary, /FoodStory · monthly round/);
   assert.match(summary, /_manifest\.json/);
   assert.doesNotMatch(summary, /_raw\//);
 });
@@ -245,7 +245,7 @@ test('_summary.txt ของรอบรายวัน FoodStory ชี้ _man
   const folder = path.join(kindDir, '2026-10', '2026-10-11');
   await recordRun(folder, { ...BASE, site: 'foodstory', dataThrough: '2026-10-11', outcomes: [ok('salebysumdate')], latest: path.join(kindDir, 'latest') });
   const summary = await readFile(path.join(folder, '_summary.txt'), 'utf8');
-  assert.match(summary, /FoodStory · รอบรายวัน/);
+  assert.match(summary, /FoodStory · daily round/);
   assert.match(summary, /_manifest\.json/);
   assert.doesNotMatch(summary, /_raw\//);
   assert.equal(await readlink(path.join(kindDir, 'latest')), path.join('2026-10', '2026-10-11'));
@@ -273,8 +273,8 @@ test('🔴 _summary.txt ของโฟลเดอร์ที่มีแต�
   const close = { ...ok('trial-balance@period-close'), range: { from: '2026-09-01', to: '2026-09-30' } };
   await recordRun(folder, { ...BASE, dataThrough: '2026-09-30', outcomes: [close] });
   const summary = await readFile(path.join(folder, '_summary.txt'), 'utf8');
-  assert.doesNotMatch(summary.split('\n')[0]!, /ข้อมูลถึง/);
-  assert.match(summary.split('\n')[0]!, /snapshot ปิดงวด[\s\S]*2026-09-30/);
+  assert.doesNotMatch(summary.split('\n')[0]!, /data through/);
+  assert.match(summary.split('\n')[0]!, /period-close snapshot[\s\S]*2026-09-30/);
 });
 
 // ticket 01 ของ exporter-upload-to-uploader: track สถานะอัปโหลดในเครื่อง

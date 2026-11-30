@@ -376,7 +376,7 @@ test('exporter status กับคลังปลอม: แคตตาล็�
 test('exporter status: โฟลเดอร์คลังไม่มีอยู่ = บอกว่าหาไม่เจอ (ไม่โทษ Windmill) exit 2 · option ผิด exit 2 · --at ไม่มี timezone = เวลาไทย', async () => {
   const missing = status('/nonexistent/exporter-data', '2026-10-12T13:05:00Z', {});
   assert.equal(missing.code, 2, missing.out);
-  assert.match(missing.out, /ไม่พบโฟลเดอร์/);
+  assert.match(missing.out, /data store folder[^\n]*not found/);
   assert.doesNotMatch(missing.out, /Windmill/);
   const dataDir = await mkdtemp(path.join(tmpdir(), 'status-data-'));
   dirs.push(dataDir);
