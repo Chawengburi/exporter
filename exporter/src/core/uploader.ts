@@ -112,17 +112,20 @@ export function documentTypeFor(site: SiteId, report: string): string | undefine
  * แบบอื่น (catalog ไม่ตรง, as_of หาไม่เจอ, uploader ปฏิเสธจริง) ตรงที่ **รู้สาเหตุอยู่แล้วและทำอะไรไม่ได้จนกว่า
  * จะเพิ่มรายงานนั้นลงตาราง** (เดิมคือ ticket 08 ซึ่งปิดแล้ว) ไม่ควรแจ้งเตือนแบบเร่งด่วนซ้ำ ๆ ทุกไฟล์ (พบว่าสร้าง spam 57 ข้อความจริงกับ FoodStory 2026-10-19) */
 const UNRESOLVED_DOCUMENT_TYPE_PREFIX = 'ยังไม่มี document_type ของ site "';
+/** The tag that says "this is our own wording" — the wording in front of it is cosmetic and may change; only this tag (or the legacy form below) is looked for. */
+const UNRESOLVED_DOCUMENT_TYPE_TAG = ' [exporter:unresolved-document-type]';
 /** เลขอ้างอิง ticket ภายในของเราเอง — uploader (ฝั่งเซิร์ฟเวอร์จริง) ไม่มีทางรู้จักเลขนี้ จึงไม่มีทางส่ง reason
  * ที่ตรงกับทั้ง prefix และ suffix นี้มาเองโดยบังเอิญ (เทียบกับเช็ค prefix อย่างเดียว ซึ่งในทางทฤษฎี server อาจส่ง
  * ข้อความที่ขึ้นต้นคล้ายกันมาเองก็ได้ — พบจาก code review ว่าเสี่ยงกลืนปัญหาจริงแบบเงียบ ๆ ถ้าแค่เช็ค prefix) */
 const UNRESOLVED_DOCUMENT_TYPE_SUFFIX = '(ticket 08 ถ้าเป็น FoodStory)';
 
 export function unresolvedDocumentTypeReason(site: SiteId, report: string): string {
-  return `${UNRESOLVED_DOCUMENT_TYPE_PREFIX}${site}" รายงาน "${report}" ${UNRESOLVED_DOCUMENT_TYPE_SUFFIX}`;
+  return `${UNRESOLVED_DOCUMENT_TYPE_PREFIX}${site}" รายงาน "${report}" ${UNRESOLVED_DOCUMENT_TYPE_SUFFIX}${UNRESOLVED_DOCUMENT_TYPE_TAG}`;
 }
 
 export function isUnresolvedDocumentTypeReason(reason: string): boolean {
-  return reason.startsWith(UNRESOLVED_DOCUMENT_TYPE_PREFIX) && reason.endsWith(UNRESOLVED_DOCUMENT_TYPE_SUFFIX);
+  // the tag; or the form written before the tag existed (prefix AND suffix — a server message that merely starts alike must not match)
+  return reason.endsWith(UNRESOLVED_DOCUMENT_TYPE_TAG) || (reason.startsWith(UNRESOLVED_DOCUMENT_TYPE_PREFIX) && reason.endsWith(UNRESOLVED_DOCUMENT_TYPE_SUFFIX));
 }
 
 export type IngestManifestEntry = {

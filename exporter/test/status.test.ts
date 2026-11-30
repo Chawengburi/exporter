@@ -798,3 +798,17 @@ test('failures that are neither dns nor network keep today\'s wording (names and
   const r = buildStatus(withPerDay({ postings: ['failed', 'Timeout 60000ms exceeded'], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
   assert.match(lineOf(r, '2026-10-13'), /ล้ม 1 \(postings — Timeout 60000ms exceeded\)/);
 });
+
+// A close that waits for a staff press is a flag on the view, not a Thai sentence that other code searches for (ticket 08 of run-record v2).
+test('closeLevel marks a close that a person has to press (manual mode, nothing tried yet) with waitsForPress, whatever its wording', async () => {
+  const { closeLevel } = await import('../src/core/status.ts');
+  const { thaiClock } = await import('../src/core/thai-time.ts');
+  const at = new Date('2026-10-14T12:00:00+07:00');
+  const now = { clock: thaiClock(at), today: '2026-10-14', due: '2026-10-13', minutes: 12 * 60 };
+  const untried = { periodEnd: '2026-09-30', period: 'month' as const, total: 1, ok: 0, failed: [], missing: ['trial-balance'], retryUntil: '2026-10-07' };
+  assert.equal(closeLevel({ ...untried, retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, true);
+  // everything else does not wait for a press
+  assert.equal(closeLevel({ ...untried, retryUntil: '2026-10-20' }, 'auto', now).waitsForPress, undefined);
+  assert.equal(closeLevel({ ...untried, ok: 1, failed: [], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
+  assert.equal(closeLevel({ ...untried, failed: [{ report: 'trial-balance', error: 'x' }], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
+});

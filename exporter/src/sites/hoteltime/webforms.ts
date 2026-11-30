@@ -24,6 +24,11 @@ export class WebFormsError extends Error {
   override readonly name: string = 'WebFormsError';
 }
 
+/** Export was clicked but no file arrived in time (HotelTime stays silent on a range that is too wide, or the click did not land). Its own class so callers can tell it from other form problems without reading the (Thai) message. */
+export class NoDownloadError extends WebFormsError {
+  override readonly name = 'NoDownloadError';
+}
+
 /** session หลุด — โดนเด้งกลับหน้า login กลางทาง (ASP.NET session หมดอายุเอง) · รอบที่ใช้ session ร่วมกัน login ใหม่หนึ่งครั้งแล้วลองงานนั้นซ้ำ (ticket 12 ของ 4h-rounds) */
 export class SessionLostError extends WebFormsError {
   override readonly name = 'SessionLostError';
@@ -388,7 +393,7 @@ export async function downloadExport(
   try {
     [download] = await Promise.all([page.waitForEvent('download', { timeout: timeoutMs }), link.click()]);
   } catch (err) {
-    throw new WebFormsError(
+    throw new NoDownloadError(
       `กด export แล้วไม่มีไฟล์ส่งมาภายใน ${Math.round(timeoutMs / 1000)} วินาที (${page.url()})\n` +
         `  สาเหตุที่พบมาแล้ว: ช่วงวันที่กว้างเกินไปจน HotelTime เงียบไปเฉย ๆ โดยไม่มี error — หรือคลิกลิงก์ไม่สำเร็จ (โดนทับ/หน้าช้า)\n` +
         `  ข้อผิดพลาดเดิม: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}\n` +

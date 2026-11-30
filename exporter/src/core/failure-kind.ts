@@ -20,7 +20,7 @@ const NETWORK = /net::ERR_|\[exporter:preflight\]|ECONNRESET|ECONNREFUSED|ETIMED
 // Anchored on purpose: page content that merely quotes "* invalid date" must not count as a form error.
 const PREFIX = '(?:(?:Error|failed|truncated): )*';
 const LOGIN_CLASS = new RegExp(`^${PREFIX}(?:LoginError|SessionLostError|CaptchaError)\\b`);
-const FORM_CLASS = new RegExp(`^${PREFIX}WebFormsError\\b`);
+const FORM_CLASS = new RegExp(`^${PREFIX}(?:WebFormsError|NoDownloadError)\\b`);
 
 /** A failed report as readers see it: the recorded kind when there is one, otherwise worked out from the text (files written before `errorKind` existed). */
 export type KindedFailure = { readonly error: string; readonly errorKind?: ErrorKind };
@@ -70,10 +70,16 @@ export function classifyFailure(error: string): ErrorKind {
  * (status/Discord) — แบบเดียวกับตัวบอก "ยังไม่มี document_type" ใน uploader.ts: เช็คทั้ง prefix และ suffix (code review ใบ 02) เพราะข้อความ error จาก
  * เว็บ/Playwright ขึ้นต้นด้วยอะไรก็ได้ แต่ไม่มีทางลงท้ายด้วยแท็กภายในของเราเอง — เช็คแค่ prefix เสี่ยงกลืนความล้มจริงแบบเงียบ ๆ
  */
-const LOGIN_FAILED_PREFIX = 'login ล้มทั้งรอบ: ';
 const LOGIN_FAILED_SUFFIX = ' [exporter:login-failed]';
-export const loginFailureReason = (detail: string): string => `${LOGIN_FAILED_PREFIX}${detail}${LOGIN_FAILED_SUFFIX}`;
-export const isLoginFailureReason = (error: string): boolean => error.startsWith(LOGIN_FAILED_PREFIX) && error.endsWith(LOGIN_FAILED_SUFFIX);
+// Only the TAG says "this is our wrapper" (web text can never end with our internal tag); the wording in front of the detail is cosmetic and may change.
+// Known wordings, used to cut the detail out: the one written today (Thai — a later ticket makes it English) and the English one it will become.
+const LOGIN_FAILED_PREFIXES = ['login ล้มทั้งรอบ: ', 'login failed for the whole round: '] as const;
+export const loginFailureReason = (detail: string): string => `${LOGIN_FAILED_PREFIXES[0]}${detail}${LOGIN_FAILED_SUFFIX}`;
+export const isLoginFailureReason = (error: string): boolean => error.endsWith(LOGIN_FAILED_SUFFIX);
 /** รายละเอียดของ login ที่ล้ม (ไม่มีตัวบอก) · ผลล้มแบบอื่น = null */
-export const loginFailureDetail = (error: string): string | null =>
-  isLoginFailureReason(error) ? error.slice(LOGIN_FAILED_PREFIX.length, -LOGIN_FAILED_SUFFIX.length) : null;
+export const loginFailureDetail = (error: string): string | null => {
+  if (!isLoginFailureReason(error)) return null;
+  const body = error.slice(0, -LOGIN_FAILED_SUFFIX.length);
+  const prefix = LOGIN_FAILED_PREFIXES.find((p) => body.startsWith(p));
+  return prefix === undefined ? body : body.slice(prefix.length);
+};

@@ -88,7 +88,8 @@ export type StatusSetup = {
 
 export type StatusLevel = 'ok' | 'info' | 'wait' | 'action' | 'problem';
 /** ระดับตามกติกาของ status + คำแนะนำสั้น ๆ (ว่าง = ไม่มี) — ใบ 08 ใช้ตัดสินว่าต้องแจ้งเตือนไหม */
-type Judged = { readonly level: StatusLevel; readonly note: string };
+/** `waitsForPress` = a person has to press something for this to happen (manual mode) — a flag, so no code has to search the wording of `note` */
+type Judged = { readonly level: StatusLevel; readonly note: string; readonly waitsForPress?: true };
 
 /** รายงานตามวันของวันของข้อมูลหนึ่งวัน — รายชื่อเรียงตามแคตตาล็อก */
 export type PerDayView = {
@@ -301,12 +302,12 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judge
  * 18:30 = รอ หลังจากนั้นและวันต่อ ๆ ไป = ปัญหา (รอบรายวันยังลองซ้ำเองถึง `retryUntil`) · FoodStory ล้ม = ปัญหา (กดซ้ำ) ยังไม่มีใครกด = รวมในบรรทัด "กด" ·
  * พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" ให้คนเห็นว่าหายจริง (แสดงอยู่ในช่วงที่ดู)
  */
-function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Clock): Judged {
+export function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Clock): Judged {
   if (c.failed.length === 0 && c.missing.length === 0) return { level: 'ok', note: '' };
   if (now.today > c.retryUntil) return { level: 'problem', note: `หายถาวร — พ้นช่วงลองซ้ำ (ถึง ${c.retryUntil}) แล้ว` };
   const untried = c.failed.length === 0 && c.ok === 0;
   if (mode === 'manual') {
-    return untried ? { level: 'info', note: `กดครั้งถัดไปถ่ายให้ (ได้ถึง ${c.retryUntil})` } : { level: 'problem', note: `กดซ้ำได้ถึง ${c.retryUntil} พ้นแล้วหายถาวร` };
+    return untried ? { level: 'info', note: `กดครั้งถัดไปถ่ายให้ (ได้ถึง ${c.retryUntil})`, waitsForPress: true } : { level: 'problem', note: `กดซ้ำได้ถึง ${c.retryUntil} พ้นแล้วหายถาวร` };
   }
   if (now.today === addDaysISO(c.periodEnd, 1)) {
     if (untried && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: 'รอรอบเที่ยง (12:00)' };
@@ -697,7 +698,7 @@ function foodstoryDailySection(view: SiteView, now: Clock, out: SectionBuilder):
   const notFetched = view.days.some((d) => (d.perDay?.notFetched.length ?? 0) > 0);
   const todayPictures = todayView?.pictures ?? null;
   const noPictures = view.start !== null && (todayPictures === null || todayPictures.missing.length > 0);
-  const closesWaiting = view.closes.some((c) => c.level === 'info' && c.note.startsWith('กดครั้งถัดไป'));
+  const closesWaiting = view.closes.some((c) => c.level === 'info' && c.waitsForPress === true);
   if (view.lastRunDay === null || notFetched || noPictures || closesWaiting) {
     const since = view.daysSinceLastRun;
     const whenEn = since === null ? 'FoodStory has never been run'

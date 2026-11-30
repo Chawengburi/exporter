@@ -11,6 +11,8 @@ export type PageProbe = {
   /** โหลดหน้าสำเร็จไหม — false เมื่อ timeout, error, หรือหน้าเปลี่ยนโครงสร้างจนหาไม่เจอ */
   readonly reachable: boolean;
   readonly errorMessage?: string;
+  /** The page bounced back to the login page: the session expired. A flag, so callers do not read `errorMessage` to find out. */
+  readonly sessionLost?: true;
   readonly title?: string;
   /** จำนวนลิงก์ที่มีชื่อ accessible ตรงกับ EXPORT_LINK_NAME บนหน้านั้น */
   readonly exportLinkCount?: number;

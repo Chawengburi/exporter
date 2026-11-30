@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { WebFormsError, downloadExport } from '../src/sites/hoteltime/webforms.ts';
+import { NoDownloadError, WebFormsError, downloadExport } from '../src/sites/hoteltime/webforms.ts';
 
 // 🔴 พังจริง 2026-11-17 (Windmill chromium worker, job 01a1e886-…): process ตายด้วย unhandled rejection
 // `page.waitForEvent: Timeout 30000ms exceeded while waiting for event "download"` จาก downloadExport —
@@ -32,7 +32,8 @@ test('ลิงก์ export โดนทับจน click ค้างเก�
 
     await assert.rejects(
       downloadExport(page, path.join(dir, 'out.xlsx'), 500, LINK_ID),
-      (err: unknown) => err instanceof WebFormsError,
+      // a WebFormsError, and specifically the "no file arrived" one — callers tell it apart by class, not by reading the message
+      (err: unknown) => err instanceof WebFormsError && err instanceof NoDownloadError,
     );
 
     // รอให้ click ที่ค้างอยู่หมดเวลาเองด้วย — rejection ที่หลุดจากฝั่ง click ก็ต้องไม่มี
