@@ -117,6 +117,11 @@ export async function readRunRecord(folder: string): Promise<RunRecord | null> {
   }
 }
 
+/** The kind is worked out here, once, so both Sites get it without classifying themselves; a kind the caller already set is kept. */
+function withErrorKind(outcome: ReportOutcome): ReportOutcome {
+  return outcome.status === 'failed' && outcome.errorKind === undefined ? { ...outcome, errorKind: classifyFailure(outcome.error) } : outcome;
+}
+
 export async function recordRun(folder: string, input: RunRecordInput): Promise<RunRecord> {
   await mkdir(folder, { recursive: true });
   const previous = await readRunRecord(folder);
@@ -124,8 +129,7 @@ export async function recordRun(folder: string, input: RunRecordInput): Promise<
 
   const reports: Record<string, RecordedOutcome> = { ...(previous?.reports ?? {}) };
   for (const outcome of input.outcomes) {
-    // the kind is worked out here, once, so both Sites get it without classifying themselves
-    const o: ReportOutcome = outcome.status === 'failed' && outcome.errorKind === undefined ? { ...outcome, errorKind: classifyFailure(outcome.error) } : outcome;
+    const o = withErrorKind(outcome);
     const before = reports[o.report];
     const previousOk = before?.status === 'ok' ? before : before?.previousOk;
     reports[o.report] = o.status === 'failed' && previousOk !== undefined

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyFailure } from '../src/core/failure-kind.ts';
-import { loginFailureReason } from '../src/core/run-record.ts';
+import { classifyFailure, loginFailureReason, type ErrorKind } from '../src/core/failure-kind.ts';
 
 // The kind is decided by the CAUSE, not by the step that failed: a login that fails because
 // DNS is down is `dns`, not `login`.
-const CASES: readonly (readonly [string, string, ReturnType<typeof classifyFailure>])[] = [
+const CASES: readonly (readonly [string, string, ErrorKind])[] = [
   ['dns: Chromium name not resolved at the login URL', 'page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/pms/login/login.aspx?ReturnUrl=%2fpms%2fWelcomepage.aspx', 'dns'],
   ['dns: node ENOTFOUND', 'Error: getaddrinfo ENOTFOUND owner.foodstory.co', 'dns'],
   ['dns: node EAI_AGAIN', 'Error: getaddrinfo EAI_AGAIN th07.hoteltime.com', 'dns'],
@@ -17,7 +16,13 @@ const CASES: readonly (readonly [string, string, ReturnType<typeof classifyFailu
   ['other: a click timeout is not a network error', 'locator.click: Timeout 60000ms exceeded.', 'other'],
   ['form: the site rejected the date', 'WebFormsError: the form was rejected: * invalid date\n    at assertFormAccepted', 'form'],
   ['form: control not found (page layout changed)', 'WebFormsError: expected exactly one button ctl00$pc$btnFind but found 0', 'form'],
-  ['form: rejection text without the class name', 'the page said: * mandatory item', 'form'],
+  ['other: page content that merely quotes the site rejection text is not a form error', 'Error: unexpected page content: * invalid date', 'other'],
+  ['form: an "Error: " prefix before the class name', 'Error: WebFormsError: the form was rejected: * invalid date', 'form'],
+  ['login: an "Error: " prefix before the class name', 'Error: LoginError: still on the login page after Submit', 'login'],
+  ['network: a goto timeout inside the login wrapper is a network cause', loginFailureReason('page.goto: Timeout 30000ms exceeded.'), 'network'],
+  ['dns inside the legacy Thai login wrapper', 'login ล้มทั้งรอบ: page.goto: net::ERR_NAME_NOT_RESOLVED at https://th07.hoteltime.com/ [exporter:login-failed]', 'dns'],
+  ['other: a bare ENOTFOUND word in unrelated text is not DNS', 'could not open report ENOTFOUND.xlsx', 'other'],
+  ['other: a local pipe error is not a network error', 'Error: write EPIPE', 'other'],
   ['login: wrong credentials', 'LoginError: still on the login page after Submit (https://th07.hoteltime.com/pms/login/login.aspx)', 'login'],
   ['login: Thai message of the existing LoginError', 'LoginError: ล็อกอินไม่สำเร็จ — ยังอยู่ที่หน้า login หลังกด Submit', 'login'],
   ['login: session lost mid-run', 'SessionLostError: redirected back to the login page', 'login'],
