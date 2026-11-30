@@ -269,7 +269,7 @@ function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock): Judg
  * รอบที่ไม่มีผลเลย — ปัญหาเมื่อเป็นของเมื่อวาน/วันนี้ (ยังตามสาเหตุและแก้ได้ก่อนรอบถัดไปหาย) · เก่ากว่านั้นบอกเฉย ๆ ว่าเติมไม่ได้ (snapshot ย้อนถ่ายไม่ได้)
  * รอบที่ไม่ถูกสั่งรันเลยไม่ทิ้งร่องรอย (รอบออกทันทีโดยไม่เขียน `_run.json`) — จึงตรวจจากการ "ไม่มีผล" ของรอบที่ควรมี
  */
-function missedRoundsLevel(_missed: readonly RoundHour[], day: string, now: Clock): Judged {
+function missedRoundsLevel(day: string, now: Clock): Judged {
   // ชื่อรอบอยู่ในบรรทัดของวันแล้ว (picturePart) — note บอกแค่ความหมายและทางไปต่อ ไม่เบิ้ลรายชื่อ
   return day >= addDaysISO(now.today, -1)
     ? { level: 'problem', note: `รอบที่ควรรันไม่มีผล (ไม่ได้รัน หรือตายก่อนบันทึก) — ดู Windmill ที่ ${WINDMILL_RUNS} และ HOTELTIME_ROUNDS` }
@@ -289,7 +289,7 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judge
     ...(d.pictures !== null ? [pictureLevel(d.pictures, d.day, mode, now)] : []),
   ];
   const missed = d.pictures?.roundsMissed ?? [];
-  if (missed.length > 0 && mode === 'auto') parts.push(missedRoundsLevel(missed, d.day, now));
+  if (missed.length > 0 && mode === 'auto') parts.push(missedRoundsLevel(d.day, now));
   if (parts.length === 0) return { level: 'info', note: '' }; // มีแต่ประวัติของรอบรูปแบบเดิม
   const level = worst(parts.map((p) => p.level));
   return { level, note: parts.find((p) => p.level === level && p.note !== '')?.note ?? '' };
