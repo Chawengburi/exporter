@@ -29,6 +29,10 @@ export type ReportOutcome =
        * ไฟล์ข้อมูลที่คนเปิดใช้ (ชื่อ relative กับโฟลเดอร์รอบ) · `rows` ไม่มี = ไม่รู้จำนวนต่อไฟล์ (FoodStory ที่ผ่าเป็นหลายไฟล์ รู้แค่ยอดรวม)
        */
       readonly files: readonly { readonly file: string; readonly rows?: number; readonly sha256: string }[];
+      /** How a report fetched in several chunks went: how many chunks, how many had data, how many were empty. Counts only. Absent in older files and where the Site does not chunk. */
+      readonly chunks?: { readonly total: number; readonly withData: number; readonly empty: number };
+      /** Date ranges (ISO) of the empty chunks — dates only, never cell values. Capped at {@link EMPTY_RANGES_CAP}; `chunks.empty` always counts them all. */
+      readonly emptyRanges?: readonly { readonly from: string; readonly to: string }[];
       /** จำนวนแถวที่ชื่อแขกหรือ room type ว่าง — เฉพาะรายงานที่ขอให้นับ (`Report.warnIfBlank`, รายงานล่วงหน้า) · เตือนอย่างเดียว ไม่ใช่ความล้มเหลว · ไม่เก็บค่าเซลล์ */
       readonly blankRows?: number;
       readonly attempts: number;
@@ -57,6 +61,9 @@ export type RunFailure = {
 export type RunSkipped = { readonly count: number; readonly reports: readonly string[] };
 
 const SKIPPED_LIST_CAP = 50;
+
+/** Longest list of empty chunk ranges kept in `_run.json` (a daily split over a year would otherwise list ~400); the count is never capped. */
+export const EMPTY_RANGES_CAP = 50;
 
 /** ชนิดรอบในคลัง — ของ HotelTime (`RunKind`) + รอบรายเดือนของ FoodStory */
 export type StoreKind = RunKind | 'monthly';
