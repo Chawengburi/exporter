@@ -133,22 +133,22 @@ export type ProbeVerdict =
  * (ด่านเดียวกับ verifyChunk ของรายงานที่ทำแล้ว) จึงส่งให้คนตัดสินแทนการเดา
  */
 export function judgeProbe(o: ProbeObservation): ProbeVerdict {
-  if (o.formRejected) return { verdict: 'undetermined', reason: 'ฟอร์มถูกปฏิเสธ — มีฟิลด์บังคับที่ต้องรู้ความหมายก่อน' };
-  if (o.error !== null) return { verdict: 'undetermined', reason: `ตรวจไม่จบ: ${o.error.split('\n')[0]}` };
+  if (o.formRejected) return { verdict: 'undetermined', reason: 'the form was rejected — there are mandatory fields whose meaning must be known first' };
+  if (o.error !== null) return { verdict: 'undetermined', reason: `check did not finish: ${o.error.split('\n')[0]}` };
   if (o.exportLinkCount === 0 && o.exportLinkCountBeforeSearch > 0) {
     // หลายหน้าซ่อนลิงก์ export เมื่อผลค้นว่าง — หน้านั้น export ได้ แค่ 90 วันล่าสุดไม่มีข้อมูล
-    return { verdict: 'no-data', reason: 'ปุ่ม export มีตอนเปิดหน้าแต่หายหลังกดค้นหา — น่าจะไม่มีข้อมูลในช่วงที่ค้น' };
+    return { verdict: 'no-data', reason: 'the export button was there when the page opened but is gone after Search — probably no data in the range searched' };
   }
-  if (o.exportLinkCount === 0) return { verdict: 'no-export', reason: 'ไม่มีปุ่ม export ทั้งก่อนและหลังกดค้นหา' };
+  if (o.exportLinkCount === 0) return { verdict: 'no-export', reason: 'no export button before or after Search' };
   if (!o.downloaded || o.rows === null || o.rows === 0) {
-    return { verdict: 'no-data', reason: 'กด export แล้วไม่มีไฟล์มา หรือไฟล์ไม่มีแถวข้อมูล (ในช่วงที่ค้น)' };
+    return { verdict: 'no-data', reason: 'export was clicked but no file came, or the file has no data rows (in the range searched)' };
   }
   if (o.dateRangeGroups.length > 0) {
     if (o.dateColumns.length === 0) {
-      return { verdict: 'undetermined', reason: 'กรองช่วงวันที่ได้ แต่ผลไม่มีคอลัมน์วันที่ให้ตรวจว่าปูเต็ม' };
+      return { verdict: 'undetermined', reason: 'the date range can be filtered, but the result has no date column to check that it is fully covered' };
     }
-    return { verdict: 'pass', dailyMode: 'ledger', reason: `กรองช่วงวันที่ได้ และผลมีคอลัมน์วันที่ ${o.dateColumns.join(', ')}` };
+    return { verdict: 'pass', dailyMode: 'ledger', reason: `the date range can be filtered and the result has date columns ${o.dateColumns.join(', ')}` };
   }
-  if (o.singleDates.length > 0) return { verdict: 'pass', dailyMode: 'snapshot', reason: 'เลือกได้ทีละวัน — snapshot ของวันนั้น' };
-  return { verdict: 'pass', dailyMode: 'whole', reason: 'ไม่มีตัวกรองวันที่ — เก็บเป็นภาพรวมของวันนั้นทุกวัน' };
+  if (o.singleDates.length > 0) return { verdict: 'pass', dailyMode: 'snapshot', reason: 'one day at a time — a snapshot of that day' };
+  return { verdict: 'pass', dailyMode: 'whole', reason: 'no date filter — kept as an overview of that day, every day' };
 }

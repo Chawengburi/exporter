@@ -40,10 +40,10 @@ function accountingReport(spec: { id: string; label: string; exportLink: string;
     family: 'per-day',
     skipDateCoverageCheck: false,
     // baseline 2026-10-08: 45,162 แถวใน 34 ก้อน สูงสุด 3,058 แถวในไฟล์เดียว — export นี้ไม่ถูกตัดที่ 2000
-    chunk: { kind: 'monthly', reason: 'สูงสุด ~3,000 แถว/เดือน และ export ไม่ถูกตัดที่ 2000 — รายเดือนพอ' },
+    chunk: { kind: 'monthly', reason: 'at most ~3,000 rows/month and the export is not cut at 2000 — monthly is enough' },
     hasRowCap: false,
     dateColumn: 'Tax effective date',
-    filterNote: 'กรองด้วยวันที่ภาษีมีผล (Tax effective date) — เอกสารทุกชนิด แยกแถวตามอัตรา VAT',
+    filterNote: 'filtered by the tax effective date (Tax effective date) — every kind of document, one row per VAT rate',
     searchButton: FIND,
     boundaryToleranceDays: 0,
     expectedColumns: spec.expectedColumns,

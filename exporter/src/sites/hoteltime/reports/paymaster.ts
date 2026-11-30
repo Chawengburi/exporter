@@ -33,10 +33,10 @@ export const postMasters: Report = {
   family: 'per-day',
   skipDateCoverageCheck: false,
   // วัดจริง ~55 แถว/เดือน (baseline 1,510 แถวใน 28 เดือน) — ทั้งช่วงตั้งแต่ 2024 ยังไม่ถึง 2000 แต่จะถึงในไม่กี่ปี
-  chunk: { kind: 'monthly', reason: '~55 แถว/เดือน — ทั้งช่วงจะเกินเพดาน 2000 ในไม่กี่ปี' },
+  chunk: { kind: 'monthly', reason: '~55 rows/month — the whole range will exceed the cap of 2000 in a few years' },
   hasRowCap: true,
   dateColumn: 'Issue date',
-  filterNote: 'กรองด้วยวันที่ออกบัญชี (Issue date) ทุกสถานะ — สถานะ/ยอดจ่ายเปลี่ยนภายหลัง baseline เก็บ (ADR-0002)',
+  filterNote: 'filtered by the account issue date (Issue date), every status — the status / paid amount change later; the baseline keeps it (ADR-0002)',
   searchButton: PM_SHOW,
   boundaryToleranceDays: 0,
   expectedColumns: [
@@ -85,10 +85,10 @@ export const postMasterHistory: Report = {
   family: 'per-day',
   skipDateCoverageCheck: false,
   // วัดจริง 421 แถวใน 90 วัน (~140/เดือน) — ก้อนรายเดือนห่างเพดาน 2000 มาก แต่ทั้งช่วงตั้งแต่ 2024 เกินแน่
-  chunk: { kind: 'monthly', reason: '~140 แถว/เดือน — ทั้งช่วงตั้งแต่ 2024 เกินเพดาน 2000' },
+  chunk: { kind: 'monthly', reason: '~140 rows/month — the whole range since 2024 exceeds the cap of 2000' },
   hasRowCap: true,
   dateColumn: 'Posted',
-  filterNote: 'กรองด้วยเวลาที่ลงรายการ (Posted)',
+  filterNote: 'filtered by the time of posting (Posted)',
   searchButton: PH_FIND,
   boundaryToleranceDays: 0,
   // คอลัมน์ที่ 12 ไม่มีชื่อ และ 'Room typ' สะกดแบบนี้ในไฟล์จริง

@@ -29,7 +29,7 @@ export const inHouseGuests: Report = {
 
   chunk: {
     kind: 'whole',
-    reason: 'dailyOnly — ช่วงเป็นวันเดียวเสมอ ไม่มีอะไรให้แบ่งก้อน',
+    reason: 'dailyOnly — the range is always one day, nothing to chunk',
   },
   hasRowCap: false,
 

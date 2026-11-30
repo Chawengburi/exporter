@@ -190,7 +190,7 @@ async function fetchScraped(session: Session, cfg: Config, report: Report, range
   const scrape = report.scrape!;
   const read = async (): Promise<string[][]> => {
     const t = await readGridText(page, scrape.gridIdPart);
-    if (t === null) throw new ScrapeError(`ไม่พบตารางผลลัพธ์ (id มี "${scrape.gridIdPart}") — หน้าเว็บน่าจะเปลี่ยนโครงสร้าง`);
+    if (t === null) throw new ScrapeError(`result table not found (an id containing "${scrape.gridIdPart}") — the page structure probably changed`);
     return t;
   };
   const wholeDay = await read(); // ฟิลเตอร์ทั้งวันถูกตั้งและกด Search แล้วโดย fetchChunk
@@ -249,16 +249,16 @@ async function fetchAll(
     try {
       const outcome = await fetchChunk(session, cfg, report, range, chunkDir);
       if (outcome.kind === 'empty') {
-        log(`  ${label}  ${chalk.dim('ว่าง — ข้าม')}`);
+        log(`  ${label}  ${chalk.dim('empty — skipped')}`);
       } else {
-        log(`  ${label}  ${String(outcome.verdict.rowCount).padStart(5)} แถว`);
+        log(`  ${label}  ${String(outcome.verdict.rowCount).padStart(5)} rows`);
       }
       done.push(outcome);
     } catch (err) {
       if (!(err instanceof RowCapError)) throw err;
 
       const halves = rowCapHalves(report, range);
-      log(`  ${label}  ${chalk.yellow('ชนเพดาน — ผ่าครึ่งแล้วลองใหม่')}`);
+      log(`  ${label}  ${chalk.yellow('hit the cap — splitting in half and trying again')}`);
       queue.unshift(...halves);
     }
   }
@@ -271,16 +271,16 @@ async function fetchAll(
  * รายงานที่ตัวกรองไม่ใช่ created date ตรง ๆ — คำอธิบายไว้ที่เดียว ไม่ต้องไล่หาความหมายจาก id
  */
 const NON_CREATED_DATE_FILTER_NOTES: Readonly<Record<string, string>> = {
-  'reservations-cancelled': 'ใบนี้ไม่มี created date จึงกรองด้วยวันที่ยกเลิก (เจ้าของตัดสิน 2026-09-08)',
+  'reservations-cancelled': 'this report has no created date, so it is filtered by the cancellation date (owner decision 2026-09-08)',
   // 🔴 ต่างจากกรณีอื่นในตารางนี้ตรงที่ "Arrival" แก้ไขได้ในอนาคต (แขกเลื่อนวันเข้าพักได้ก่อนถึงวันจริง)
   // ไม่ใช่แค่ "อดีตล้วนแต่มองไม่เห็นการแก้" แบบที่ ADR-0002 คุยไว้ — ตัวกรองเองเปลี่ยนความหมายได้
-  'arrival-period': 'กรองด้วยวันเข้าพัก (Arrival) ไม่ใช่ created date — และ Arrival แก้ไขได้ในอนาคต',
+  'arrival-period': 'filtered by the arrival date (Arrival), not the created date — and Arrival can still be edited in the future',
 };
 
 function filterNoteFor(report: Report): string {
   if (report.filterNote !== undefined) return report.filterNote;
-  if (report.dailyOnly) return 'รายงาน dailyOnly — กรองด้วยวันปฏิบัติการ ไม่ใช่ created date (ดู ADR-0003)';
-  return NON_CREATED_DATE_FILTER_NOTES[report.id] ?? 'กรองด้วย created date';
+  if (report.dailyOnly) return 'dailyOnly report — filtered by the operating day, not the created date (see ADR-0003)';
+  return NON_CREATED_DATE_FILTER_NOTES[report.id] ?? 'filtered by the created date';
 }
 
 /** ช่วงวันของข้อมูลของไฟล์หนึ่ง — รายงานภาพรวมที่ค้นช่วงอื่น (`dataWindow`) ใช้ช่วงข้อมูลจริง ไม่ใช่วันที่ค้น */
@@ -363,7 +363,7 @@ type ReportJob = {
 function nonDailyJob(report: Report, opts: ExportOptions): ReportJob {
   if (report.dailyOnly) {
     throw new ConfigError(
-      `"${report.id}" ดึงได้เฉพาะรอบรายวัน (dailyOnly — ตัวกรองเป็นวันเดียว) — สั่งด้วย --daily ไม่รองรับ --from/--to/--last-days`,
+      `"${report.id}" can only be exported in the daily round (dailyOnly — the filter is a single day) — order it with --daily; --from/--to/--last-days are not supported`,
     );
   }
   const plan = resolveRunPlan(opts, thaiToday());
@@ -432,12 +432,12 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
   };
 
   if (!opts.json) {
-    console.log(`${chalk.dim('รายงาน')}   ${report.label}  (${report.id})`);
-    console.log(`${chalk.dim('ช่วง')}      ${formatDMY(range.from)} → ${formatDMY(range.to)}`);
+    console.log(`${chalk.dim('report')}   ${report.label}  (${report.id})`);
+    console.log(`${chalk.dim('range')}    ${formatDMY(range.from)} → ${formatDMY(range.to)}`);
     console.log(
-      `${chalk.dim('แบ่งก้อน')}  ${report.chunk.kind === 'monthly' ? `${report.chunk.dailyFromToday === true ? 'รายเดือน (อดีต) + รายวัน (ตั้งแต่วันนี้)' : 'รายเดือน'} ${chunks.length} ก้อน` : 'ทั้งช่วงทีเดียว'}`,
+      `${chalk.dim('chunking')}  ${report.chunk.kind === 'monthly' ? `${report.chunk.dailyFromToday === true ? 'monthly (past) + daily (from today)' : 'monthly'} ${chunks.length} chunks` : 'the whole range in one go'}`,
     );
-    console.log(chalk.dim(`          เหตุผล: ${report.chunk.reason}`));
+    console.log(chalk.dim(`          reason: ${report.chunk.reason}`));
     console.log();
   }
 
@@ -478,7 +478,7 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
     // ชื่อซ้ำกันในชุดเดียว = สองก้อนจะทับกันเอง (เช่น snapshot สองก้อนในวินาทีเดียวกัน) — ล้มก่อนแตะของเดิม
     const names = files.map((f) => f.entry.file);
     if (new Set(names).size !== names.length) {
-      throw new Error(`ชื่อไฟล์ดิบของ "${report.id}" ซ้ำกันในรอบเดียว: ${names.join(', ')}`);
+      throw new Error(`the raw file names of "${report.id}" repeat within one round: ${names.join(', ')}`);
     }
     const movedAt = new Date();
     const moved = await publishRawFiles(outDir, files, movedAt);
@@ -491,12 +491,12 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
 
   if (!opts.json) {
     console.log();
-    console.log(`${chalk.dim('ก้อนที่มีข้อมูล')}  ${dataChunks}  ${chalk.dim(`(ว่าง ${emptyChunks})`)}`);
-    console.log(`${chalk.dim('แถวรวม')}          ${merged.totalRows.toLocaleString()}`);
-    console.log(`${chalk.dim('ครอบคลุมช่วง')}    ${chalk.green('✔ ปูเต็มไม่มีรู')}  ${chalk.dim(`(${merged.coveredChunks} ก้อน)`)}`);
+    console.log(`${chalk.dim('chunks with data')}  ${dataChunks}  ${chalk.dim(`(empty ${emptyChunks})`)}`);
+    console.log(`${chalk.dim('total rows')}      ${merged.totalRows.toLocaleString()}`);
+    console.log(`${chalk.dim('range coverage')}   ${chalk.green('✔ fully covered, no gap')}  ${chalk.dim(`(${merged.coveredChunks} chunks)`)}`);
     console.log();
     for (const { entry } of files) {
-      console.log(`${chalk.green('✔')} ${entry.file}  ${String(entry.rows).padStart(6)} แถว  ${chalk.dim('ไฟล์ดิบ')}`);
+      console.log(`${chalk.green('✔')} ${entry.file}  ${String(entry.rows).padStart(6)} rows  ${chalk.dim('raw file')}`);
     }
   }
 
@@ -528,7 +528,7 @@ function printFailure(opts: ExportOptions, code: Failure['code'], text: string):
   if (opts.json) {
     console.log(JSON.stringify({ ok: false, code, text }, null, 2));
   } else {
-    console.error(`${chalk.red('✘ ไม่สำเร็จ')}\n${text}`);
+    console.error(`${chalk.red('✘ failed')}\n${text}`);
   }
 }
 
@@ -536,7 +536,7 @@ function requireReport(id: string): Report {
   const report = findReport(id);
   if (!report) {
     throw new ConfigError(
-      `ไม่รู้จักรายงาน "${id}"\n  ที่มีให้เลือก: ${reportIds().join(', ')}, ${ALL_REPORTS}`,
+      `unknown report "${id}"\n  available: ${reportIds().join(', ')}, ${ALL_REPORTS}`,
     );
   }
   return report;
@@ -582,7 +582,7 @@ async function runReports(
           isSessionLost: (e) => e instanceof SessionLostError || isTargetClosed(e),
           isRetryable: isTransientBrowserError,
           policy: DEFAULT_RETRY_POLICY,
-          onRetry: (err, n, waitMs) => log?.(`↻ ${report.id} ครั้งที่ ${n} ล้มชั่วคราว — รอ ${waitMs / 1000} วินาทีแล้วลองใหม่: ${describe(err).split('\n')[0]}`),
+          onRetry: (err, n, waitMs) => log?.(`↻ ${report.id} attempt ${n} failed for now — waiting ${waitMs / 1000} seconds, then trying again: ${describe(err).split('\n')[0]}`),
         });
     result.attempts.set(recordId, outcome.attempts);
     if (outcome.ok) {
@@ -593,7 +593,7 @@ async function runReports(
       if (!many && outcome.error instanceof ConfigError) throw outcome.error;
       const f = failureOf(outcome.error, redact);
       result.failed.push({ report: recordId, ...f });
-      if (many && !opts.json) console.error(`${chalk.red('✘ ไม่สำเร็จ')}  ${recordId}\n${f.text}`);
+      if (many && !opts.json) console.error(`${chalk.red('✘ failed')}  ${recordId}\n${f.text}`);
     }
   }
   return result;
@@ -685,7 +685,7 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
         if (record !== null) folders.push({ day, record });
       } catch (err) {
         // _run.json ที่เสียของวันเก่าวันเดียวต้องไม่หยุดทั้งรอบ — ถือว่าวันนั้นยังไม่ได้ดึง (ดึงใหม่ได้ ไฟล์เดิมไม่หาย ADR-0005) แล้วบอกให้รู้
-        warnings.push(`อ่าน _run.json ของวัน ${day} ไม่ได้ (${(err as Error).message.split('\n')[0]}) — ถือว่าวันนั้นยังไม่ได้ดึง`);
+        warnings.push(`could not read the _run.json of ${day} (${(err as Error).message.split('\n')[0]}) — treating that day as not fetched yet`);
       }
     }
     const daily = planDailyRun({ now, reports: planned, state: storeStateFrom(folders, REPORTS), goLive: cfg.goLive });
@@ -701,7 +701,7 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
   ];
 
   if (items.length === 0) {
-    const text = 'ไม่มีงานค้าง — รายงานตามวันที่ถึงกำหนดและรายงาน snapshot ของวันนี้สำเร็จแล้ว';
+    const text = "nothing left to do — the per-day reports that are due and today's snapshot reports are done";
     if (opts.json) {
       console.log(JSON.stringify(
         { ok: true, code: 'nothing_to_do', text, warnings, reports: [], failed: [], skipped: [], totalRows: 0, outDirs: [] },
@@ -735,7 +735,7 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
     const date = parseISODate(day)!;
     const outDir = folderOf(date);
     outDirs.push(outDir);
-    if (!opts.json) console.log(`${chalk.dim('ผลรอบนี้')}  ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(วัน ${day})`)}\n`);
+    if (!opts.json) console.log(`${chalk.dim('result')}     ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(day ${day})`)}\n`);
     // ทุกงานขอวันเดียว — snapshot ปิดงวดขอวันสุดท้ายของงวด ซึ่งรายงานยอดสะสม (dataWindow) แปลงเป็นทั้งงวดเอง
     const startedAt = new Date();
     const result = await runReports(
@@ -888,7 +888,7 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
       const record = await readRunRecord(folderOf(parseISODate(day)!));
       if (record !== null) folders.push({ day, record });
     } catch (err) {
-      warnings.push(`อ่าน _run.json ของวัน ${day} ไม่ได้ (${(err as Error).message.split('\n')[0]}) — ถือว่าวันนั้นยังไม่ได้ดึง`);
+      warnings.push(`could not read the _run.json of ${day} (${(err as Error).message.split('\n')[0]}) — treating that day as not fetched yet`);
     }
   }
   // ครั้งแรกของรอบนี้ในวันนี้ = ยังไม่มีผลต่อรอบ (`@round-<HH>`) ในโฟลเดอร์ของวันนี้ก่อนรอบนี้ — retry :30 ไม่ใช่ครั้งแรก (ใช้ตัดสินว่าจะส่งสรุป Discord ซ้ำไหม)
@@ -941,7 +941,7 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
       const date = parseISODate(day)!;
       const outDir = folderOf(date);
       outDirs.push(outDir);
-      if (!opts.json) console.log(`${chalk.dim('ผลรอบนี้')}  ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(รอบ ${round} · วัน ${day})`)}\n`);
+      if (!opts.json) console.log(`${chalk.dim('result')}     ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(round ${round} · day ${day})`)}\n`);
       const startedAt = new Date();
       const result = await runReports(
         ctx, outDir,
@@ -992,16 +992,16 @@ async function runBaseline(opts: ExportOptions, cfg: Config, requested: readonly
   const plan = resolveRunPlan(opts, thaiToday()); // flag ที่ขัดกัน / ช่วงถึงวันนี้ โยนจากที่นี่
   const { items, skipped } = planBaselineRun({ reports: plannedOutsideRounds(requested), from: formatISO(plan.range.from), to: formatISO(plan.range.to) });
   if (items.length === 0) {
-    throw new ConfigError(`"${requested.map((r) => r.id).join(', ')}" — ${skipped[0]?.reason ?? 'ไม่มีรายงานตามวันให้ทำ baseline'}`);
+    throw new ConfigError(`"${requested.map((r) => r.id).join(', ')}" — ${skipped[0]?.reason ?? 'no per-day report to take a baseline of'}`);
   }
   const startedAt = new Date();
   const outDir = runFolder(cfg.dataDir, 'hoteltime', 'baseline', plan.range, startedAt);
   const ctx = runContext(opts, cfg);
   if (!opts.json) {
-    for (const sk of skipped) console.log(`${chalk.yellow('⏭ ข้าม')}  ${sk.report} — ${sk.reason}`);
+    for (const sk of skipped) console.log(`${chalk.yellow('⏭ skipped')}  ${sk.report} — ${sk.reason}`);
     if (skipped.length > 0) console.log();
-    console.log(`${chalk.dim('ผลรอบนี้')}  ${path.relative(cfg.projectRoot, outDir)}/  ` +
-      chalk.dim(`(baseline ${formatISO(plan.range.from)} ถึง ${formatISO(plan.range.to)} · ไฟล์ละวันของข้อมูล — ฉบับรายวันอยู่ในโฟลเดอร์ daily ไม่ถูกแตะ)`));
+    console.log(`${chalk.dim('result')}     ${path.relative(cfg.projectRoot, outDir)}/  ` +
+      chalk.dim(`(baseline ${formatISO(plan.range.from)} to ${formatISO(plan.range.to)} · one file per data day — the daily versions are in the daily folder and are not touched)`));
     console.log();
   }
   // ไม่ผูกกับวันเริ่มใช้งาน — baseline คือการสั่งดึงวันที่ระบุใหม่โดยตั้งใจ (คนละเรื่องกับรอบเก็บตก)
@@ -1055,19 +1055,19 @@ function finish(
   } else if (many) {
     console.log();
     console.log(chalk.dim('═'.repeat(72)));
-    console.log(`${chalk.dim('รายงานที่สำเร็จ')}  ${result.done.length}/${result.done.length + result.failed.length}`);
-    console.log(`${chalk.dim('แถวรวมทุกใบ')}    ${totalRows.toLocaleString()}`);
+    console.log(`${chalk.dim('reports that succeeded')}  ${result.done.length}/${result.done.length + result.failed.length}`);
+    console.log(`${chalk.dim('total rows, all reports')}    ${totalRows.toLocaleString()}`);
     for (const p of result.done) {
       const span = p.range.from === p.range.to ? p.range.from : `${p.range.from}--${p.range.to}`;
-      console.log(`  ${chalk.green('✔')} ${p.report.padEnd(24)} ${String(p.totalRows).padStart(6)} แถว  ${chalk.dim(`(${span})`)}`);
+      console.log(`  ${chalk.green('✔')} ${p.report.padEnd(24)} ${String(p.totalRows).padStart(6)} rows  ${chalk.dim(`(${span})`)}`);
     }
     for (const f of result.failed) console.log(`  ${chalk.red('✘')} ${f.report}`);
-    for (const sk of skipped) console.log(`  ${chalk.yellow('⏭')} ${sk.report.padEnd(24)} ${chalk.dim(`ข้าม — ${sk.reason}`)}`);
+    for (const sk of skipped) console.log(`  ${chalk.yellow('⏭')} ${sk.report.padEnd(24)} ${chalk.dim(`skipped — ${sk.reason}`)}`);
   }
   if (!opts.json && result.done.length > 0) {
     console.log();
     for (const d of 'outDir' in where ? [where.outDir] : where.outDirs) {
-      console.log(`${chalk.dim('ไฟล์อยู่ที่')}  ${d}/  ${chalk.dim('(สรุปใน _summary.txt)')}`);
+      console.log(`${chalk.dim('files in')}  ${d}/  ${chalk.dim('(summary in _summary.txt)')}`);
     }
     for (const w of warnings) console.log(chalk.yellow(`⚠ ${w}`)); // ซ้ำท้ายรอบ — บรรทัดต้นรอบถูกดันขึ้นไปไกลแล้ว
   }
@@ -1104,7 +1104,7 @@ export async function runExport(opts: ExportOptions): Promise<number> {
     if (opts.date !== undefined) {
       if (opts.daily || opts.baseline || opts.from !== undefined || opts.to !== undefined || opts.lastDays !== undefined
         || opts.baselineIntervalDays !== undefined) {
-        throw new ConfigError('--date ใช้คู่กับ --daily/--from/--to/--last-days/--baseline ไม่ได้ — --date ดึงวันของข้อมูลวันเดียวอยู่แล้ว');
+        throw new ConfigError('--date cannot be combined with --daily/--from/--to/--last-days/--baseline — --date already takes one data day');
       }
       return await runDaily(opts, cfg, many ? REPORTS : [requireReport(opts.reportId)], many);
     }
@@ -1127,11 +1127,11 @@ export async function runExport(opts: ExportOptions): Promise<number> {
     redact = createRedactor([creds.password, creds.username]);
     const ctx: RunContext = { opts, cfg, creds, redact };
     if (many && !opts.json) {
-      for (const sk of skipped) console.log(`${chalk.yellow('⏭ ข้าม')}  ${sk.report} — ${sk.reason}`);
+      for (const sk of skipped) console.log(`${chalk.yellow('⏭ skipped')}  ${sk.report} — ${sk.reason}`);
       if (skipped.length > 0) console.log();
     }
     if (!opts.json) {
-      console.log(`${chalk.dim('ผลรอบนี้')}  ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim('(โฟลเดอร์ของรอบนี้ แยกจากรอบรายวัน)')}`);
+      console.log(`${chalk.dim('result')}     ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim('(the folder of this round, separate from the daily round)')}`);
       console.log();
     }
 

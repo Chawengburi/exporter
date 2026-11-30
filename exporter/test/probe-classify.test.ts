@@ -83,7 +83,7 @@ const BASE: ProbeObservation = {
 };
 
 test('ผ่าน + ledger: กรองด้วยช่วงวันที่ได้ และผลมีคอลัมน์วันที่ให้ตรวจว่าปูเต็ม', () => {
-  assert.deepEqual(judgeProbe(BASE), { verdict: 'pass', dailyMode: 'ledger', reason: 'กรองช่วงวันที่ได้ และผลมีคอลัมน์วันที่ Posting date' });
+  assert.deepEqual(judgeProbe(BASE), { verdict: 'pass', dailyMode: 'ledger', reason: 'the date range can be filtered and the result has date columns Posting date' });
 });
 
 test('ผ่าน + snapshot ของวันนั้น: มีช่องวันเดียว ไม่มีช่วงวันที่', () => {
@@ -117,7 +117,7 @@ test('ไม่มีปุ่ม export ทั้งก่อนและหล
 test('ปุ่ม export มีตอนเปิดหน้าแต่หายหลังกดค้นหา 90 วัน — นับเป็นไม่มีข้อมูล ไม่ใช่ export ไม่ได้', () => {
   const got = judgeProbe({ ...BASE, exportLinkCount: 0, exportLinkCountBeforeSearch: 1, downloaded: false, rows: null });
   assert.equal(got.verdict, 'no-data');
-  assert.match(got.reason, /หายหลังกดค้นหา/);
+  assert.match(got.reason, /gone after Search/);
 });
 
 test('ไม่มีข้อมูลใน 90 วัน: กด export แล้วไม่มีไฟล์มา หรือไฟล์ว่าง', () => {

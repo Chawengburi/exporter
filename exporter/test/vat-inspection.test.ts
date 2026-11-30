@@ -51,12 +51,12 @@ test('หัวตารางเปลี่ยน (อัตราภาษี
   const p = makeWorkbook('vat-inspection-bad-header.xlsx', [
     { name: 'a5', file: 'sheet1.xml', xml: sheetXml([changed, row(1, 'DEP000001', '01/10/2026')]) },
   ]);
-  assert.throws(() => verifyChunk(report, OCT, p, null), /หัวตารางไม่ตรง/);
+  assert.throws(() => verifyChunk(report, OCT, p, null), /table header does not match/);
 });
 
 test('วันที่ใน Tax effective day หลุดช่วงที่สั่ง — ล้างดัง ๆ', () => {
   const p = makeWorkbook('vat-inspection-out-of-range.xlsx', [
     { name: 'a5', file: 'sheet1.xml', xml: sheetXml([HEADER, row(1, 'DEP000001', '30/09/2026')]) },
   ]);
-  assert.throws(() => verifyChunk(report, OCT, p, null), /ช่วง|วันที่|range/i);
+  assert.throws(() => verifyChunk(report, OCT, p, null), /range/i);
 });

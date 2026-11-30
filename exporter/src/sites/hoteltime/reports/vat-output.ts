@@ -30,11 +30,11 @@ export const vatOutput: Report = {
   dailyOnly: false,
   family: 'per-day',
   skipDateCoverageCheck: false,
-  chunk: { kind: 'monthly', reason: 'ราว 600 ใบ/เดือน (ตัวเลขอ้างอิง พ.ย. 2025 + ต.ค. 2026 = 1,280 ใบ) — รายเดือนห่างเพดาน 2000' },
+  chunk: { kind: 'monthly', reason: 'about 600 invoices/month (reference: Nov 2025 + Oct 2026 = 1,280 invoices) — monthly stays well below the cap of 2000' },
   // เดือนที่ใหญ่สุดที่เห็น 814 ใบ ห่างเพดาน 2000 — คงด่านเพดานไว้ (ล้มดัง ๆ ดีกว่าได้ไฟล์ขาดเงียบ ๆ)
   hasRowCap: true,
   dateColumn: 'Issue date',
-  filterNote: 'กรองด้วยวันที่ออกใบ (Issue date) — ยืนยันกับหน้าจริงแล้ว (recon 2026-11-16)',
+  filterNote: 'filtered by the invoice issue date (Issue date) — confirmed on the real page (recon 2026-11-16)',
   exportLink: 'pc_btnExportXLS',
   searchButton: SHOW,
   boundaryToleranceDays: 0,

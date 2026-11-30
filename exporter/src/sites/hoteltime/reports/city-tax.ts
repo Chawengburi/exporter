@@ -30,10 +30,10 @@ export const cityTax: Report = {
   family: 'per-day',
   skipDateCoverageCheck: false,
   overlapColumns: { from: 'Reservation from', to: 'Reservation to' },
-  chunk: { kind: 'monthly', reason: 'ยอดภาษีรายเดือนต้องได้จากก้อนที่ตรงกับเดือนพอดี · ~880 แถว/เดือน' },
+  chunk: { kind: 'monthly', reason: 'the monthly tax figure must come from a chunk that matches the month exactly · ~880 rows/month' },
   hasRowCap: true,
   dateColumn: 'Reservation from',
-  filterNote: 'การเข้าพักที่คร่อมช่วง (Reservation from/to) จำนวนคืนนับเฉพาะในช่วง — วันเข้าพักแก้ย้อนหลังได้ · ยอดรายเดือนใช้ baseline',
+  filterNote: 'stays that span the range (Reservation from/to), nights are counted inside the range only — the stay dates can be edited afterwards · the monthly figure uses the baseline',
   searchButton: FIND,
   boundaryToleranceDays: 0,
   expectedColumns: [

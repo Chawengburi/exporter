@@ -36,9 +36,9 @@ export const arrivalPeriod: Report = {
   chunk: {
     kind: 'monthly',
     reason:
-      'วัดจริง 2026-09-22: 1 เดือน (22/09–22/10) ได้ 54 แถว — ยังไม่เคยลองเต็มปีเพื่อพิสูจน์ว่า ' +
-      'ไม่ชนเพดาน 2000 จึงเลือกซอยรายเดือนแบบเดียวกับ reservations-search ไว้ก่อน (ปลอดภัยกว่า ' +
-      'ไม่ใช่ตัวเลขที่วัดจนมั่นใจว่าไม่จำเป็น)',
+      'measured 2026-09-22: 1 month (22/09–22/10) gave 54 rows — a full year was never tried to prove that ' +
+      'it does not hit the cap of 2000, so it is chunked monthly like reservations-search for now (safer, ' +
+      'not a number measured until it was sure to be unnecessary)',
   },
   hasRowCap: true,
 

@@ -35,7 +35,7 @@ export const reservationsCancelledByStay: Report = {
     // ของที่รู้ว่ามี) · อดีตรายเดือนครบ (ม.ค. 2025 รายเดือน = รายวัน 273/273) · export ของหน้านี้เงียบเมื่อช่วงกว้างเหมือน reservations-cancelled
     dailyFromToday: true,
     reason:
-      'Stay date range คืนแถวไม่ครบเมื่อช่วงเป็นอนาคตและกว้าง → ตั้งแต่วันนี้ซอยรายวัน ก่อนวันนี้รายเดือน (recon 2026-11-30) · เดือนที่หนาสุดที่วัดได้ 327 แถว',
+      'the Stay date range returns incomplete rows when the range is in the future and wide → from today it is chunked daily, before today monthly (recon 2026-11-30) · the thickest month measured has 327 rows',
   },
   hasRowCap: false,
   dailyOnly: false,
@@ -47,7 +47,7 @@ export const reservationsCancelledByStay: Report = {
   searchButton: 'ctl00$pc$btnFind',
   boundaryToleranceDays: 0,
   filterNote:
-    'กรองด้วยช่วงเข้าพัก (Stay date range) ไม่ใช่วันที่ยกเลิก — range ใน manifest คือช่วงเข้าพักที่ค้น · ตัวกรองวันที่ยกเลิกของ HotelTime มองไม่เห็นการยกเลิกก่อน 2026-06 (recon 2026-11-27) · reservation ที่พักคร่อมเดือนอาจซ้ำข้ามไฟล์',
+    'filtered by the stay range (Stay date range), not the cancellation date — the range in the manifest is the stay range searched · HotelTime\'s cancellation-date filter cannot see cancellations before 2026-06 (recon 2026-11-27) · a reservation whose stay spans a month can repeat across files',
 
   expectedColumns: [
     'Reservation number', 'Group name', 'CHM ID', 'Reservation owner',

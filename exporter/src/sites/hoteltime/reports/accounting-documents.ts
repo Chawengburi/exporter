@@ -46,8 +46,8 @@ type ListSpec = {
 function assertSingleYear(range: DateRange, id: string): void {
   if (range.from.getUTCFullYear() !== range.to.getUTCFullYear()) {
     throw new OrderError(
-      `${id}: ช่วง ${formatDMY(range.from)}–${formatDMY(range.to)} คร่อมปี — ดรอปดาวน์ปีกรองได้ทีละปี ` +
-        `ต้องแบ่งก้อนรายเดือน (chunk.kind = 'monthly') เท่านั้น`,
+      `${id}: range ${formatDMY(range.from)}–${formatDMY(range.to)} spans a year — the year dropdown filters one year at a time ` +
+        `so it must be chunked monthly (chunk.kind = 'monthly')`,
     );
   }
 }
@@ -62,11 +62,11 @@ function invoicesList(spec: ListSpec): Report {
     dailyOnly: false,
     family: 'per-day',
     skipDateCoverageCheck: false,
-    chunk: { kind: 'monthly', reason: 'ดรอปดาวน์ปีกรองตามปีของวันที่ออกเอกสารและไม่มี "ทั้งหมด" — ก้อนรายเดือนไม่คร่อมปี' },
+    chunk: { kind: 'monthly', reason: 'the year dropdown filters by the year of the document issue date and has no "all" — a monthly chunk never spans a year' },
     // export ไม่ถูกตัดที่ 2000 (ตรวจเบื้องต้นได้ 2,301 แถวในไฟล์เดียว) แต่ไม่ได้พิสูจน์ทุกหน้า จึงให้ชั้นตรวจจับไว้
     hasRowCap: true,
     dateColumn: 'Issue date',
-    filterNote: 'กรองด้วยวันที่ออกเอกสาร (Issue date) ทุกสถานะ — สถานะ/ยอดที่จ่ายเปลี่ยนภายหลัง รอบรายวันมองไม่เห็น baseline เก็บ (ADR-0002)',
+    filterNote: 'filtered by the document issue date (Issue date), every status — the status / paid amount change later and the daily round cannot see that; the baseline keeps it (ADR-0002)',
     searchButton: SHOW,
     boundaryToleranceDays: 0,
     expectedColumns: spec.expectedColumns,
@@ -146,10 +146,10 @@ export const invoicesReport: Report = {
   dailyOnly: false,
   family: 'per-day',
   skipDateCoverageCheck: false,
-  chunk: { kind: 'monthly', reason: 'สูงสุด 1,807 แถว/เดือน (baseline 2026-10-07) — ทั้งช่วงเกินเพดาน 2000' },
+  chunk: { kind: 'monthly', reason: 'at most 1,807 rows/month (baseline 2026-10-07) — the whole range exceeds the cap of 2000' },
   hasRowCap: true,
   dateColumn: 'Issue date',
-  filterNote: 'กรองด้วยวันที่ออกเอกสาร (Issue date) เอกสารทุกชนิด',
+  filterNote: 'filtered by the document issue date (Issue date), every kind of document',
   searchButton: SHOW,
   boundaryToleranceDays: 0,
   expectedColumns: ['Invoice number', 'Document type', 'Issue date', 'Tax effective date', 'Customer', 'ID', 'Currency', 'VAT base', 'VAT'],

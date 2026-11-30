@@ -48,10 +48,10 @@ export async function describePage(page: Page, redact: Redactor): Promise<string
     const snapshot = await page.locator('body').ariaSnapshot();
     const lines = snapshot.split('\n');
     const head = lines.slice(0, 40).join('\n');
-    const more = lines.length > 40 ? `\n… (อีก ${lines.length - 40} บรรทัด)` : '';
+    const more = lines.length > 40 ? `\n… (${lines.length - 40} more lines)` : '';
     return redact(head + more);
   } catch {
-    return '(อ่าน aria snapshot ของหน้านี้ไม่สำเร็จ)';
+    return '(could not read the aria snapshot of this page)';
   }
 }
 
@@ -75,9 +75,9 @@ export async function uniqueByRole(
 
   if (exactCount > 1) {
     throw new WebFormsError(
-      `เจอ ${role} ชื่อ "${name}" ${exactCount} ชิ้น คาดว่าจะมีชิ้นเดียว\n` +
-        `  น่าจะเป็น repeater ที่มีหลายแถว — ต้องเจาะจงแถวก่อนเรียกใช้\n` +
-        `  โครงหน้าเว็บตอนนี้:\n${await describePage(page, redact)}`,
+      `found ${exactCount} ${role} named "${name}", expected exactly one\n` +
+        `  probably a repeater with many rows — pick the row before using it\n` +
+        `  the page structure right now:\n${await describePage(page, redact)}`,
     );
   }
 
@@ -87,9 +87,9 @@ export async function uniqueByRole(
   if (looseCount === 1) return loose;
 
   throw new WebFormsError(
-    `หา ${role} ชื่อ "${name}" ไม่เจอ (ตรงเป๊ะ ${exactCount} ชิ้น, หลวม ${looseCount} ชิ้น)\n` +
-      `  URL ตอนนี้: ${page.url()}\n` +
-      `  โครงหน้าเว็บตอนนี้:\n${await describePage(page, redact)}`,
+    `could not find a ${role} named "${name}" (${exactCount} exact, ${looseCount} loose)\n` +
+      `  current URL: ${page.url()}\n` +
+      `  the page structure right now:\n${await describePage(page, redact)}`,
   );
 }
 
@@ -104,8 +104,8 @@ export async function assertStillLoggedIn(page: Page): Promise<void> {
   const url = page.url();
   if (isLoginPage(url)) {
     throw new SessionLostError(
-      `session หลุดแล้ว — โดนเด้งกลับหน้า login ระหว่างทาง (${url})\n` +
-        `  ASP.NET session เป็น server-side และหมดอายุเองได้ ต้องล็อกอินใหม่แล้วเริ่มรายงานนี้ใหม่`,
+      `session lost — bounced back to the login page on the way (${url})\n` +
+        `  the ASP.NET session lives on the server and can expire by itself; log in again and start this report again`,
     );
   }
 }
@@ -121,8 +121,8 @@ async function setInput(page: Page, controlName: string, value: string): Promise
   const n = await el.count();
   if (n !== 1) {
     throw new WebFormsError(
-      `คาดว่าจะเจอช่อง ${controlName} ชิ้นเดียว แต่เจอ ${n} ชิ้นที่ ${page.url()}\n` +
-        `  หน้าเว็บน่าจะเปลี่ยนโครงสร้าง ต้องสำรวจใหม่ก่อนแก้โค้ด`,
+      `expected exactly one field ${controlName} but found ${n} at ${page.url()}\n` +
+        `  the page structure probably changed; survey it again before changing code`,
     );
   }
   await el.fill(value);
@@ -191,7 +191,7 @@ export async function setSelect(
   const el = page.locator(`select[name="${controlName}"]`);
   const n = await el.count();
   if (n !== 1) {
-    throw new WebFormsError(`คาดว่าจะเจอดรอปดาวน์ ${controlName} ชิ้นเดียว แต่เจอ ${n} ชิ้นที่ ${page.url()}`);
+    throw new WebFormsError(`expected exactly one dropdown ${controlName} but found ${n} at ${page.url()}`);
   }
   const { current, autoPostBack } = await el.evaluate((e) => {
     const sel = e as HTMLSelectElement;
@@ -240,8 +240,8 @@ export async function assertCheckboxes(page: Page, namePrefix: string, checked: 
   const wrong = state.filter((b) => b.checked !== checked).map((b) => b.label);
   if (state.length === 0 || wrong.length > 0) {
     throw new WebFormsError(
-      `checkbox "${namePrefix}*" ต้อง${checked ? 'ติ๊ก' : 'ไม่ติ๊ก'}ทุกตัว (เจอ ${state.length} ตัว · ผิด: ${wrong.join(', ') || '—'}) ที่ ${page.url()}\n` +
-        `  ค่าตั้งต้นของหน้าเปลี่ยน — ต้องสำรวจใหม่ก่อนเชื่อไฟล์`,
+      `checkboxes "${namePrefix}*" must all be ${checked ? 'ticked' : 'unticked'} (found ${state.length} · wrong: ${wrong.join(', ') || '—'}) at ${page.url()}\n` +
+        `  the default of the page changed; survey it again before trusting the file`,
     );
   }
 }
@@ -279,8 +279,8 @@ export async function clearDateRange(
  *   exporter เคยเข้าใจว่า "เดือนนี้ไม่มีการยกเลิก" แล้วข้ามเงียบ ๆ)
  */
 export function formRejectionReason(bodyText: string): string | null {
-  if (/mandatory item/i.test(bodyText)) return '"* mandatory item" แปลว่ามีฟิลด์บังคับที่ยังว่างอยู่';
-  if (/invalid date/i.test(bodyText)) return '"* invalid date" แปลว่าช่องวันที่ไม่รับค่าที่กรอก (วันที่อาจเก่าเกินที่หน้านี้รับ) — ผลว่างที่เห็นไม่ใช่ "ไม่มีข้อมูล"';
+  if (/mandatory item/i.test(bodyText)) return '"* mandatory item" means a mandatory field is still empty';
+  if (/invalid date/i.test(bodyText)) return '"* invalid date" means the date field did not accept what was typed (the date may be older than this page accepts) — the empty result you see is NOT "no data"';
   return null;
 }
 
@@ -288,8 +288,8 @@ export async function assertFormAccepted(page: Page): Promise<void> {
   const reason = formRejectionReason(await page.locator('body').innerText());
   if (reason !== null) {
     throw new WebFormsError(
-      `ฟอร์มถูกปฏิเสธ — หน้าเว็บขึ้น ${reason} (${page.url()})\n` +
-        `  อย่ากด export ต่อ เพราะลิงก์ export ของบางหน้าอยู่ตลอดเวลาและจะให้ไฟล์ที่ไม่ตรงกับที่สั่ง`,
+      `the form was rejected — the page shows ${reason} (${page.url()})\n` +
+        `  do not click export: on some pages the export link is always there and would give a file that does not match what was ordered`,
     );
   }
 }
@@ -342,7 +342,7 @@ export async function clickAndSettle(
   const el = page.locator(`input[name="${controlName}"]`);
   const n = await el.count();
   if (n !== 1) {
-    throw new WebFormsError(`คาดว่าจะเจอปุ่ม ${controlName} ชิ้นเดียว แต่เจอ ${n} ชิ้นที่ ${page.url()}`);
+    throw new WebFormsError(`expected exactly one button ${controlName} but found ${n} at ${page.url()}`);
   }
   await el.click();
   await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
@@ -371,7 +371,7 @@ export async function downloadExport(
   await assertStillLoggedIn(page);
   // กันพิมพ์ id ผิด/หน้าเปลี่ยนชื่อปุ่ม แล้วไปกดปุ่มอื่น (เช่น ค้นหา หรือปุ่มที่เขียนข้อมูล) — id ต้องเป็นปุ่ม export เท่านั้น
   if (linkId !== undefined && !/btnExport/i.test(linkId)) {
-    throw new WebFormsError(`"${linkId}" ไม่ใช่ id ของปุ่ม export (ต้องมีคำว่า btnExport) — ไม่กด`);
+    throw new WebFormsError(`"${linkId}" is not the id of an export button (it must contain btnExport) — not clicked`);
   }
 
   // ⚠️ จับแบบ substring ไม่ใช่ exact — ชื่อ accessible ของลิงก์มี alt ของไอคอนนำหน้า
@@ -381,7 +381,7 @@ export async function downloadExport(
   const count = await link.count();
   if (count !== 1) {
     throw new WebFormsError(
-      `คาดว่าจะเจอลิงก์ export ${linkId !== undefined ? `#${linkId}` : `"${EXPORT_LINK_NAME}"`} ชิ้นเดียว แต่เจอ ${count} ชิ้นที่ ${page.url()}`,
+      `expected exactly one export link ${linkId !== undefined ? `#${linkId}` : `"${EXPORT_LINK_NAME}"`} but found ${count} at ${page.url()}`,
     );
   }
 
@@ -394,10 +394,10 @@ export async function downloadExport(
     [download] = await Promise.all([page.waitForEvent('download', { timeout: timeoutMs }), link.click()]);
   } catch (err) {
     throw new NoDownloadError(
-      `กด export แล้วไม่มีไฟล์ส่งมาภายใน ${Math.round(timeoutMs / 1000)} วินาที (${page.url()})\n` +
-        `  สาเหตุที่พบมาแล้ว: ช่วงวันที่กว้างเกินไปจน HotelTime เงียบไปเฉย ๆ โดยไม่มี error — หรือคลิกลิงก์ไม่สำเร็จ (โดนทับ/หน้าช้า)\n` +
-        `  ข้อผิดพลาดเดิม: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}\n` +
-        `  ทางแก้: ซอยช่วงให้เล็กลงแล้วลองใหม่`,
+      `export was clicked but no file arrived within ${Math.round(timeoutMs / 1000)} seconds (${page.url()})\n` +
+        `  causes seen so far: the date range was too wide and HotelTime just went silent with no error — or the click on the link did not land (covered / slow page)\n` +
+        `  original error: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}\n` +
+        `  fix: split the range into smaller pieces and try again`,
     );
   }
 

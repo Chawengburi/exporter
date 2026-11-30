@@ -34,7 +34,7 @@ function balanceAsOf(spec: BalanceSpec): Report {
     period: 'none',
     // ยอดคงค้างต่อเอกสาร ไม่มีคอลัมน์วันที่ให้เทียบกับ "ณ วันที่"
     skipDateCoverageCheck: true,
-    chunk: { kind: 'whole', reason: 'ยอดคงค้าง ณ วันที่ดึง ไม่มีอะไรให้แบ่งก้อน' },
+    chunk: { kind: 'whole', reason: 'balances on the day it is taken, nothing to chunk' },
     hasRowCap: true,
     dateColumn: spec.expectedColumns[0]!,
     filterNote: spec.filterNote,
@@ -61,7 +61,7 @@ export const depositToUse = balanceAsOf({
   id: 'deposit-to-use',
   label: 'Deposit to use',
   path: 'invoices/UnchargedAdvanceJournal.aspx',
-  filterNote: 'เงินมัดจำ/บัตรของขวัญที่ยังใช้ไม่หมด ณ วันที่ดึง',
+  filterNote: 'deposits / gift certificates not used up yet, on the day it is taken',
   selects: [['ctl00$pc$ddlDocType', '--- not specified ---']],
   expectedColumns: ['Invoice number', 'Customer', 'Document type', 'Total', 'Used', 'Cancelled', 'To use', ''],
 });
@@ -70,6 +70,6 @@ export const unpaidInvoicesByDate = balanceAsOf({
   id: 'unpaid-invoices-by-date',
   label: 'Unpaid invoices by date',
   path: 'invoices/CityLedgerJournal.aspx',
-  filterNote: 'ใบแจ้งหนี้ที่ยังไม่ได้รับชำระ ณ วันที่ดึง (city ledger)',
+  filterNote: 'invoices not paid yet, on the day it is taken (city ledger)',
   expectedColumns: ['Invoice number', 'Customer', 'Reservation', 'Post master', 'Total', 'Payments', 'Advances', 'To be paid', ''],
 });

@@ -31,10 +31,10 @@ export const postings: Report = {
   skipDateCoverageCheck: false,
   // วัดจริง 2026-10-07: export ไม่ถูกตัดที่ 2000 (ส.ค. 2026 ได้ 3,730 แถวในไฟล์เดียว) จึงไม่ต้องก้อนเล็กกว่ารายเดือนแบบที่ ticket
   // คาดไว้ · ยังเปิดชั้นตรวจเพดานไว้ เดือนที่ได้ 2000 พอดีแค่ถูกผ่าครึ่งดึงซ้ำหนึ่งรอบ ไม่เสียหาย
-  chunk: { kind: 'monthly', reason: 'สูงสุดที่เจอ 3,730 แถว/เดือน และ export ไม่ถูกตัดที่ 2000 — รายเดือนพอ' },
+  chunk: { kind: 'monthly', reason: 'at most 3,730 rows/month seen, and the export is not cut at 2000 — monthly is enough' },
   hasRowCap: true,
   dateColumn: 'Operation time',
-  filterNote: 'กรองด้วยเวลาที่ทำรายการ (Operation time) — หน้าเว็บใช้ช่วง [From 00:00, To+1 00:00)',
+  filterNote: 'filtered by the time of the operation (Operation time) — the page uses the range [From 00:00, To+1 00:00)',
   searchButton: SHOW,
   // Item/Reservation from/to เป็น "DD/MM" ไม่มีปี (เจอตอนรันจริง 2026-10-07) — แปลงไม่ได้ เก็บข้อความเดิม
   boundaryToleranceDays: 0,

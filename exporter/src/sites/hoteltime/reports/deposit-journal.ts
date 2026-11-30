@@ -21,12 +21,12 @@ export const depositJournal: Report = {
   dailyOnly: false,
   family: 'per-day',
   skipDateCoverageCheck: false,
-  chunk: { kind: 'monthly', reason: 'สูงสุด 1,208 แถว/เดือน (baseline 2026-10-08) — รายเดือนห่างเพดาน 2000' },
+  chunk: { kind: 'monthly', reason: 'at most 1,208 rows/month (baseline 2026-10-08) — monthly stays well below the cap of 2000' },
   // 🔴 ไม่เคยเห็นหน้านี้คืน 2000 แถวพอดี — ช่วง 90 วันรอบแรกทำให้ปุ่ม export หายไปเลย ด่านเพดานจึงอาจไม่ทำงานกับหน้านี้ เดือนที่ใหญ่มาก
   // น่าจะล้มดัง ๆ (ไม่มีไฟล์) มากกว่าได้ไฟล์ขาดเงียบ ๆ
   hasRowCap: true,
   dateColumn: 'Date and time',
-  filterNote: 'กรองด้วยเวลาที่ผูกเงินมัดจำเข้ากับใบแจ้งหนี้ (Date and time)',
+  filterNote: 'filtered by the time the deposit was linked to the invoice (Date and time)',
   searchButton: FIND,
   boundaryToleranceDays: 0,
   // คอลัมน์สุดท้ายไม่มีชื่อในไฟล์จริง

@@ -41,11 +41,11 @@ export const arrivalAhead: Report = {
   dailyOnly: true,
   family: 'picture',
   period: 'none',
-  chunk: { kind: 'whole', reason: 'ไฟล์เดียวต่อรอบ — ช่วงวันนี้ถึง +N คงที่ทุกรอบ ไม่ซอยก้อน (ADR-0015)' },
+  chunk: { kind: 'whole', reason: 'one file per round — the range today..+N is fixed in every round, not chunked (ADR-0015)' },
   rowCapFatal: true,
   neverUpload: true,
   warnIfBlank: ['Name', 'Room type'],
-  filterNote: 'กรองด้วยวันเข้าพัก (Arrival) ช่วงวันนี้ถึง +N วัน — รายงานล่วงหน้า: ฉบับล่าสุดที่ครอบคลุมวันนั้นคือค่าปัจจุบัน แถวที่หายไปแปลว่าเลื่อนหรือยกเลิก (ADR-0015)',
+  filterNote: 'filtered by the arrival date (Arrival), range today..+N days — look-ahead report: the latest version that covers a day is the current value, a row that disappears means postponed or cancelled (ADR-0015)',
   dataWindow: lookaheadWindowOfToday,
   requestWindow: lookaheadWindowOfToday,
 

@@ -48,7 +48,7 @@ function profiles(spec: ProfilesSpec): Report {
     skipDateCoverageCheck: false,
     ...(spec.overlap ? { overlapColumns: { from: 'Reservation from', to: 'Reservation to' } } : {}),
     // ~880 แถว/เดือน (2,640 ใน 90 วัน) — ทั้งช่วงเกิน 2000
-    chunk: { kind: 'monthly', reason: '~880 แถว/เดือน — ทั้งช่วงเกินเพดาน 2000' },
+    chunk: { kind: 'monthly', reason: '~880 rows/month — the whole range exceeds the cap of 2000' },
     hasRowCap: true,
     dateColumn: 'Reservation from',
     filterNote: spec.filterNote,
@@ -80,7 +80,7 @@ export const guestProfiles = profiles({
   country: '--- not specified ---',
   countryFilter: 'post address',
   overlap: true,
-  filterNote: 'การเข้าพักที่คร่อมช่วง (Reservation from/to) — วันเข้าพักแก้ย้อนหลังได้ · baseline รายเดือนมีการเข้าพักที่คร่อมสิ้นเดือนซ้ำในสองก้อน (ไม่ตัดซ้ำ ADR-0002)',
+  filterNote: 'stays that span the range (Reservation from/to) — the stay dates can be edited afterwards · the monthly baseline has a stay that spans a month end in two chunks (not de-duplicated, ADR-0002)',
   expectedColumns: [
     'Reservation ID', 'Reservation from', 'Reservation to', 'Stay nights', 'Stays', 'Title', 'Name', 'Last name',
     'Birthday:', 'Reason of stay', 'Nationality', 'Passport / document number', 'Visa number', 'Travel document type',
@@ -95,7 +95,7 @@ export const foreignPoliceProfiles = profiles({
   country: '--- foreign country ---',
   countryFilter: 'nationality',
   overlap: false,
-  filterNote: 'แขกต่างชาติที่เข้าพักในช่วง (Reservation from) — วันเข้าพักแก้ย้อนหลังได้',
+  filterNote: 'foreign guests staying in the range (Reservation from) — the stay dates can be edited afterwards',
   expectedColumns: [
     'Reservation from', 'Reservation to', 'Stay nights', 'Title', 'Name', 'Last name', 'Birthday:', 'Reason of stay',
     'Nationality', 'Passport / document number', 'Visa number', 'Travel document type', 'Valid until:', 'Street', 'City',

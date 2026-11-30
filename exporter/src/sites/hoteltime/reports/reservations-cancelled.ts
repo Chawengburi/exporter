@@ -27,8 +27,8 @@ export const reservationsCancelled: Report = {
   chunk: {
     kind: 'monthly',
     reason:
-      'export ของใบนี้เงียบสนิทเมื่อช่วงกว้าง — 1 เดือนได้ไฟล์ใน 0.3 วินาที ' +
-      'แต่ 1 ปีและเต็มช่วงไม่มี download มาเลยใน 120 วินาที โดยไม่มี error ใด ๆ',
+      'the export of this report goes completely silent when the range is wide — 1 month gives a file in 0.3 seconds ' +
+      'but 1 year and the full range give no download at all within 120 seconds, with no error whatsoever',
   },
   hasRowCap: false,
   dailyOnly: false,
