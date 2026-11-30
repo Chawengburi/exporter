@@ -84,8 +84,8 @@ test('ทุกอย่างปกติ: ปกติ ไม่มีปั�
   const r = buildStatus(healthy(), EVENING_14, SETUP);
   assert.equal(r.verdict, 'ok', text(r));
   assert.deepEqual([r.problems, r.actions], [[], []]);
-  assert.match(text(r), /2026-10-13[^\n]*มีข้อมูล 2[^\n]*ว่าง 1 \(cancelled\)[^\n]*snapshot ครบ 2\/2/);
-  assert.match(text(r), /2026-10-14[^\n]*snapshot ครบ 2\/2/);
+  assert.match(text(r), /2026-10-13[^\n]*with data 2[^\n]*empty 1 \(cancelled\)[^\n]*snapshot complete 2\/2/);
+  assert.match(text(r), /2026-10-14[^\n]*snapshot complete 2\/2/);
 });
 
 test('🔴 สี่สถานะต่อวันของข้อมูล: ล้ม (บอกชื่อและสาเหตุ) และยังไม่ได้ดึง (บอกชื่อ) ของ HotelTime วันที่ผ่านมา = ปัญหา', () => {
@@ -98,8 +98,8 @@ test('🔴 สี่สถานะต่อวันของข้อมูล
   }, EVENING_14, SETUP);
   assert.equal(r.verdict, 'problem');
   const problems = r.problems.join('\n');
-  assert.match(problems, /2026-10-12[^\n]*ล้ม 1 \(invoices[^\n]*Timeout[^\n]*ยังไม่ได้ดึง 1 \(cancelled\)/);
-  assert.match(problems, /2026-10-11[^\n]*ยังไม่ได้ดึง 2 \(invoices, cancelled\)/);
+  assert.match(problems, /2026-10-12[^\n]*failed 1 \(invoices[^\n]*Timeout[^\n]*not fetched 1 \(cancelled\)/);
+  assert.match(problems, /2026-10-11[^\n]*not fetched 2 \(invoices, cancelled\)/);
 });
 
 test('HotelTime เมื่อวานยังไม่ได้ดึง: ก่อน 15:00 = รอรอบเที่ยง · หลัง 15:00 = ปัญหา ชี้ไปดู Windmill · ล้มก่อน 18:30 = รอรอบเก็บตก', () => {
@@ -107,7 +107,7 @@ test('HotelTime เมื่อวานยังไม่ได้ดึง: �
   const noYesterday = { ...s, hoteltime: replace(without(s.hoteltime, '2026-10-14'), folder('2026-10-13', { pictures: PICS_HT })) };
   const early = buildStatus(noYesterday, thai('2026-10-14T11:00'), SETUP);
   assert.equal(early.verdict, 'ok', text(early));
-  assert.match(text(early), /รอ/);
+  assert.match(text(early), /waiting/);
   const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), SETUP);
   assert.equal(late.verdict, 'problem');
   assert.match(late.problems.join('\n'), /2026-10-13[\s\S]*Windmill/);
@@ -125,7 +125,7 @@ test('🔴 รายงาน snapshot: ของวันนี้ยังไ�
   }, thai('2026-10-14T16:00'), SETUP);
   assert.match(r.problems.join('\n'), /2026-10-14[^\n]*snapshot[^\n]*trial-balance/);
   assert.doesNotMatch(r.problems.join('\n'), /2026-10-11/);
-  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*หายถาวร[^\n]*เติมไม่ได้/);
+  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*lost for good[^\n]*cannot be filled in/);
   const early = buildStatus({ ...s, hoteltime: without(s.hoteltime, '2026-10-14') }, thai('2026-10-14T11:00'), SETUP);
   assert.equal(early.verdict, 'ok', text(early));
 });
@@ -136,9 +136,9 @@ test('🔴 FoodStory ไม่ได้กดมา 3 วัน = สิ่ง�
   const r = buildStatus({ ...s, foodstoryDaily: fs }, EVENING_14, SETUP);
   assert.equal(r.verdict, 'action', text(r));
   assert.deepEqual(r.problems, []);
-  assert.match(r.actions.join('\n'), /ไม่ได้กดมา 3 วัน[\s\S]*ดับเบิลคลิก/);
-  assert.match(text(r), /2026-10-13[^\n]*ยังไม่ได้ดึง 2 \(salebybill, pay\)/);
-  assert.match(text(r), /2026-10-12[^\n]*snapshot[^\n]*หายถาวร/);
+  assert.match(r.actions.join('\n'), /not run for 3 days[\s\S]*double-click/);
+  assert.match(text(r), /2026-10-13[^\n]*not fetched 2 \(salebybill, pay\)/);
+  assert.match(text(r), /2026-10-12[^\n]*snapshot[^\n]*lost for good/);
 });
 
 test('FoodStory ดึงแล้วแต่มีรายงานล้ม = ปัญหา (ให้กดใหม่)', () => {
@@ -161,8 +161,8 @@ test('🔴 FoodStory รันตามเวลา: เมื่อวานย
   const noYesterday = { ...s, foodstoryDaily: replace(without(s.foodstoryDaily, '2026-10-14'), folder('2026-10-13', { pictures: PICS_FS })) };
   const early = buildStatus(noYesterday, thai('2026-10-14T11:00'), SCHEDULED);
   assert.equal(early.verdict, 'ok', text(early));
-  assert.match(text(early), /FoodStory รายวัน \(รันเองทุกวัน 12:00 · เก็บตก 15:00\/18:00\)/);
-  assert.match(text(early), /2026-10-13[^\n]*รอรอบเที่ยง/);
+  assert.match(text(early), /FoodStory daily \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
+  assert.match(text(early), /2026-10-13[^\n]*waiting for the noon round/);
   assert.doesNotMatch(text(early), STAFF_WORDING);
   const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), SCHEDULED);
   assert.equal(late.verdict, 'problem');
@@ -174,7 +174,7 @@ test('🔴 FoodStory รันตามเวลา: เมื่อวานย
   // เครื่องที่ไม่มีคีย์ = พนักงานกดเหมือนเดิม
   const manual = buildStatus(noYesterday, thai('2026-10-14T15:30'), SETUP);
   assert.equal(manual.sites[1]!.mode, 'manual');
-  assert.match(text(manual), /FoodStory รายวัน \(พนักงานกด\)/);
+  assert.match(text(manual), /FoodStory daily \(pressed by hand\)/);
   assert.equal(manual.setup.foodstoryScheduled, false);
 });
 
@@ -191,11 +191,11 @@ test('🔴 FoodStory รันตามเวลา: รายงานล้ม
 test('🔴 FoodStory รันตามเวลา: ยังไม่เคยมีรอบเลย = ปัญหาให้เช็ค Windmill (เหมือน HotelTime) · ขาดเกินเพดาน = รอบ Windmill ถัดไปเติมเอง', () => {
   const s = healthy();
   const never = buildStatus({ ...s, foodstoryDaily: [] }, EVENING_14, SCHEDULED);
-  assert.match(never.problems.join('\n'), /ยังไม่เคยมีรอบ FoodStory[\s\S]*Windmill/);
+  assert.match(never.problems.join('\n'), /no FoodStory round has ever run[\s\S]*Windmill/);
   assert.ok(never.notes.problems.some((n) => /No FoodStory run has ever been recorded/.test(n)), never.notes.problems.join('\n'));
   assert.doesNotMatch(text(never), STAFF_WORDING);
   const backlog = buildStatus(s, EVENING_14, { ...SCHEDULED, goLive: '2026-10-01' });
-  assert.match(backlog.actions.join('\n'), /FoodStory[^\n]*ขาดอีก 4 วัน[^\n]*Windmill/);
+  assert.match(backlog.actions.join('\n'), /FoodStory[^\n]*is 4 days of data behind[^\n]*Windmill/);
   assert.doesNotMatch(backlog.actions.join('\n'), STAFF_WORDING);
   assert.doesNotMatch(`${notesOf(never)}\n${notesOf(backlog)}`, STAFF_WORDING_EN);
 });
@@ -203,11 +203,11 @@ test('🔴 FoodStory รันตามเวลา: ยังไม่เคย
 test('FoodStory รันตามเวลา: รายเดือนไม่บอกให้กด captcha / --headful (login แก้ captcha เองแล้ว) · ไม่มีคีย์ = ข้อความเดิม', () => {
   const s = { ...healthy(), foodstoryMonthly: [] };
   const scheduled = buildStatus(s, EVENING_14, SCHEDULED);
-  assert.match(scheduled.actions.join('\n'), /ยังไม่ได้ดึงรายเดือนของ 2026-09[^\n]*--report all/);
+  assert.match(scheduled.actions.join('\n'), /monthly reports of 2026-09[^\n]*--report all/);
   assert.doesNotMatch([...scheduled.actions, ...scheduled.notes.actions].join('\n'), /--headful|captcha/);
   const failed = buildStatus({ ...healthy(), foodstoryMonthly: [month('2026-09', 2)] }, EVENING_14, SCHEDULED);
   assert.doesNotMatch([...failed.problems, ...failed.notes.problems].join('\n'), /--headful|captcha/);
-  assert.match(buildStatus(s, EVENING_14, SETUP).actions.join('\n'), /--headful \(ต้องกด captcha\)/);
+  assert.match(buildStatus(s, EVENING_14, SETUP).actions.join('\n'), /--headful \(captcha needs a person\)/);
 });
 
 // ── login ล้ม (exporter-foodstory-scheduled-daily ใบ 02) — รอบที่ login ไม่ผ่านบันทึกทุกรายงานในแผนเป็นล้มด้วยเหตุผลที่มีตัวบอก login ล้ม ·
@@ -222,18 +222,18 @@ const loginFailed = (s: StoreSnapshot): StoreSnapshot => ({
 
 test('🔴 FoodStory login ล้ม (รันตามเวลา): บรรทัดเดียวบอกเหตุผล · ก่อน 18:30 = รอรอบเก็บตก · หลังจากนั้น = ปัญหาชี้ Windmill · ไม่ใช่ "ให้ไปกด"', () => {
   const noon = buildStatus(loginFailed(healthy()), thai('2026-10-14T12:30'), SCHEDULED);
-  const line = noon.sections.flatMap((x) => x.lines).filter((l) => /login ไม่สำเร็จ/.test(l.text));
+  const line = noon.sections.flatMap((x) => x.lines).filter((l) => /login failed/.test(l.text));
   assert.equal(line.length, 1, text(noon));
   assert.equal(line[0]!.level, 'wait');
-  assert.match(line[0]!.text, /FoodStory login ไม่สำเร็จ — แก้ reCAPTCHA อัตโนมัติไม่สำเร็จ: ERROR_ZERO_BALANCE[^\n]*ลองใหม่เอง/);
+  assert.match(line[0]!.text, /FoodStory login failed — แก้ reCAPTCHA อัตโนมัติไม่สำเร็จ: ERROR_ZERO_BALANCE[^\n]*retries by itself/);
   const evening = buildStatus(loginFailed(healthy()), thai('2026-10-14T19:00'), SCHEDULED);
   assert.equal(evening.verdict, 'problem');
   // บรรทัดเดียว "แทน" การไล่รายงาน — บรรทัดของวันที่ล้มเพราะ login อย่างเดียวไม่นับซ้ำเป็นปัญหา (code review ใบ 02)
   assert.equal(evening.problems.length, 1, evening.problems.join('\n'));
-  assert.match(evening.problems[0]!, /^FoodStory login ไม่สำเร็จ[^\n]*ERROR_ZERO_BALANCE[^\n]*Windmill/);
-  assert.match(text(evening), /2026-10-13[^\n]*ล้มเพราะ login 2/);
+  assert.match(evening.problems[0]!, /^FoodStory login failed[^\n]*ERROR_ZERO_BALANCE[^\n]*Windmill/);
+  assert.match(text(evening), /2026-10-13[^\n]*failed because of login 2/);
   // ตัวบอกภายในไม่หลุดไปให้คนอ่าน
-  assert.doesNotMatch(renderStatus(evening), /login ล้มทั้งรอบ|exporter:login-failed/);
+  assert.doesNotMatch(renderStatus(evening), /login ล้มทั้งรอบ|login failed for the whole round|exporter:login-failed/);
   const en = evening.notes.problems.filter((n) => /login failed/.test(n));
   assert.equal(en.length, 1, evening.notes.problems.join('\n'));
   assert.match(en[0]!, /^FoodStory login failed — แก้ reCAPTCHA อัตโนมัติไม่สำเร็จ: ERROR_ZERO_BALANCE — [^\n]*Windmill/);
@@ -243,7 +243,7 @@ test('🔴 FoodStory login ล้ม (รันตามเวลา): บรร
 
 test('FoodStory login ล้ม (พนักงานกด): บรรทัดเดียวบอกเหตุผล ให้ดับเบิลคลิกใหม่ · รายงานล้มแบบอื่นไม่มีบรรทัด login', () => {
   const r = buildStatus(loginFailed(healthy()), thai('2026-10-14T19:00'), SETUP);
-  assert.match(r.problems.join('\n'), /FoodStory login ไม่สำเร็จ[^\n]*ERROR_ZERO_BALANCE[^\n]*ดับเบิลคลิกใหม่/);
+  assert.match(r.problems.join('\n'), /FoodStory login failed[^\n]*ERROR_ZERO_BALANCE[^\n]*double-click again/);
   const s = healthy();
   const other = buildStatus({ ...s, foodstoryDaily: replace(s.foodstoryDaily, folder('2026-10-13', { perDay: { ...ALL_FS, pay: ['failed', 'x'] }, pictures: PICS_FS })) }, thai('2026-10-14T19:00'), SCHEDULED);
   assert.doesNotMatch(`${text(other)}\n${notesOf(other)}`, /login/);
@@ -257,8 +257,8 @@ test('🔴 สิ่งที่ต้องทำ: ยังไม่ตั้�
   assert.match(unset.actions.join('\n'), /DISCORD_WEBHOOK_URL/);
   // ตั้งวันเริ่มใช้งานย้อนไปวันที่ 1 แต่คลังมีตั้งแต่วันที่ 8 — HotelTime ขาด 1–7 (7 วัน) รอบเดียวเติม 3 → เกิน 4
   const backlog = buildStatus(s, EVENING_14, { ...SETUP, goLive: '2026-10-01' });
-  assert.match(backlog.actions.join('\n'), /HotelTime[^\n]*ขาดอีก 4 วัน/);
-  assert.match(backlog.actions.join('\n'), /FoodStory[^\n]*ขาดอีก 4 วัน/);
+  assert.match(backlog.actions.join('\n'), /HotelTime[^\n]*is 4 days of data behind/);
+  assert.match(backlog.actions.join('\n'), /FoodStory[^\n]*is 4 days of data behind/);
 });
 
 test('🔴 คลังที่มีรอบรูปแบบเดิม (ช่วงเหลื่อม 3 วัน, ดึงวันนั้นเอง) อ่านได้ไม่ล้ม — แสดงเป็นประวัติ ไม่นับเป็นขาด/ล้ม ก่อนวันเริ่มใช้งาน', () => {
@@ -266,7 +266,7 @@ test('🔴 คลังที่มีรอบรูปแบบเดิม (�
   const old = folder('2026-10-07', { sameDay: { postings: 'data', invoices: ['failed', 'Timeout'] }, pictures: PICS_HT });
   const r = buildStatus({ ...s, hoteltime: [old, ...s.hoteltime] }, EVENING_14, SETUP, { windowDays: 8 });
   assert.equal(r.verdict, 'ok', text(r));
-  assert.match(text(r), /2026-10-07[^\n]*รูปแบบเดิม[^\n]*ประวัติ/);
+  assert.match(text(r), /2026-10-07[^\n]*old-format[^\n]*history/);
   // ไม่ตั้งวันเริ่มใช้งาน: วันแรกที่มีผลแบบใหม่เป็นจุดเริ่ม — วันก่อนหน้านั้นเป็นประวัติ ไม่ใช่ "ยังไม่ได้ดึง"
   const fresh = buildStatus({ ...s, hoteltime: [old, ...s.hoteltime.filter((f) => f.day >= '2026-10-12')] }, EVENING_14, { ...SETUP, goLive: null }, { windowDays: 8 });
   assert.deepEqual(fresh.problems, [], text(fresh));
@@ -276,13 +276,13 @@ test('🔴 snapshot ปิดงวดแยกจากรายงาน snaps
   const s = healthy();
   const sep30 = folder('2026-09-30', { closes: { 'trial-balance': ['failed', 'Timeout'] } });
   const r = buildStatus({ ...s, hoteltime: [sep30, ...s.hoteltime] }, thai('2026-10-03T20:00'), { ...SETUP, goLive: '2026-09-01' });
-  assert.match(r.problems.join('\n'), /snapshot ปิดงวด[^\n]*2026-09[^\n]*trial-balance[^\n]*2026-10-07/);
+  assert.match(r.problems.join('\n'), /period-close snapshot[^\n]*2026-09[^\n]*trial-balance[^\n]*2026-10-07/);
   const ht = r.sites.find((x) => x.site === 'hoteltime')!;
   assert.deepEqual(ht.days.find((d) => d.day === '2026-09-30')!.pictures!.failed, []);
   assert.deepEqual(ht.closes.map((c) => [c.periodEnd, c.failed.map((f) => f.report)]), [['2026-09-30', ['trial-balance']]]);
   const done = buildStatus({ ...s, hoteltime: [folder('2026-09-30', { closes: { 'trial-balance': 'data' } }), ...s.hoteltime] },
     thai('2026-10-03T20:00'), { ...SETUP, goLive: '2026-09-01' });
-  assert.match(text(done), /snapshot ปิดงวด[^\n]*2026-09[^\n]*ครบ 1\/1/);
+  assert.match(text(done), /period-close snapshot[^\n]*2026-09[^\n]*complete 1\/1/);
 });
 
 test('🔴 --json: ต่อ Site × วันของข้อมูล มีรายชื่อว่าง/ล้ม/ยังไม่ได้ดึง และ snapshot หาย — โครงสร้างที่ใบ 08 ใช้สร้างข้อความ Discord', () => {
@@ -302,7 +302,7 @@ test('FoodStory รายเดือนของเดือนที่แล�
   const noMonth = { ...s, foodstoryMonthly: [] };
   const early = buildStatus(noMonth, thai('2026-10-04T10:00'), SETUP);
   assert.doesNotMatch(early.actions.join('\n'), /2026-09/);
-  assert.match(text(early), /ยังไม่ได้ดึงรายเดือนของ 2026-09/);
+  assert.match(text(early), /monthly reports of 2026-09/);
   assert.match(buildStatus(noMonth, thai('2026-10-14T10:00'), SETUP).actions.join('\n'), /2026-09/);
   assert.equal(buildStatus({ ...s, foodstoryMonthly: [month('2026-09', 2)] }, EVENING_14, SETUP).verdict, 'problem');
 });
@@ -319,11 +319,11 @@ test('ยังไม่เคยมีรอบ HotelTime เลย = ปัญ
   assert.match(none.problems.join('\n'), /Windmill/);
   const s = healthy();
   const running = buildStatus({ ...s, hoteltime: replace(s.hoteltime, { day: '2026-10-14', record: 'running' }) }, thai('2026-10-14T13:00'), SETUP);
-  assert.match(text(running), /กำลังรัน/);
+  assert.match(text(running), /running/);
   assert.equal(running.verdict, 'ok', text(running));
   const bad = buildStatus({ ...s, hoteltime: replace(s.hoteltime, { day: '2026-10-11', record: 'unreadable' }), foodstoryMonthly: [{ ...month('2026-09'), state: 'unreadable' }] },
     EVENING_14, SETUP);
-  assert.equal(bad.problems.filter((p) => /อ่านไม่ได้/.test(p)).length, 2);
+  assert.equal(bad.problems.filter((p) => /cannot be read/.test(p)).length, 2);
 });
 
 test('มีทั้งปัญหาและสิ่งที่ต้องทำ: บรรทัดสุดท้ายต้องเป็น ✘ (คนอ่านแค่บรรทัดท้ายต้องไม่พลาดปัญหา)', () => {
@@ -369,7 +369,7 @@ test('exporter status กับคลังปลอม: แคตตาล็�
 
   await writeFolder(dataDir, 'hoteltime', { day: '2026-10-12', record: 'unreadable' });
   const shaped = status(dataDir, '2026-10-14T20:00', env);
-  assert.match(shaped.out, /2026-10-12[\s\S]*อ่านไม่ได้/);
+  assert.match(shaped.out, /2026-10-12[\s\S]*cannot be read/);
   assert.doesNotMatch(shaped.out, /TypeError|at .*\.ts:/);
 });
 
@@ -393,7 +393,7 @@ test('🔴 --json: ทุกวันและทุกงวดมี level + n
   const failing = { ...s, hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: { ...ALL_HT, postings: ['failed', 'x'] }, pictures: PICS_HT })) };
   const afternoon = buildStatus(failing, thai('2026-10-14T16:00'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
   assert.equal(afternoon.level, 'wait');
-  assert.match(afternoon.note, /เก็บตก/);
+  assert.match(afternoon.note, /catch-up/);
   const evening = buildStatus(failing, thai('2026-10-14T19:00'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
   assert.equal(evening.level, 'problem');
   const fs = buildStatus({ ...s, foodstoryDaily: s.foodstoryDaily.filter((f) => f.day <= '2026-10-10') }, EVENING_14, SETUP).sites[1]!;
@@ -405,13 +405,13 @@ test('🔴 FoodStory กดวันนี้แล้วแต่ยังข�
   // กดวันนี้ (14) ได้ snapshot ของวันนี้ + วันที่ 13 แต่วันที่ 9–12 ยังขาด
   const fs = [folder('2026-10-08', { perDay: ALL_FS }), { ...folder('2026-10-13', { perDay: ALL_FS }) }, folder('2026-10-14', { pictures: PICS_FS })];
   const r = buildStatus({ ...s, foodstoryDaily: fs }, EVENING_14, SETUP);
-  assert.doesNotMatch(r.actions.join('\n'), /ยังไม่ได้กดวันนี้/);
-  assert.match(r.actions.join('\n'), /กดวันนี้แล้วแต่ยังมีวันที่ขาด/);
+  assert.doesNotMatch(r.actions.join('\n'), /not run today yet/);
+  assert.match(r.actions.join('\n'), /ran today but some days are still missing/);
 });
 
 test('🔴 วันเริ่มใช้งานอยู่หลังวันนี้ = สิ่งที่ต้องทำ (พิมพ์ผิด? ยังไม่ดึงรายงานตามวันเลย) · ตั้งผิดรูปแบบ = สิ่งที่ต้องทำ บอกค่าที่อ่านไม่ออก', () => {
   const future = buildStatus(healthy(), EVENING_14, { ...SETUP, goLive: '2027-01-01' });
-  assert.match(future.actions.join('\n'), /2027-01-01[^\n]*หลังวันนี้/);
+  assert.match(future.actions.join('\n'), /2027-01-01[^\n]*after today/);
   const typo = buildStatus(healthy(), EVENING_14, { ...SETUP, goLive: null, goLiveError: 'EXPORTER_GO_LIVE ต้องเป็นวันที่จริง — ได้มา "2026-13-01"' });
   assert.match(typo.actions.join('\n'), /2026-13-01/);
   assert.equal(typo.setup.goLiveError !== undefined, true);
@@ -423,7 +423,7 @@ test('🔴 snapshot ปิดงวดที่ถึงกำหนดแต่
   const morning = buildStatus(s, thai('2026-10-01T10:00'), setup).sites[0]!.closes;
   assert.deepEqual(morning.map((c) => [c.periodEnd, c.level, c.missing]), [['2026-09-30', 'wait', ['trial-balance']]]);
   const later = buildStatus(s, thai('2026-10-02T20:00'), setup);
-  assert.match(later.problems.join('\n'), /snapshot ปิดงวดเดือน 2026-09[^\n]*trial-balance[^\n]*2026-10-07/);
+  assert.match(later.problems.join('\n'), /period-close snapshot of month 2026-09[^\n]*trial-balance[^\n]*2026-10-07/);
 });
 
 test('ข้ามปี: 2027-01-02 — ข้อมูลวันที่ 1 ม.ค. ถึงกำหนด · snapshot ปิดงวดของ ธ.ค. และปี 2026 อยู่ในโฟลเดอร์ 2026-12-31 · รายเดือนที่ต้องมีคือ 2026-12', () => {
@@ -433,16 +433,16 @@ test('ข้ามปี: 2027-01-02 — ข้อมูลวันที่ 1 
     foodstoryMonthly: [],
   };
   const r = buildStatus(s, thai('2027-01-02T20:00'), { ...SETUP, goLive: '2026-12-31' });
-  assert.match(text(r), /เมื่อวาน 2027-01-01[^\n]*มีข้อมูล 2/);
-  assert.match(text(r), /snapshot ปิดงวดเดือน 2026-12[^\n]*ครบ 1\/1/);
-  assert.match(text(r), /snapshot ปิดงวดปี 2026[^\n]*ครบ 1\/1/);
-  assert.match(text(r), /ยังไม่ได้ดึงรายเดือนของ 2026-12/); // ก่อนวันที่ 5 = แสดงเฉย ๆ
+  assert.match(text(r), /yesterday 2027-01-01[^\n]*with data 2/);
+  assert.match(text(r), /period-close snapshot of month 2026-12[^\n]*complete 1\/1/);
+  assert.match(text(r), /period-close snapshot of year 2026[^\n]*complete 1\/1/);
+  assert.match(text(r), /monthly reports of 2026-12/); // ก่อนวันที่ 5 = แสดงเฉย ๆ
 });
 
 test('โฟลเดอร์ของวันที่ผ่านมาที่ไม่มีบันทึกผล (รอบตายกลางทาง) = ปัญหา · HotelTime', () => {
   const s = healthy();
   const r = buildStatus({ ...s, hoteltime: replace(s.hoteltime, { day: '2026-10-10', record: 'running' }) }, EVENING_14, SETUP);
-  assert.match(r.problems.join('\n'), /2026-10-10[^\n]*ไม่จบ/);
+  assert.match(r.problems.join('\n'), /2026-10-10[^\n]*did not finish/);
 });
 
 test('🔴 คลังรอบรูปแบบเดิมจริง (ไฟล์ CSV, ช่วงเหลื่อม 3 วัน, runs ว่างของ ticket 11, ใบที่ไม่อยู่ในแคตตาล็อก) อ่านได้ไม่ล้ม — เป็นประวัติ', () => {
@@ -459,7 +459,7 @@ test('🔴 คลังรอบรูปแบบเดิมจริง (ไ�
   };
   const s = healthy();
   const r = buildStatus({ ...s, hoteltime: [csvEra, ...s.hoteltime] }, thai('2026-10-10T20:00'), { ...SETUP, goLive: '2026-10-08' });
-  assert.match(text(r), /2026-10-05[^\n]*รูปแบบเดิม[^\n]*ประวัติ/);
+  assert.match(text(r), /2026-10-05[^\n]*old-format[^\n]*history/);
   assert.doesNotMatch(r.problems.join('\n'), /2026-10-05|retired-report/);
 });
 
@@ -471,7 +471,7 @@ test('🔴 snapshot ปิดงวดแบบรายงานตามวั
   assert.equal(close('2026-10-01T19:00').level, 'problem');
   assert.equal(close('2026-10-03T10:00').level, 'problem');
   const lost = buildStatus(s, thai('2026-10-09T10:00'), setup);
-  assert.match(lost.problems.join('\n'), /snapshot ปิดงวดเดือน 2026-09[^\n]*หายถาวร/);
+  assert.match(lost.problems.join('\n'), /period-close snapshot of month 2026-09[^\n]*lost for good/);
 });
 
 // ticket 06 ของ exporter-upload-to-uploader: backlog ของขาอัปโหลด — `opts.uploadBacklog` เป็น optional โดยตั้งใจ
@@ -481,7 +481,7 @@ test('ไม่ใส่ uploadBacklog เลย (เรียกแบบเด
   const withOpt = buildStatus(healthy(), EVENING_14, SETUP, {});
   const withoutOpt = buildStatus(healthy(), EVENING_14, SETUP);
   assert.deepEqual(withOpt, withoutOpt);
-  assert.doesNotMatch(text(withOpt), /อัปโหลด/);
+  assert.doesNotMatch(text(withOpt), /Upload leg/);
 });
 
 test('uploadBacklog: ไม่มีไฟล์ค้างเลยทั้งสอง site → section บอกว่าไม่มีไฟล์ค้าง ไม่กระทบ verdict', () => {
@@ -492,8 +492,8 @@ test('uploadBacklog: ไม่มีไฟล์ค้างเลยทั้�
     ],
   });
   assert.equal(r.verdict, 'ok');
-  assert.match(text(r), /HotelTime: ไม่มีไฟล์ค้าง/);
-  assert.match(text(r), /FoodStory: ไม่มีไฟล์ค้าง/);
+  assert.match(text(r), /HotelTime: no file waiting/);
+  assert.match(text(r), /FoodStory: no file waiting/);
 });
 
 test('uploadBacklog: มีไฟล์รอส่ง/ว่างเฉย ๆ (ไม่ผิดปกติ) → โชว์ตัวเลขแยกกัน แต่ไม่ดึง verdict ให้แย่ลง', () => {
@@ -505,7 +505,7 @@ test('uploadBacklog: มีไฟล์รอส่ง/ว่างเฉย ๆ
   });
   assert.equal(r.verdict, 'ok');
   assert.deepEqual([r.problems, r.actions], [[], []]);
-  assert.match(text(r), /HotelTime: รอส่ง 5[^\n]*ว่าง-ยังไม่ประกาศ 3/);
+  assert.match(text(r), /HotelTime: waiting to be sent 5[^\n]*empty, not announced 3/);
 });
 
 test('uploadBacklog: ไฟล์ค้างถาวร (stuck) → เป็นปัญหา (ปนไปที่ verdict) แยกตัวเลขจากรอส่งชัดเจน', () => {
@@ -516,8 +516,8 @@ test('uploadBacklog: ไฟล์ค้างถาวร (stuck) → เป็�
     ],
   });
   assert.equal(r.verdict, 'problem');
-  assert.match(r.problems.join('\n'), /HotelTime[^\n]*ค้างถาวร 1/);
-  assert.match(text(r), /รอส่ง 2[^\n]*ค้างถาวร 1/); // ตัวเลขแยกกัน ไม่ปนเป็นก้อนเดียว
+  assert.match(r.problems.join('\n'), /HotelTime[^\n]*stuck for good 1/);
+  assert.match(text(r), /waiting to be sent 2[^\n]*stuck for good 1/); // ตัวเลขแยกกัน ไม่ปนเป็นก้อนเดียว
 });
 
 test('uploadBacklog: ไฟล์ถูกบล็อกเพราะ as_of ย้อนหลัง (ไม่มี stuck) → เป็นสิ่งที่ต้องทำ ไม่ใช่ปัญหาหนักสุด', () => {
@@ -528,7 +528,7 @@ test('uploadBacklog: ไฟล์ถูกบล็อกเพราะ as_of �
     ],
   });
   assert.equal(r.verdict, 'action');
-  assert.match(r.actions.join('\n'), /HotelTime[^\n]*บล็อก\(as_of\) 2[^\n]*คุยกับทีม uploader/);
+  assert.match(r.actions.join('\n'), /HotelTime[^\n]*blocked \(as_of\) 2[^\n]*talk to the uploader team/);
 });
 
 // ── ADR-0011: snapshot ที่ถ่ายซ้ำรอบเย็น ──
@@ -545,14 +545,14 @@ test('snapshot ถ่ายซ้ำรอบเย็นล้ม (รอบเ
   }, EVENING_14, WITH_REFRESH_SETUP);
   assert.equal(bad.verdict, 'ok', text(bad));
   assert.deepEqual(bad.problems, []);
-  assert.match(text(bad), /2026-10-14[^\n]*snapshot ครบ 2\/2[^\n]*ถ่ายซ้ำรอบเย็นล้ม 1 \(arrivals\)/);
+  assert.match(text(bad), /2026-10-14[^\n]*snapshot complete 2\/2[^\n]*evening re-take failed 1 \(arrivals\)/);
 
   const good = buildStatus({
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-14', { pictures: { ...PICS_HT, 'arrivals@refresh': 'data' } })),
   }, EVENING_14, WITH_REFRESH_SETUP);
   assert.equal(good.verdict, 'ok', text(good));
-  assert.match(text(good), /2026-10-14[^\n]*snapshot ครบ 2\/2/);
+  assert.match(text(good), /2026-10-14[^\n]*snapshot complete 2\/2/);
 });
 
 // review ความปลอดภัย: รอบเย็นที่ล้มทั้งรอบ (login/รหัสผ่านเปลี่ยน/เบราว์เซอร์พัง) ต้องไม่ถูกลดระดับเป็นแค่ info — ล้มบางใบ = info · ล้มทุกใบ = ปัญหา
@@ -577,7 +577,7 @@ test('extra round 23:00 failed for some reports = not a problem, only said in th
   }, EVENING_14, WITH_REFRESH_SETUP);
   assert.equal(r.verdict, 'ok', text(r));
   assert.deepEqual(r.problems, []);
-  assert.match(text(r), /2026-10-14[^\n]*snapshot ครบ 2\/2[^\n]*ถ่ายซ้ำรอบ 23:00 ล้ม 1 \(arrivals\)/);
+  assert.match(text(r), /2026-10-14[^\n]*snapshot complete 2\/2[^\n]*23:00 re-take failed 1 \(arrivals\)/);
 });
 
 test('🔴 an extra round where every report failed (login/browser) = problem, even though the noon snapshots are fine', () => {
@@ -598,9 +598,9 @@ test('the rounds are judged separately: slot 23 half failed and slot 06 all ok s
     })),
   }, EVENING_14, WITH_REFRESH_SETUP);
   assert.equal(r.verdict, 'ok', text(r));
-  assert.match(text(r), /ถ่ายซ้ำรอบเย็นล้ม 1 \(arrivals\)/);
-  assert.match(text(r), /ถ่ายซ้ำรอบ 23:00 ล้ม 1 \(arrivals\)/);
-  assert.doesNotMatch(text(r), /ถ่ายซ้ำรอบ 06:00/);
+  assert.match(text(r), /evening re-take failed 1 \(arrivals\)/);
+  assert.match(text(r), /23:00 re-take failed 1 \(arrivals\)/);
+  assert.doesNotMatch(text(r), /06:00 re-take/);
 });
 
 test('a slot-only run does not make the day look like the noon round ran (lastRunDay ignores it); a normal run does', () => {
@@ -619,7 +619,7 @@ test('รอบดึง: snapshot ของวัน = ฉบับรอบ 23
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { 'arrivals@round-23': 'data', 'trial-balance@round-23': 'data' } })),
   }, EVENING_14, SETUP);
   assert.equal(r.verdict, 'ok', text(r));
-  assert.match(text(r), /2026-10-13[^\n]*snapshot ครบ 2\/2/);
+  assert.match(text(r), /2026-10-13[^\n]*snapshot complete 2\/2/);
 });
 
 test('🔴 รอบ 23:00 ล้มบางรายงาน = วันนั้นไม่มี snapshot ของรายงานนั้น และสถานะบอกชื่อชัด (ไม่ใช่ครบ)', () => {
@@ -628,8 +628,8 @@ test('🔴 รอบ 23:00 ล้มบางรายงาน = วันน�
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { 'arrivals@round-23': ['failed', 'Timeout'], 'trial-balance@round-23': 'data' } })),
   }, EVENING_14, SETUP);
-  assert.match(text(r), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ได้ 1\/2[^\n]*arrivals — Timeout/);
-  assert.doesNotMatch(text(r), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ครบ/);
+  assert.match(text(r), /2026-10-13[^\n]*per-day 3[^\n]*snapshot got 1\/2[^\n]*arrivals — Timeout/);
+  assert.doesNotMatch(text(r), /2026-10-13[^\n]*per-day 3[^\n]*snapshot complete/);
 });
 
 test('รอบดึงอื่น (04–20) ล้มบางรายงานเป็นข้อมูลเสริม ไม่ใช่ปัญหา · ล้มทุกใบ = ปัญหา · รอบ 23 ที่ครบไม่เบิ้ลใน N/N', () => {
@@ -640,7 +640,7 @@ test('รอบดึงอื่น (04–20) ล้มบางรายงา
   }, EVENING_14, SETUP);
   const some = withRound({ 'arrivals@round-12': ['failed', 'Timeout'], 'trial-balance@round-12': 'data' });
   assert.equal(some.verdict, 'ok', text(some));
-  assert.match(text(some), /2026-10-14[^\n]*snapshot ครบ 2\/2[^\n]*ถ่ายซ้ำรอบ 12:00 ล้ม 1 \(arrivals\)/);
+  assert.match(text(some), /2026-10-14[^\n]*snapshot complete 2\/2[^\n]*12:00 re-take failed 1 \(arrivals\)/);
   const all = withRound({ 'arrivals@round-16': ['failed', 'Timeout'], 'trial-balance@round-16': ['failed', 'Timeout'] });
   assert.equal(all.verdict, 'problem', text(all));
 });
@@ -651,13 +651,13 @@ test('per-day: ผลต่อรอบ (@round-HH ของวันนี้, 
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: {}, sameDay: { 'postings@round-12': 'data', 'invoices@round-12': 'data', 'cancelled@round-12': 'data' }, pictures: PICS_HT })),
   }, EVENING_14, SETUP);
-  assert.match(text(onlyRounds), /2026-10-13[^\n]*ยังไม่ได้ดึง 3/);
+  assert.match(text(onlyRounds), /2026-10-13[^\n]*not fetched 3/);
   const redoFailed = buildStatus({
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: { ...ALL_HT, 'postings@redo-12': ['failed', 'Timeout'] }, pictures: PICS_HT })),
   }, EVENING_14, SETUP);
   assert.equal(redoFailed.verdict, 'ok', text(redoFailed));
-  assert.match(text(redoFailed), /2026-10-13[^\n]*มีข้อมูล 2/);
+  assert.match(text(redoFailed), /2026-10-13[^\n]*with data 2/);
 });
 
 test('id เดิม (@refresh, @refresh-06, @refresh-23, @period-close) ในโฟลเดอร์ย้อนหลังยังอ่านได้ ไม่ขึ้นเป็นขาด — คู่กับผลรอบดึงในวันอื่น', () => {
@@ -678,12 +678,12 @@ test('🔴 ฉบับรอบ 23:00 ชนะ id ปกติเมื่อ�
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { arrivals: ['failed', 'Timeout'], 'trial-balance': 'data', 'arrivals@round-23': 'data' } })),
   }, EVENING_14, SETUP);
-  assert.match(text(failedLegacyOkRound), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ครบ 2\/2/);
+  assert.match(text(failedLegacyOkRound), /2026-10-13[^\n]*per-day 3[^\n]*snapshot complete 2\/2/);
   const okLegacyFailedRound = buildStatus({
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { arrivals: 'data', 'trial-balance': 'data', 'arrivals@round-23': ['failed', 'Timeout'] } })),
   }, EVENING_14, SETUP);
-  assert.match(text(okLegacyFailedRound), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ได้ 1\/2/);
+  assert.match(text(okLegacyFailedRound), /2026-10-13[^\n]*per-day 3[^\n]*snapshot got 1\/2/);
 });
 
 test('🔴 วันนี้ก่อนรอบ 23:00: snapshot ของรอบก่อนหน้า (ล่าสุดของแต่ละรายงาน) นับเป็นที่ถ่ายแล้ว ไม่ขึ้น "ยังไม่ได้ถ่าย" ทั้งบ่าย', () => {
@@ -693,13 +693,13 @@ test('🔴 วันนี้ก่อนรอบ 23:00: snapshot ของร�
     hoteltime: replace(s.hoteltime, folder('2026-10-14', { pictures: { 'arrivals@round-08': 'data', 'trial-balance@round-08': 'data', 'arrivals@round-12': 'data' } })),
   }, thai('2026-10-14T14:00'), SETUP);
   assert.equal(afternoon.verdict, 'ok', text(afternoon));
-  assert.match(text(afternoon), /วันนี้ 2026-10-14[^\n]*snapshot ครบ 2\/2/);
+  assert.match(text(afternoon), /today 2026-10-14[^\n]*snapshot complete 2\/2/);
   // วันที่ผ่านไปแล้ว ไม่มีรอบ 23:00 = ไม่ครบ (snapshot ย้อนไม่ได้)
   const past = buildStatus({
     ...s,
     hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: ALL_HT, pictures: { 'arrivals@round-12': 'data', 'trial-balance@round-12': 'data' } })),
   }, EVENING_14, SETUP);
-  assert.match(text(past), /2026-10-13[^\n]*ตามวัน 3[^\n]*snapshot ได้ 0\/2/);
+  assert.match(text(past), /2026-10-13[^\n]*per-day 3[^\n]*snapshot got 0\/2/);
 });
 
 // ── รอบที่ไม่มีผลเลย (27–28/11/2026: Windmill ไม่สั่งรัน → ไม่มี _run.json ไม่มี Discord · status เห็นแค่ "0/N" ของฉบับ 23:00) ──
@@ -720,8 +720,8 @@ test('🔴 รอบที่เปิดอยู่แต่ไม่มีผ
   assert.deepEqual(dayOf(r, '2026-10-13').pictures?.roundsMissed, ['16', '20', '23']);
   assert.deepEqual(dayOf(r, '2026-10-13').pictures?.roundsRan, ['08', '12']);
   assert.equal(dayOf(r, '2026-10-13').level, 'problem');
-  assert.match(text(r), /2026-10-13[^\n]*snapshot ฉบับสิ้นวัน \(รอบ 23:00\) ไม่มี · มีผลรอบ 08, 12 · 16, 20, 23 ไม่มีผล/);
-  assert.match(text(r), /2026-10-13[^\n]*รอบที่ควรรันไม่มีผล[^\n]*HOTELTIME_ROUNDS/);
+  assert.match(text(r), /2026-10-13[^\n]*end-of-day snapshot \(23:00 round\) missing · rounds with a result 08, 12 · 16, 20, 23 left no result/);
+  assert.match(text(r), /2026-10-13[^\n]*a round that should have run left no result[^\n]*HOTELTIME_ROUNDS/);
   assert.deepEqual(dayOf(r, '2026-10-12').pictures?.roundsMissed, []); // ครบ
   // วันนี้ 20:05: รอบ 16 พ้นหน้าต่าง (16–18) ไม่มีผล = ขาด · รอบ 20 ยังอยู่ในหน้าต่าง (20–22) · รอบ 23 ยังไม่ถึง
   assert.deepEqual(dayOf(r, '2026-10-14').pictures?.roundsMissed, ['16']);
@@ -742,7 +742,7 @@ test('รอบที่ปิดไว้ใน HOTELTIME_ROUNDS ไม่ถ�
 test('รอบขาดของวันที่เก่ากว่าเมื่อวาน = บอกเฉย ๆ (ย้อนถ่ายไม่ได้) ไม่ใช่ปัญหา', () => {
   const r = buildStatus(withRounds({ '2026-10-12': ['08', '12', '16', '20', '23'], '2026-10-13': ['08', '12'] }), thai('2026-10-16T09:00'), ROUNDED);
   assert.equal(dayOf(r, '2026-10-13').level, 'info');
-  assert.match(dayOf(r, '2026-10-13').note, /ย้อนถ่ายไม่ได้/);
+  assert.match(dayOf(r, '2026-10-13').note, /cannot be taken again/);
 });
 
 test('readSetupValues อ่าน HOTELTIME_ROUNDS: ไม่ตั้ง = ค่าเริ่ม · ตั้ง = ตามนั้น · ผิดรูปแบบ = ไม่ตรวจ (ไม่โยน)', () => {
@@ -762,21 +762,21 @@ const lineOf = (r: ReturnType<typeof buildStatus>, day: string) => text(r).split
 test('failures caused by DNS collapse into one count; the raw error text and the report names are not repeated', () => {
   const r = buildStatus(withPerDay({ postings: ['failed', DNS_TEXT], invoices: ['failed', DNS_TEXT], cancelled: ['failed', DNS_TEXT] }), EVENING_14, SETUP);
   const line = lineOf(r, '2026-10-13');
-  assert.match(line, /ล้มเพราะ DNS 3/);
+  assert.match(line, /failed because of DNS 3/);
   assert.doesNotMatch(line, /ERR_NAME_NOT_RESOLVED/);
-  assert.doesNotMatch(line, /ล้ม 3 \(/);
+  assert.doesNotMatch(line, /failed 3 \(/);
 });
 
 test('a mixed day shows the infrastructure failures as a count and keeps the other failures as before', () => {
   const r = buildStatus(withPerDay({ postings: ['failed', DNS_TEXT], invoices: ['failed', DNS_TEXT], cancelled: ['failed', 'Timeout 60000ms exceeded'] }), EVENING_14, SETUP);
   const line = lineOf(r, '2026-10-13');
-  assert.match(line, /ล้ม 1 \(cancelled — Timeout 60000ms exceeded\)/);
-  assert.match(line, /ล้มเพราะ DNS 2/);
+  assert.match(line, /failed 1 \(cancelled — Timeout 60000ms exceeded\)/);
+  assert.match(line, /failed because of DNS 2/);
 });
 
 test('connection problems read as a network count', () => {
   const r = buildStatus(withPerDay({ postings: ['failed', 'page.goto: net::ERR_CONNECTION_TIMED_OUT at https://th07.hoteltime.com/'], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
-  assert.match(lineOf(r, '2026-10-13'), /ล้มเพราะเครือข่าย 1/);
+  assert.match(lineOf(r, '2026-10-13'), /failed because of the network 1/);
 });
 
 test('a failure with a recorded errorKind uses it, even when the text alone would not say what it is', () => {
@@ -785,7 +785,7 @@ test('a failure with a recorded errorKind uses it, even when the text alone woul
   assert.ok(typeof day.record === 'object');
   (day.record.reports as Record<string, unknown>)['postings'] = { ...(day.record.reports['postings'] as object), errorKind: 'network' };
   const r = buildStatus(s, EVENING_14, SETUP);
-  assert.match(lineOf(r, '2026-10-13'), /ล้มเพราะเครือข่าย 1/);
+  assert.match(lineOf(r, '2026-10-13'), /failed because of the network 1/);
 });
 
 test('the failed report in the JSON view carries its errorKind (recorded, or worked out from the text for old files)', () => {
@@ -796,7 +796,7 @@ test('the failed report in the JSON view carries its errorKind (recorded, or wor
 
 test('failures that are neither dns nor network keep today\'s wording (names and the first error line)', () => {
   const r = buildStatus(withPerDay({ postings: ['failed', 'Timeout 60000ms exceeded'], invoices: 'data', cancelled: 'empty' }), EVENING_14, SETUP);
-  assert.match(lineOf(r, '2026-10-13'), /ล้ม 1 \(postings — Timeout 60000ms exceeded\)/);
+  assert.match(lineOf(r, '2026-10-13'), /failed 1 \(postings — Timeout 60000ms exceeded\)/);
 });
 
 // A close that waits for a staff press is a flag on the view, not a Thai sentence that other code searches for (ticket 08 of run-record v2).

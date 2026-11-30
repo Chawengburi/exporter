@@ -681,13 +681,13 @@ export async function postDiscord(
         // ไม่ใช่ JSON
       }
       failure = {
-        message: `Discord ตอบ HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`,
+        message: `Discord answered HTTP ${res.status}${body ? ` — ${body.slice(0, 200)}` : ''}`,
         retryAfterMs: typeof retryAfter === 'number' ? retryAfter * 1000 : null,
         retryable: res.status === 429 || res.status >= 500,
       };
     } catch (err) {
       const cause = err instanceof Error ? `${err.message}${err.cause instanceof Error ? ` (${err.cause.message})` : ''}` : String(err);
-      failure = { message: `ส่ง Discord ไม่ได้ — ${cause}`, retryAfterMs: null, retryable: true };
+      failure = { message: `could not send to Discord — ${cause}`, retryAfterMs: null, retryable: true };
     }
     if (!failure.retryable || attempt >= retries) throw new DiscordError(redact(failure.message));
     const wait = Math.min(failure.retryAfterMs ?? RETRY_WAIT_MS[attempt] ?? RETRY_WAIT_MS.at(-1)!, MAX_RETRY_WAIT_MS);
