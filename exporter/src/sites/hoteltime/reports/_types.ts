@@ -86,10 +86,10 @@ export type Report = {
    */
   readonly rowCapFatal?: boolean;
   /**
-   * A blank export (no data row at all) counts as an **empty** day instead of a failure — for month-to-date totals whose page shows no result grid (so `hasResults`
-   * cannot see "nothing posted yet", e.g. the 1st of the month before the night audit). Not set = a blank file fails.
+   * Month-to-date totals whose window is [1st .. day D): on day 1 the window is zero-length and HotelTime returns a blank export (nothing to show, and the page has no result
+   * grid for `hasResults` to see it). With this set, a blank file on day 1 of the month counts as an **empty** day; on any other day it still fails. Not set = a blank file fails.
    */
-  readonly blankFileIsEmpty?: boolean;
+  readonly blankFileIsEmptyOnDay1?: boolean;
   /**
    * true = **รายงานล่วงหน้า** (ADR-0015 · CONTEXT.md) — ทำงานเฉพาะในรอบดึงเมื่อเปิดด้วย `HOTELTIME_LOOKAHEAD_DAYS` (หรือสั่งมือ `--report <id> --round HH`) ·
    * ผู้วางแผนอื่นและ `exporter status` ส่วน "snapshot N/N" ไม่เห็น · ประกาศชัดเจน ไม่อนุมานจากฟิลด์อื่น

@@ -50,18 +50,19 @@ function countBlankRows(sheet: Sheet, columns: readonly string[]): number {
 
 /**
  * The downloaded file has no data row at all (a sheet with no rows, or a header only). A VerifyError like before, but its own type so a report that opts in
- * (`Report.blankFileIsEmpty`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
+ * (`Report.blankFileIsEmptyOnDay1`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
  */
 export class BlankFileError extends VerifyError {
   override readonly name = 'BlankFileError';
 }
 
 /**
- * Is a blank export of this report an empty day (not a failure)? Only for reports that opt in (`Report.blankFileIsEmpty`) — month-to-date totals whose page has
- * no result grid, so `hasResults` cannot see "nothing posted yet" before the export. A file with a wrong header still fails the header gate.
+ * Is a blank export of this report for this range an empty day (not a failure)? Only for reports that opt in (`Report.blankFileIsEmptyOnDay1`) and only on day 1 of the
+ * month. Recon 2026-12-01: the Trial balance window is half-open [from, to) — a window whose from and to are the same day (1..1 on the 1st) is zero-length and comes back
+ * blank every time, even for past months (checked Aug–Dec). From day 2 a blank file means days that should be posted are not, or the site broke — that stays a failure.
  */
-export function blankFileAccepted(report: Report): boolean {
-  return report.blankFileIsEmpty === true;
+export function blankFileAccepted(report: Report, range: DateRange): boolean {
+  return report.blankFileIsEmptyOnDay1 === true && range.to.getUTCDate() === 1;
 }
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
