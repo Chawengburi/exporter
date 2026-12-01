@@ -40,6 +40,8 @@ function monthToDateReport(spec: MtdSpec): Report {
     skipDateCoverageCheck: true, // ตัวเลขรวม ไม่มีคอลัมน์วันที่
     chunk: { kind: 'whole', reason: 'the totals of this month up to today — one search' },
     hasRowCap: false, // ตัวเลขรวม สูงสุดราว 80 แถว
+    // no result grid → hasResults cannot see an empty page; when nothing is posted yet (the 1st of the month) HotelTime sends a blank file (recon 2026-12-01) = an empty day
+    ...(spec.grid === null ? { blankFileIsEmpty: true } : {}),
     dateColumn: spec.expectedColumns[0]!,
     filterNote: spec.filterNote,
     dataWindow: monthToDate,

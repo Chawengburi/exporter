@@ -48,6 +48,22 @@ function countBlankRows(sheet: Sheet, columns: readonly string[]): number {
   return sheet.rows.filter((r) => idx.some((i) => (r[i] ?? '').trim() === '')).length;
 }
 
+/**
+ * The downloaded file has no data row at all (a sheet with no rows, or a header only). A VerifyError like before, but its own type so a report that opts in
+ * (`Report.blankFileOkUntilDay`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
+ */
+export class BlankFileError extends VerifyError {
+  override readonly name = 'BlankFileError';
+}
+
+/**
+ * Is a blank export of this report an empty day (not a failure)? Only for reports that opt in (`Report.blankFileIsEmpty`) — month-to-date totals whose page has
+ * no result grid, so `hasResults` cannot see "nothing posted yet" before the export. A file with a wrong header still fails the header gate.
+ */
+export function blankFileAccepted(report: Report): boolean {
+  return report.blankFileIsEmpty === true;
+}
+
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -73,7 +89,7 @@ export function verifyChunk(
   // occupancy-by-nationality-stay-reason · ชีตที่ไม่มีแถวเลยไม่ต้องมีหัวตาราง แต่ทั้งไฟล์ต้องมีอย่างน้อยหนึ่งชีตที่มีแถว
   const sheets = readSheets(filePath); // โยน XlsxError เองพร้อมข้อความที่ใช้ได้
   const sheetsWithRows = sheets.filter((s) => s.header.length > 0);
-  if (sheetsWithRows.length === 0) throw new VerifyError(`no row at all in the sheet: ${filePath}`);
+  if (sheetsWithRows.length === 0) throw new BlankFileError(`no row at all in the sheet: ${filePath}`);
 
   // 1) หัวตารางต้องตรงเป๊ะทุกชีต — ต่างเมื่อไหร่แปลว่ารายงานเปลี่ยน ต้องสำรวจใหม่ก่อนเชื่อข้อมูล
   for (const s of sheetsWithRows) {
@@ -97,7 +113,7 @@ export function verifyChunk(
   // 2) รายงานว่างคือความล้มเหลว ไม่ใช่ผลลัพธ์
   //    (runner ควรกรองก้อนว่างออกด้วย hasResults ตั้งแต่ก่อน export แล้ว มาถึงนี่แปลว่าผิดปกติ)
   if (rowCount === 0) {
-    throw new VerifyError(
+    throw new BlankFileError(
       `the file of range ${formatDMY(range.from)}–${formatDMY(range.to)} has no data row at all\n` +
         `  if this range really should have no data, the runner must skip it before the export, not discover it here`,
     );
