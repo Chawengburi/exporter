@@ -21,6 +21,8 @@ type MtdSpec = {
   readonly searchButton: string;
   /** ตารางผลบนหน้า · null = หน้าไม่แสดงตาราง (Trial balance — ตัดสินจากไฟล์ export) */
   readonly grid: string | null;
+  /** a blank export counts as an empty day (the page has no grid to tell "nothing posted yet" before the export) — set explicitly, confirmed by recon */
+  readonly blankFileIsEmpty?: boolean;
   readonly expectedColumns: readonly string[];
   readonly filterNote: string;
   /** ดรอปดาวน์ที่ตั้งแบบ explicit ให้ตรงค่าตั้งต้นของหน้า (กันค่าตั้งต้นเปลี่ยนเงียบ ๆ) */
@@ -41,7 +43,7 @@ function monthToDateReport(spec: MtdSpec): Report {
     chunk: { kind: 'whole', reason: 'the totals of this month up to today — one search' },
     hasRowCap: false, // ตัวเลขรวม สูงสุดราว 80 แถว
     // no result grid → hasResults cannot see an empty page; when nothing is posted yet (the 1st of the month) HotelTime sends a blank file (recon 2026-12-01) = an empty day
-    ...(spec.grid === null ? { blankFileIsEmpty: true } : {}),
+    ...(spec.blankFileIsEmpty === true ? { blankFileIsEmpty: true } : {}),
     dateColumn: spec.expectedColumns[0]!,
     filterNote: spec.filterNote,
     dataWindow: monthToDate,
@@ -77,6 +79,7 @@ export const trialBalance = monthToDateReport({
   path: 'trialbalance/TrialBalance.aspx',
   searchButton: 'ctl00$pc$btnFind',
   grid: null,
+  blankFileIsEmpty: true,
   filterNote: 'trial balance, this month up to today (home currency THB)',
   selects: [['ctl00$pc$ddlCurrency', 'THB']],
   // คอลัมน์แรกไม่มีชื่อในไฟล์จริง (ชื่อบัญชี)

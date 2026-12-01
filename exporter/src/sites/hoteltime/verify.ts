@@ -50,7 +50,7 @@ function countBlankRows(sheet: Sheet, columns: readonly string[]): number {
 
 /**
  * The downloaded file has no data row at all (a sheet with no rows, or a header only). A VerifyError like before, but its own type so a report that opts in
- * (`Report.blankFileOkUntilDay`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
+ * (`Report.blankFileIsEmpty`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
  */
 export class BlankFileError extends VerifyError {
   override readonly name = 'BlankFileError';
