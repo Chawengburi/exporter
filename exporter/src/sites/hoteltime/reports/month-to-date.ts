@@ -21,6 +21,8 @@ type MtdSpec = {
   readonly searchButton: string;
   /** ตารางผลบนหน้า · null = หน้าไม่แสดงตาราง (Trial balance — ตัดสินจากไฟล์ export) */
   readonly grid: string | null;
+  /** on day 1 the window [1..1] is zero-length and the export is blank — an empty day (explicit opt-in, confirmed by recon 2026-12-01) */
+  readonly blankFileIsEmptyOnDay1?: boolean;
   readonly expectedColumns: readonly string[];
   readonly filterNote: string;
   /** ดรอปดาวน์ที่ตั้งแบบ explicit ให้ตรงค่าตั้งต้นของหน้า (กันค่าตั้งต้นเปลี่ยนเงียบ ๆ) */
@@ -40,6 +42,8 @@ function monthToDateReport(spec: MtdSpec): Report {
     skipDateCoverageCheck: true, // ตัวเลขรวม ไม่มีคอลัมน์วันที่
     chunk: { kind: 'whole', reason: 'the totals of this month up to today — one search' },
     hasRowCap: false, // ตัวเลขรวม สูงสุดราว 80 แถว
+    // no result grid → hasResults cannot see the blank page of the zero-length window on the 1st (recon 2026-12-01)
+    ...(spec.blankFileIsEmptyOnDay1 === true ? { blankFileIsEmptyOnDay1: true } : {}),
     dateColumn: spec.expectedColumns[0]!,
     filterNote: spec.filterNote,
     dataWindow: monthToDate,
@@ -75,6 +79,7 @@ export const trialBalance = monthToDateReport({
   path: 'trialbalance/TrialBalance.aspx',
   searchButton: 'ctl00$pc$btnFind',
   grid: null,
+  blankFileIsEmptyOnDay1: true,
   filterNote: 'trial balance, this month up to today (home currency THB)',
   selects: [['ctl00$pc$ddlCurrency', 'THB']],
   // คอลัมน์แรกไม่มีชื่อในไฟล์จริง (ชื่อบัญชี)
