@@ -16,19 +16,18 @@ import type { Report } from './_types.ts';
 export const summaryStockMovement: Report = {
   id: 'summary_stock_movement',
   label: 'สรุปความเคลื่อนไหวสินค้าในคลัง', // site-text: the report name on the site
-  path: '/th/inventory/summary_stock_movement/',
+  path: '/en/inventory/summary_stock_movement/',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — 315 แถวข้อมูล ตรงกับ "Showing 1 to 315 of 315
   // entries" เป๊ะ — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'สินค้าคงคลัง', 'รหัสวัตถุดิบ', 'ป้ายกำกับ', 'หน่วย', 'ปริมาณก่อนวันที่เริ่มต้น',
-    'เพิ่มจากการรับสินค้าคงคลัง (GR)', 'เพิ่มจากการเติมรวดเร็ว', 'เพิ่มจากนำเข้าสินค้าคงคลัง',
-    'เพิ่มจากการตรวจสอบสินค้า', 'เพิ่มจากยกเลิก Transfer out', 'เพิ่มจากการยกเลิกออเดอร์',
-    'เพิ่มจากการทำลาย', 'เพิ่มจากการคืนสินค้า (TO)', 'รวมจากการเพิ่ม', 'รวมจากการตัดสต็อก',
-    'ลดจาก Transfer out', 'ลดจาก Waste', 'รวมจากการลด', 'ตัดสต็อคเนื่องจากมีการรับสินค้าที่เป็นสูตรใหญ่',
-    'ปริมาณสิ้นสุดวัน', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Inventory Name', 'Code', 'Tag', 'Unit', 'Quantity before the start date', 'Increase from GR - PO',
+    'Increase from Restock now', 'Increase from GR Transfer in', 'Increase from Check stock',
+    'Increase from cancel Transfer out', 'Increase from cancel Order', 'Increase from Void',
+    'Increase from return inventories (TO)', 'Total add', 'Decrease from Cut Stock', 'Decrease from GR Transfer out',
+    'Decrease from Waste', 'Total from reduce', 'cut stock by BOM', 'Quantity after end date', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

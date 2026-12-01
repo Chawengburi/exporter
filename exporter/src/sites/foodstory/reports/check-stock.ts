@@ -14,14 +14,14 @@ import type { Report } from './_types.ts';
 export const checkStock: Report = {
   id: 'check_stock',
   label: 'ตรวจสอบสินค้า', // site-text: the report name on the site
-  path: '/th/inventory/check_stock',
+  path: '/en/inventory/check_stock',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'วันที่ตรวจนับ', 'เวลาตรวจนับ', 'ชื่อ', 'รหัสวัตถุดิบ', 'ป้ายกำกับ', 'หน่วย', 'ราคาต่อหน่วย',
-    'คงเหลือ', 'จำนวนที่ตรวจนับ', 'ค่าคาดเคลื่อน', 'ส่วนต่าง', 'ผู้ตรวจนับ', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Check Date', 'Check Time', 'Name', 'Code', 'Tag', 'Unit', 'Price Per Unit', 'In Stock', 'On Check', 'Threshold',
+    'Difference', 'Check Name', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

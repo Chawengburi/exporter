@@ -27,14 +27,14 @@ import type { Report } from './_types.ts';
 export const costbyproduct: Report = {
   id: 'costbyproduct',
   label: 'ต้นทุนต่อเมนู', // site-text: the report name on the site
-  path: '/th/costbyproduct',
+  path: '/en/costbyproduct',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'รหัสสินค้า', 'ชื่อสินค้า', 'กลุ่ม', 'หมวดสินค้า', 'ต้นทุน ต้นทุนเฉลี่ย x จำนวนการขาย',
-    'ต้นทุน %', 'ราคา', 'กำไร %', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Product Code', 'Product Name', 'Group', 'Category', 'Cost Avg. Cost x Sales Volume', 'Cost %', 'Price',
+    'Margin %', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

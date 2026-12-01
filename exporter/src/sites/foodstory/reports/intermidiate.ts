@@ -16,15 +16,15 @@ import type { Report } from './_types.ts';
 export const intermidiate: Report = {
   id: 'intermidiate',
   label: 'สูตรอาหาร', // site-text: the report name on the site
-  path: '/th/intermidiate',
+  path: '/en/intermidiate',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'ส่วนผสมหลัก', 'ป้ายกำกับส่วนผสมหลัก', 'ราคาส่วนผสมหลัก', 'ส่วนผสมย่อย', 'ราคาส่วนผสมย่อย',
-    'หน่วยของส่วนผสมย่อย', 'ปริมาณแปลงหน่วย', 'ปริมาณที่ใช้ตอนตัดสต็อค', 'หน่วยที่ใช้ตอนตัดสต็อค',
-    'ต้นทุนของส่วนผสมย่อย', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Inventory Name', 'Inventory Tag', 'Inventory Price', 'Sub Inventory', 'Sub Inventory Price',
+    'Sub Inventory Unit', 'Conversion Value', 'Inventory Usage', 'Sub Inventory Usage Unit', 'Sub Inventory Cost',
+    'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

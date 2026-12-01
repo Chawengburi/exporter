@@ -37,7 +37,7 @@ import {
   type Credentials,
 } from './config.ts';
 import { LoginError, login, openSession, type Session } from './session.ts';
-import { RowCapError, rowCapHalves, verifyChunk } from './verify.ts';
+import { BlankFileError, RowCapError, blankFileAccepted, rowCapHalves, verifyChunk } from './verify.ts';
 import {
   assertFormAccepted,
   assertStillLoggedIn,
@@ -171,9 +171,17 @@ async function fetchChunk(
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const fetchedAt = new Date();
 
+  let verdict: ChunkVerdict;
+  try {
+    verdict = verifyChunk(report, range, dest, reportedRowCount);
+  } catch (err) {
+    // day 1 of the month: the month-to-date window is zero-length and HotelTime sends a blank file — an empty day, not a failure (see blankFileAccepted)
+    if (err instanceof BlankFileError && blankFileAccepted(report, range) && (reportedRowCount ?? 0) === 0) return { kind: 'empty', range };
+    throw err;
+  }
   return {
     kind: 'data',
-    verdict: verifyChunk(report, range, dest, reportedRowCount),
+    verdict,
     sourceName: suggestedFilename,
     sha256,
     bytes: bytes.byteLength,

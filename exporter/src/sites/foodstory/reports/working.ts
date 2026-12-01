@@ -15,11 +15,13 @@ import type { Report } from './_types.ts';
 export const working: Report = {
   id: 'working',
   label: 'ชั่วโมงการทำงาน', // site-text: the report name on the site
-  path: '/th/working',
+  path: '/en/working',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['วันที่', 'ชื่อพนักงาน', 'เวลาเข้างาน', 'เวลาออกงาน', 'ชั่วโมงการทำงาน', 'สาขา'], // site-text: the column headers of the site's file
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date', 'Name', 'Clock In', 'Clock Out', 'Working Hours', 'Branch',
+  ], // site-text-end
   headerRowIndex: 1,
 };
