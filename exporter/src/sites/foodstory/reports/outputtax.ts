@@ -22,19 +22,18 @@ import type { Report } from './_types.ts';
 export const outputtax: Report = {
   id: 'outputtax',
   label: 'รายงานภาษีขาย', // site-text: the report name on the site
-  path: '/th/outputtax',
+  path: '/en/outputtax',
   // toolbar C → ปุ่มข้อความ "Export Excel" (มี "Export PDF" คู่กันด้วย แต่ไม่ใช้)
   exportButtonText: 'Export Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-23 — คอลัมน์ B และ G ว่างเปล่าในไฟล์จริง (ไม่ได้ใช้)
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'ใบกำกับภาษี', '', 'POS ID', 'ชื่อผู้ซื้อสินค้า/ผู้รับบริการ',
-    'เลขประจำตัวผู้เสียภาษีอากรของผู้ซื้อสินค้า / ผู้รับบริการ', 'ชื่อสถานประกอบการ', '',
-    'มูลค่าสินค้าหรือบริการ', 'จำนวนภาษีมูลค่าเพิ่ม', 'ค่าจัดส่ง', 'ยอดปัดเศษ', 'รวมสุทธิ', 'หมายเหตุ',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Invoice', '', 'POS ID', 'Customer Name/Client Name', 'Taxpayer Identification No.', 'Restaurant Name', '',
+    'Subtotal', 'VAT', 'Delivery Fee', 'Rouding amount', 'Total', 'Remark',
   ], // site-text-end
   headerRowIndex: 5,
   dataStartRowIndex: 7, // ข้าม row 6 ที่เป็นกล่องลอย ๆ ไม่ใช่ข้อมูล
-  totalRowMarkers: ['รวม'], // site-text: how the site labels a total row
+  totalRowMarkers: ['Total', 'รวม'], // site-text: how the site labels a total row
   // ไฟล์จริงทุกรอบในคลัง (ตรวจ 2026-10-13) มีชีตที่สอง "Full Tax Invoice" — หัวตารางตรงกับ `fulltaxinvoice.expectedColumns`
   // คือตารางของรายงาน fulltaxinvoice ที่ดึงแยกอยู่แล้ว จึงไม่นับเข้ายอดของ outputtax (เทียบกับ Showing N ของหน้านี้ไม่ได้)
   knownExtraSheets: ['Full Tax Invoice'],

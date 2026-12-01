@@ -18,15 +18,14 @@ import type { Report } from './_types.ts';
 export const voucher: Report = {
   id: 'voucher',
   label: 'รายงานการใช้ Voucher', // site-text: the report name on the site
-  path: '/th/voucher',
+  path: '/en/voucher',
   // toolbar B → ปุ่มข้อความ "Excel" เหมือน toolbar A (ปุ่ม "ส่งออกทั้งหมด" ไม่ใช้)
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'วันที่และเวลา', 'หมายเลขใบเสร็จ', 'ยอดสุทธิ', 'มูลค่า Voucher', 'มูลค่าที่ใช้',
-    'มูลค่าคงเหลือหลังใช้ มูลค่า Voucher - มูลค่าที่ใช้', 'ยอดที่ต้องจ่ายเพิ่ม', 'รหัสอ้างอิง',
-    'ปิดบิลโดย', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date & Time', 'Receipt no.', 'Grand Total', 'Voucher Amount', 'Used Amount',
+    'Balance Amount Voucher Amount - Used Amount', 'Additional Paid', 'Ref. Code', 'Bill close by', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

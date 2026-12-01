@@ -15,15 +15,15 @@ import type { Report } from './_types.ts';
 export const employee: Report = {
   id: 'employee',
   label: 'การทำงานของพนักงาน', // site-text: the report name on the site
-  path: '/th/employee',
+  path: '/en/employee',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — 2 แถวข้อมูล ตรงกับ "Showing 1 to 2 of 2 entries"
   // เป๊ะ — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'ชื่อ-นามสกุล', 'แก้ไขโปรโมชั่น', 'แก้ไขรูปแบบโต๊ะ', 'แก้ไขเทมเพลตเมนู', 'เปิดบิล', 'ส่งรายการ',
-    'จ่ายเงิน', 'เปิดบิลอีกครั้ง', 'ยกเลิกรายการ', 'เปิดลิ้นชักด้วยตนเอง', 'รวม', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Name', 'Edit Promotion', 'Edit Layout', 'Edit Template', 'Open Bill', 'Send Order', 'Payment', 'Reopen Bill',
+    'Void', 'Drawer Kick (manual)', 'Total (Before Vat + VAT +  Rouding amount) -  Non-VAT amount', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

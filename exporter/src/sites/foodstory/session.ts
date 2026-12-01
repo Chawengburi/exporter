@@ -29,14 +29,14 @@ export async function openSession(cfg: Config): Promise<Session> {
     ...(cfg.slowMoMs > 0 ? { slowMo: cfg.slowMoMs } : {}),
   });
 
-  const context = await browser.newContext({ viewport: cfg.viewport, acceptDownloads: true });
+  const context = await browser.newContext({ viewport: cfg.viewport, acceptDownloads: true, locale: 'en-US' });
   context.setDefaultTimeout(cfg.timeoutMs);
   context.setDefaultNavigationTimeout(cfg.timeoutMs);
   // stealth เบา ๆ — คู่กับ arg ด้านบน · ตั้งใจใช้ browser config เดียวทั้งสองโหมด (story 12 scope ไว้แค่
   // auto-solve แต่ stealth ราคาถูกและไร้พิษกับ human-wait บน Mac จึงไม่แยก branch openSession)
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    Object.defineProperty(navigator, 'languages', { get: () => ['th-TH', 'th', 'en-US', 'en'] });
+    Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
   });
 
   const page = await context.newPage();

@@ -8,11 +8,13 @@ import type { Report } from './_types.ts';
 export const optionByDate: Report = {
   id: 'option_by_date',
   label: 'การสั่งกลุ่มตัวเลือกตามวัน', // site-text: the report name on the site
-  path: '/th/option_by_date',
+  path: '/en/option_by_date',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['วันที่', 'กลุ่ม', 'หมวดสินค้า', 'ชื่อสินค้า', 'ชื่อตัวเลือก', 'จำนวนการขาย', 'สาขา'], // site-text: the column headers of the site's file
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date', 'Group', 'Category', 'Product Name', 'Option Name', 'Sales Volume', 'Branch',
+  ], // site-text-end
   headerRowIndex: 1,
 };

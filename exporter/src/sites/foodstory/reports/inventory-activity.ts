@@ -13,11 +13,13 @@ import type { Report } from './_types.ts';
 export const inventoryActivity: Report = {
   id: 'activity',
   label: 'การทำรายการ', // site-text: the report name on the site
-  path: '/th/inventory/activity',
+  path: '/en/inventory/activity',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['วันที่', 'เวลา', 'เหตุการณ์', 'ผู้ลงบันทึก', 'หมายเหตุ', 'สาขา'], // site-text: the column headers of the site's file
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date', 'Time', 'Activity', 'Staff Record', 'Remarks', 'Branch',
+  ], // site-text-end
   headerRowIndex: 1,
 };

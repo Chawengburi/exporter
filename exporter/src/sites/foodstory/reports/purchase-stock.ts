@@ -14,11 +14,13 @@ import type { Report } from './_types.ts';
 export const purchaseStock: Report = {
   id: 'purchase_stock',
   label: 'การจัดซื้อเข้าคลัง', // site-text: the report name on the site
-  path: '/th/inventory/purchase_stock',
+  path: '/en/inventory/purchase_stock',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: ['วันที่', 'สถานะ', 'ผู้จัดจำหน่าย', 'PR', 'PO', 'GR', 'สาขา', 'search_text'], // site-text: the column headers of the site's file
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date', 'Status', 'Supplier', 'PR', 'PO', 'GR', 'Branch', 'search_text',
+  ], // site-text-end
   headerRowIndex: 1,
 };
