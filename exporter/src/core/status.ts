@@ -192,6 +192,9 @@ const SCHEDULED_NOON_DEADLINE_MIN = 15 * 60; // รอบเที่ยงใ�
 export const SCHEDULED_CATCHUP_DONE_MIN = 18 * 60 + 30;
 const SCHEDULE = '12:00 · catch-up 15:00/18:00';
 const SCHEDULED_TITLE = `(runs by itself every day ${SCHEDULE})`;
+/** HotelTime title: in rounds mode (ADR-0014) it runs in the enabled rounds, not once a day at noon — the noon schedule is only the legacy regime (`HOTELTIME_ROUNDS=off`) */
+const hoteltimeTitle = (rounds: readonly RoundHour[] | undefined): string =>
+  rounds !== undefined && rounds.length > 0 ? `(runs by itself in rounds ${rounds.join(' · ')})` : SCHEDULED_TITLE;
 const RETRY_BY_HAND = 'double-click again; if it still fails, tell the administrator';
 const MONTHLY_DUE_DAY = 5;
 const NAMES_SHOWN = 6;
@@ -681,8 +684,12 @@ function loginFailureLine(view: SiteView, out: SectionBuilder): void {
   const detail = f.detail.split('\n')[0] ?? '';
   // คำอังกฤษไป Discord — ไม่ใส่ลิงก์ localhost ของ Windmill (เปิดจากนอกเครื่องไม่ได้ เหมือนคำอังกฤษบรรทัดอื่น)
   const [local, discord] = view.mode === 'auto'
-    ? [`the next round (${SCHEDULE}) retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
-      'the next run (12:00 · catch-up 15:00/18:00) retries by itself — if it keeps failing check Windmill and the 2captcha balance']
+    ? view.site === 'hoteltime'
+      // HotelTime runs in rounds (every few hours) — no fixed noon schedule to name here, and no 2captcha (login by password)
+      ? [`the next round retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS}`,
+        'the next round retries by itself — if it keeps failing check Windmill']
+      : [`the next round (${SCHEDULE}) retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
+        'the next run (12:00 · catch-up 15:00/18:00) retries by itself — if it keeps failing check Windmill and the 2captcha balance']
     : [RETRY_BY_HAND, 'double-click again — if it keeps failing tell the admin'];
   out.add(f.level, `${name} login failed — ${detail} — ${local}`, `${name} login failed — ${detail} — ${discord}`);
 }
@@ -809,7 +816,7 @@ export function buildStatus(
     return { title, lines: out.lines };
   };
   const sections = [
-    section(`HotelTime ${SCHEDULED_TITLE} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
+    section(`HotelTime ${hoteltimeTitle(setup.rounds)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
     section(`FoodStory daily ${foodstoryScheduled ? SCHEDULED_TITLE : '(pressed by hand)'} — per data day`, (out) => foodstoryDailySection(foodstory, now, out)),
     section('FoodStory monthly', (out) => foodstoryMonthlySection(snapshot.foodstoryMonthly, now, out, foodstoryScheduled)),
     section('Settings of this machine', (out) => setupSection(setup, now, out)),
