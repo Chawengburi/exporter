@@ -306,12 +306,17 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judge
  * 18:30 = รอ หลังจากนั้นและวันต่อ ๆ ไป = ปัญหา (รอบรายวันยังลองซ้ำเองถึง `retryUntil`) · FoodStory ล้ม = ปัญหา (กดซ้ำ) ยังไม่มีใครกด = รวมในบรรทัด "กด" ·
  * พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" ให้คนเห็นว่าหายจริง (แสดงอยู่ในช่วงที่ดู)
  */
-export function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Clock): Judged {
+export function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Clock, firstCloseRound?: RoundHour): Judged {
   if (c.failed.length === 0 && c.missing.length === 0) return { level: 'ok', note: '' };
   if (now.today > c.retryUntil) return { level: 'problem', note: `lost for good — the retry window (until ${c.retryUntil}) is over` };
   const untried = c.failed.length === 0 && c.ok === 0;
   if (mode === 'manual') {
     return untried ? { level: 'info', note: `the next press takes it (possible until ${c.retryUntil})`, waitsForPress: true } : { level: 'problem', note: `press again until ${c.retryUntil}; after that it is lost for good` };
+  }
+  if (firstCloseRound !== undefined) {
+    // extraction rounds (ADR-0014): the first enabled round after 04 is the first that plans a period-close · every later round retries it
+    if (now.today === addDaysISO(c.periodEnd, 1) && untried && now.minutes < ROUND_WINDOW[firstCloseRound].to * 60) return { level: 'wait', note: `waiting for the ${firstCloseRound}:00 round` };
+    return { level: 'problem', note: `the extraction rounds retry it by themselves (every round after the first one) until ${c.retryUntil}; after that it is lost for good — if it still fails, see that day's _summary.txt` };
   }
   if (now.today === addDaysISO(c.periodEnd, 1)) {
     if (untried && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: 'waiting for the noon round (12:00)' };
@@ -421,11 +426,12 @@ function siteView(
     if (view !== null) days.push({ ...view, ...dayLevel(view, mode, now) });
   }
 
+  const firstCloseRound = rounds?.filter((h) => h !== '04').sort()[0];
   const plan = planDailyRun({ now: at, reports: catalog, state: rawState, goLive });
   // an extra snapshot round (ADR-0013) records only `@refresh-<HH>` ids — it must not make a day look like "the noon round ran"
   const slotOnly = (r: { readonly reports: readonly string[] }) => r.reports.length > 0 && r.reports.every((id) => parseRefreshId(id)?.slot != null);
   const lastRunDay = readable.flatMap((f) => f.record.runs.filter((r) => !slotOnly(r)).map((r) => thaiDateOf(r.startedAt) ?? '')).sort().at(-1) || null;
-  const closes = closesOf(readable, catalog, rawState, plan.periodCloses, now.today, windowDays).map((c) => ({ ...c, ...closeLevel(c, mode, now) }));
+  const closes = closesOf(readable, catalog, rawState, plan.periodCloses, now.today, windowDays).map((c) => ({ ...c, ...closeLevel(c, mode, now, firstCloseRound) }));
   // login ล้มทั้งรอบ (ใบ 02): ตัดสินระดับจากกติกาเวลาเดิมก่อน แล้วบรรทัด login บรรทัดเดียวเล่าแทน — วัน/งวดที่ล้มเพราะ login อย่างเดียวไม่นับซ้ำเป็นปัญหา
   const loginFailure = loginFailureOf(days, closes);
   const withoutLogin = (failed: readonly FailedReport[]) => failed.filter((f) => !isLoginFailureReason(f.error));
@@ -441,7 +447,7 @@ function siteView(
         pictures: d.pictures && { ...d.pictures, failed: withoutLogin(d.pictures.failed) },
       }, mode, now)),
     })),
-    closes: closes.map((c) => (!hasLoginFailure(c.failed) ? c : { ...c, ...excusingLogin(closeLevel({ ...c, failed: withoutLogin(c.failed) }, mode, now)) })),
+    closes: closes.map((c) => (!hasLoginFailure(c.failed) ? c : { ...c, ...excusingLogin(closeLevel({ ...c, failed: withoutLogin(c.failed) }, mode, now, firstCloseRound)) })),
     backlogDays: goLive === null ? 0 : plan.backlogDays,
     lastRunDay,
     daysSinceLastRun: lastRunDay === null ? null : daysBetween(lastRunDay, now.today),

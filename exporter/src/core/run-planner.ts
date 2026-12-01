@@ -291,6 +291,13 @@ export const PERIOD_CLOSE_WINDOW_DAYS = 7;
 export const CATCH_UP_CAP_DAYS = 3;
 
 /**
+ * snapshot ปิดงวดสูงสุดต่อรอบ — แต่ละใบ ≈ 177 วินาที (ADR-0009) และ timeout ของ job บน Windmill คือ 15 นาที · ปิดงวดสิ้นปีมีหลายใบ (เดือน 6 + ปี) ถ้าใส่ทั้งหมดรอบเดียว
+ * รอบอาจถูกตัดก่อนบันทึกผล แล้วทุกรอบถัดไปก็ถูกตัดเหมือนเดิม · ปิดงวดแทนที่ไม่ได้ (ต่างจาก snapshot ของวันนี้ที่รอบถัดไปถ่ายใหม่) จึงถ่ายก่อนและจำกัดจำนวน ·
+ * 2 ใบ × วันละ 5 รอบ × 7 วัน เกินพอสำหรับทุกใบ
+ */
+export const PERIOD_CLOSE_CAP_PER_ROUND = 2;
+
+/**
  * เวลาไทยที่วันของข้อมูล "เมื่อวาน" จบครบทุกรายงาน — รายงานยกเลิกของ HotelTime ตัดวันตาม UTC (spec 02 §6) วันของเมื่อวานจึงจบตอน 07:00 ไทย
  * ก่อนเวลานี้รายงานตามวันยังไม่ถึงกำหนด ไม่งั้นรอบที่รันตอนเช้ามืดจะบันทึกว่าวันนั้นเสร็จทั้งที่ยังขาดรายการช่วง 00:00–06:59
  */
@@ -335,17 +342,7 @@ export function planDailyRun(input: {
   const taken = missing.slice(0, input.cap ?? CATCH_UP_CAP_DAYS);
   // snapshot ปิดงวดของงวดที่จบล่าสุดที่ยังไม่มี — ภายใน PERIOD_CLOSE_WINDOW_DAYS วันแรกของงวดถัดไป (วันที่ 1 พลาดหรือล้มก็ลองรอบถัดไป) ·
   // ไม่ย้อนไปงวดที่จบก่อนวันเริ่มใช้งาน
-  const periodCloses: PlannedItem[] = [];
-  const failingCloses: string[] = [];
-  for (const r of input.reports) {
-    if (r.family !== 'picture' || r.period === undefined || r.period === 'none') continue;
-    const end = lastClosedPeriodEnd(today, r.period);
-    if (!closeStillDue(end, today) || (goLive !== null && end < goLive)) continue;
-    const status = input.state.get(stateKey(periodCloseId(r.id), end));
-    if (isDone(status)) continue;
-    periodCloses.push({ report: r.id, day: end });
-    if (status === 'failed') failingCloses.push(`${r.id}@${end}`);
-  }
+  const { periodCloses, failingCloses } = planPeriodCloses(input.reports, input.state, today, goLive);
   // ถ่ายซ้ำ: ถึงชั่วโมงที่ขอ + snapshot ปกติของวันนี้สำเร็จแล้ว (ยังไม่สำเร็จ = รอบนี้ถ่ายใหม่อยู่แล้ว ไม่ถ่ายสองใบ) + ผลถ่ายซ้ำของวันนี้ยังไม่สำเร็จ
   const hour = thaiClock(input.now).hour;
   const refreshes = input.reports
@@ -365,6 +362,27 @@ export function planDailyRun(input: {
     goLiveInFuture: goLive !== null && goLive > today,
     failingCloses,
   };
+}
+
+/**
+ * snapshot ปิดงวดที่ยังต้องถ่าย ณ `today` — ใช้ร่วมกันทั้ง `planDailyRun` (รอบรายวันเดิม) และ `planRound` (รอบดึงทุก 4 ชั่วโมง) · ไม่ย้อนไปงวดที่จบก่อนวันเริ่มใช้งาน ·
+ * `failingCloses` = ที่ลองแล้วล้ม (ต้องบอก เพราะพ้นช่วงแล้วหายถาวร)
+ */
+export function planPeriodCloses(
+  reports: readonly PlannedReport[], state: StoreState, today: string, goLive: string | null,
+): { readonly periodCloses: readonly PlannedItem[]; readonly failingCloses: readonly string[] } {
+  const periodCloses: PlannedItem[] = [];
+  const failingCloses: string[] = [];
+  for (const r of reports) {
+    if (r.family !== 'picture' || r.period === undefined || r.period === 'none') continue;
+    const end = lastClosedPeriodEnd(today, r.period);
+    if (!closeStillDue(end, today) || (goLive !== null && end < goLive)) continue;
+    const status = state.get(stateKey(periodCloseId(r.id), end));
+    if (isDone(status)) continue;
+    periodCloses.push({ report: r.id, day: end });
+    if (status === 'failed') failingCloses.push(`${r.id}@${end}`);
+  }
+  return { periodCloses, failingCloses };
 }
 
 /** วันสุดท้ายที่รอบรายวันยังถ่าย/ลองถ่าย snapshot ปิดงวดของงวดที่จบวันที่ `end` — พ้นแล้วหายถาวร (`exporter status` ใช้กติกาเดียวกัน) */
@@ -505,6 +523,11 @@ export function parseGoLive(raw: string | undefined): { readonly goLive: string 
   return { goLive: v };
 }
 
+/** คำเตือนของ snapshot ปิดงวดที่ล้ม (`<รายงาน>@<วันสุดท้ายของงวด>`) — ใช้ทั้งรอบรายวันและรอบดึง */
+export function failingCloseWarning(close: string): string {
+  return `period-close snapshot ${close} is not done — retried every round within the first ${PERIOD_CLOSE_WINDOW_DAYS} days of the next period; after that there will be no period-close snapshot for it`;
+}
+
 /** คำเตือนของแผนรอบรายวัน — ภาษาคนอ่าน ใช้ทั้งบนจอ ใน JSON และใน `_run.json` / `_summary.txt` */
 export function planWarnings(plan: DailyPlan, goLive: string | null, site: { readonly dateOption: boolean }): string[] {
   const out: string[] = [];
@@ -521,14 +544,14 @@ export function planWarnings(plan: DailyPlan, goLive: string | null, site: { rea
         'e.g. EXPORTER_GO_LIVE=2026-10-20',
     );
   }
-  for (const c of plan.failingCloses) {
-    out.push(`period-close snapshot ${c} is not done — retried every round within the first ${PERIOD_CLOSE_WINDOW_DAYS} days of the next period; after that there will be no period-close snapshot for it`);
-  }
+  for (const c of plan.failingCloses) out.push(failingCloseWarning(c));
   if (plan.goLiveInFuture) {
     out.push(`go-live date (EXPORTER_GO_LIVE=${goLive}) has not arrived — no per-day report is pulled yet · if it is a typo, fix it in exporter/.env`);
   }
   return out;
 }
+
+const capCloses = (c: ReturnType<typeof planPeriodCloses>) => ({ periodCloses: c.periodCloses.slice(0, PERIOD_CLOSE_CAP_PER_ROUND), failingCloses: c.failingCloses });
 
 /** แผนของรอบดึงหนึ่งรอบ (ADR-0014) — `run:false` = ไม่รัน ไม่ login */
 export type RoundPlan = {
@@ -542,6 +565,9 @@ export type RoundPlan = {
   readonly redoYesterday: readonly PlannedItem[];
   /** เก็บตกวันที่ per-day ยังขาด (สถานะ id ปกติ · cap · เก่า→ใหม่) */
   readonly catchUp: readonly PlannedItem[];
+  /** snapshot ปิดงวดที่ยังไม่สำเร็จ (สถานะ id `<รายงาน>@period-close` ที่วันสุดท้ายของงวด) — ตั้งแต่รอบ 08 ของวันที่ 1 ถึงวันที่ 7 ของงวดถัดไป · รอบ 04 ไม่มี (วันสุดท้ายของงวดยังไม่ถึง 07:00) */
+  readonly periodCloses: readonly PlannedItem[];
+  readonly failingCloses: readonly string[];
   readonly backlogDays: number;
 };
 
@@ -551,7 +577,7 @@ export const REDO_YESTERDAY_ROUNDS: readonly RoundHour[] = ['08', '12'];
 /**
  * แผนของ **รอบดึง** (ADR-0014): snapshot ครบชุด + per-day ของวันนี้ทุกรอบ + เก็บตกวัน per-day ที่ขาด (cap) · รอบ 08/12 เพิ่มดึงซ้ำของเมื่อวาน ·
  * รอบ 04 ไม่มีเมื่อวาน (ยังไม่ถึง `PER_DAY_DUE_HOUR` · `lastDueDay` กติกาเดียวกับ `exporter status`) · ผลต่อรอบอยู่ใต้ `roundId` จึงรอบเดียวกันที่สำเร็จแล้ว
- * ไม่ทำซ้ำ (cron สำรอง +30 นาที) แต่รอบถัดไปดึงของวันนี้ใหม่ · ไม่รวม snapshot ปิดงวด (ยังเป็นของ `planDailyRun`)
+ * ไม่ทำซ้ำ (cron สำรอง +30 นาที) แต่รอบถัดไปดึงของวันนี้ใหม่ · รวม snapshot ปิดงวดที่ยังไม่สำเร็จตั้งแต่รอบ 08 (`planPeriodCloses` · ช่วงลองซ้ำเดียวกับ `planDailyRun`) — ก่อนหน้านี้ตกหล่นเพราะรอบไม่วางแผนให้เลย
  */
 export function planRound(input: {
   readonly now: Date;
@@ -563,7 +589,7 @@ export function planRound(input: {
   readonly cap?: number;
 }): RoundPlan {
   const gate = gateRound(input);
-  if (!gate.run) return { run: false, reason: gate.reason, today: [], pictures: [], redoYesterday: [], catchUp: [], backlogDays: 0 };
+  if (!gate.run) return { run: false, reason: gate.reason, today: [], pictures: [], redoYesterday: [], catchUp: [], periodCloses: [], failingCloses: [], backlogDays: 0 };
   const today = formatISO(thaiToday(input.now));
   const yesterday = addDaysISO(today, -1);
   const ownPending = (r: PlannedReport, day: string) => !isDone(input.state.get(stateKey(roundId(r.id, input.round), day)));
@@ -591,6 +617,7 @@ export function planRound(input: {
     pictures: input.reports.filter((r) => r.family === 'picture' && ownPending(r, today)).map((r) => ({ report: r.id, day: today })),
     redoYesterday: redo,
     catchUp,
+    ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : capCloses(planPeriodCloses(input.reports, input.state, today, input.goLive ?? null))),
     backlogDays: missing.length - taken.length,
   };
 }

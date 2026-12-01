@@ -24,7 +24,7 @@ import { loginFailureReason } from '../../core/failure-kind.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { EMPTY_RANGES_CAP, exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
 import {
-  PlanError, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, SNAPSHOT_SLOTS, SLOT_WINDOW, daysToRead, isSnapshotSlot, periodCloseId, planBaselineRun, planDailyRun, planSnapshotSlot, refreshId, planDateRun, planWarnings,
+  PlanError, type RoundHour, type RoundPlan, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, SNAPSHOT_SLOTS, SLOT_WINDOW, daysToRead, isSnapshotSlot, periodCloseId, failingCloseWarning, planBaselineRun, planDailyRun, planSnapshotSlot, refreshId, planDateRun, planWarnings,
   slotRefreshId, storeStateFrom, withLookahead, type WorkPlan,
 } from '../../core/run-planner.ts';
 import { createRedactor, redactError, type Redactor } from '../../core/redact.ts';
@@ -861,6 +861,20 @@ async function runSnapshotSlot(opts: ExportOptions, cfg: Config, requested: read
  * ไบต์ต่างแทนชื่อเดิม = ฉบับเก่าไป `_superseded/` · ไบต์เหมือนเดิมไม่สร้างงานซ้ำ (ticket 01) · `daily/latest` ขยับทุกรอบที่เขียนไฟล์ลงโฟลเดอร์วันนี้
  * · ออกทันทีโดยไม่ login ถ้ารอบไม่ได้เปิดใน `HOTELTIME_ROUNDS` หรือนอกหน้าต่างเวลา หรือไม่มีงาน
  */
+/**
+ * The jobs of one extraction round, in the order they run (period-close first: it cannot be redone later, today's snapshots are taken again by the next round) — each with the id its result is recorded under. A period-close item records under
+ * `<report>@period-close` and carries the `periodClose` flag (the job then asks for the last day of the closed period and the file is named for it).
+ */
+export function roundItems(plan: RoundPlan, round: RoundHour): { report: string; day: string; recordId: string; periodClose?: true }[] {
+  return [
+    ...plan.periodCloses.map((i) => ({ ...i, recordId: periodCloseId(i.report), periodClose: true as const })),
+    ...plan.catchUp.map((i) => ({ ...i, recordId: i.report })),
+    ...plan.redoYesterday.map((i) => ({ ...i, recordId: redoId(i.report, round) })),
+    ...plan.today.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
+    ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
+  ];
+}
+
 async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promise<number> {
   const round = opts.round!;
   if (!isRoundHour(round)) throw new ConfigError(`--round must be one of ${ROUND_HOURS.join(', ')} — got ${JSON.stringify(round)}`);
@@ -902,15 +916,9 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
   // ครั้งแรกของรอบนี้ในวันนี้ = ยังไม่มีผลต่อรอบ (`@round-<HH>`) ในโฟลเดอร์ของวันนี้ก่อนรอบนี้ — retry :30 ไม่ใช่ครั้งแรก (ใช้ตัดสินว่าจะส่งสรุป Discord ซ้ำไหม)
   const firstRun = !Object.keys(folders.find((f) => f.day === today)?.record.reports ?? {}).some((id) => parseRoundId(id)?.round === round);
   const plan = manual === undefined ? planRound({ now, round, enabled: cfg.rounds, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive }) : null;
+  if (plan !== null) warnings.push(...plan.failingCloses.map(failingCloseWarning));
   if (!opts.json) for (const w of warnings) console.error(chalk.yellow(`⚠ ${w}`));
-  const items = plan === null
-    ? [{ report: manual!.id, day: today, recordId: roundId(manual!.id, round) }]
-    : [
-        ...plan.catchUp.map((i) => ({ ...i, recordId: i.report })),
-        ...plan.redoYesterday.map((i) => ({ ...i, recordId: redoId(i.report, round) })),
-        ...plan.today.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
-        ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
-      ];
+  const items = plan === null ? [{ report: manual!.id, day: today, recordId: roundId(manual!.id, round) }] : roundItems(plan, round);
   if (items.length === 0) return nothing('nothing_to_do', `round ${round} of ${today}: nothing left to take — every report of this round is done`);
 
   // a scheduled round (not a hand-picked arrival-ahead run) first checks that the site can be reached at all
@@ -953,7 +961,10 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
       const startedAt = new Date();
       const result = await runReports(
         ctx, outDir,
-        items.filter((i) => i.day === day).map((i) => ({ report: REPORT_BY_ID.get(i.report)!, job: oneDayJob(date, 'daily', { uploadRound: { hour: round, today } }), recordId: i.recordId })),
+        items.filter((i) => i.day === day).map((i) => {
+          const periodClose = 'periodClose' in i;
+          return { report: REPORT_BY_ID.get(i.report)!, job: oneDayJob(date, 'daily', { periodClose, uploadRound: { hour: round, today } }), periodClose, recordId: i.recordId };
+        }),
         true,
         { first: total.done.length + total.failed.length, total: items.length },
         sessions,

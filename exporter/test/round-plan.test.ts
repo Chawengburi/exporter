@@ -139,3 +139,75 @@ test('shouldSendRoundSummary: รอบ 12/23 เท่านั้น · คร
   assert.equal(shouldSendRoundSummary({ ...ok, firstRun: false, total: 3, failed: 0 }), true); // retry ที่ซ่อมสำเร็จ
   assert.equal(shouldSendRoundSummary({ ...ok, total: 0, failed: 0 }), false); // ไม่มีงานจริง
 });
+
+/** period-close in the rounds (2026-12-01 incident: rounds never planned it, the November close was only taken by hand on 12-01) */
+const WITH_CLOSE: readonly PlannedReport[] = [
+  ...REPORTS,
+  { id: 'manager-summary', family: 'picture', period: 'month' },
+  { id: 'reservation-stats-month', family: 'picture', period: 'year' },
+];
+const closePlan = (round: RoundHour, day: string, hhmm: string, state: StoreState = new Map(), goLive: string | null = null) =>
+  planRound({ now: thai(hhmm, day), round, enabled: ROUND_HOURS, reports: WITH_CLOSE, state, goLive });
+
+test('period-close: round 08 of the 1st plans the closed month; the 04 round does not (the last day is not due before 07:00)', () => {
+  assert.deepEqual(days(closePlan('08', '2026-12-01', '08:05').periodCloses), ['manager-summary@2026-11-30']);
+  assert.deepEqual(closePlan('04', '2026-12-01', '04:05').periodCloses, []);
+});
+
+test('period-close: a year-end close also plans the year report; done ones drop out', () => {
+  assert.deepEqual(days(closePlan('12', '2027-01-01', '12:05').periodCloses), ['manager-summary@2026-12-31', 'reservation-stats-month@2026-12-31']);
+  const done = store(['manager-summary@period-close@2026-12-31', 'data'], ['reservation-stats-month@period-close@2026-12-31', 'empty']);
+  assert.deepEqual(closePlan('12', '2027-01-01', '12:05', done).periodCloses, []);
+});
+
+test('period-close: a failed attempt is retried by the later rounds until the 7th day, then never', () => {
+  const failed = store(['manager-summary@period-close@2026-11-30', 'failed']);
+  assert.deepEqual(days(closePlan('16', '2026-12-05', '16:05', failed).periodCloses), ['manager-summary@2026-11-30']);
+  assert.deepEqual(closePlan('16', '2026-12-05', '16:05', failed).failingCloses, ['manager-summary@2026-11-30']);
+  assert.deepEqual(days(closePlan('20', '2026-12-07', '20:05', failed).periodCloses), ['manager-summary@2026-11-30']);
+  assert.deepEqual(closePlan('08', '2026-12-08', '08:05', failed).periodCloses, []);
+});
+
+test('period-close: a month that ended before go-live is not taken', () => {
+  assert.deepEqual(closePlan('08', '2026-12-01', '08:05', new Map(), '2026-12-01').periodCloses, []);
+});
+
+test('period-close: a round outside its window plans nothing', () => {
+  const p = closePlan('08', '2026-12-01', '13:00');
+  assert.equal(p.run, false);
+  assert.deepEqual(p.periodCloses, []);
+});
+
+test('period-close: a failing close gets the same warning text the daily plan gives', async () => {
+  const { failingCloseWarning } = await import('../src/core/run-planner.ts');
+  const p = closePlan('12', '2026-12-02', '12:05', store(['manager-summary@period-close@2026-11-30', 'failed']));
+  assert.match(failingCloseWarning(p.failingCloses[0]!), /manager-summary@2026-11-30 is not done/);
+});
+
+test('roundItems: a period-close item records under <report>@period-close and carries the flag; the other items do not', async () => {
+  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
+  const p = closePlan('12', '2026-12-01', '12:05');
+  const items = roundItems(p, '12');
+  const close = items.filter((i) => 'periodClose' in i);
+  assert.deepEqual(close.map((i) => `${i.report}@${i.day}=${i.recordId}`), ['manager-summary@2026-11-30=manager-summary@period-close']);
+  assert.equal(close[0]!.periodClose, true);
+  // the snapshot of today keeps its own round id, so the close never overwrites it
+  assert.equal(items.find((i) => i.report === 'manager-summary' && i.day === '2026-12-01')?.recordId, roundId('manager-summary', '12'));
+  assert.equal(items.filter((i) => !('periodClose' in i)).every((i) => !i.recordId.endsWith('@period-close')), true);
+});
+
+test('roundItems: no period-close items on round 04', async () => {
+  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
+  assert.deepEqual(roundItems(closePlan('04', '2026-12-01', '04:05'), '04').filter((i) => 'periodClose' in i), []);
+});
+
+test('period-close: at most PERIOD_CLOSE_CAP_PER_ROUND per round (Windmill timeout), the rest wait for the next round — and they run first', async () => {
+  const { PERIOD_CLOSE_CAP_PER_ROUND } = await import('../src/core/run-planner.ts');
+  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
+  const many: readonly PlannedReport[] = [...REPORTS, ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, family: 'picture' as const, period: 'month' as const }))];
+  const p = planRound({ now: thai('08:05', '2026-12-01'), round: '08', enabled: ROUND_HOURS, reports: many, state: new Map(), goLive: null });
+  assert.equal(p.periodCloses.length, PERIOD_CLOSE_CAP_PER_ROUND);
+  assert.equal(roundItems(p, '08')[0]!.periodClose, true);
+  const next = planRound({ now: thai('12:05', '2026-12-01'), round: '12', enabled: ROUND_HOURS, reports: many, state: store(...p.periodCloses.map((c) => [`${c.report}@period-close@${c.day}`, 'data'] as [string, 'data'])), goLive: null });
+  assert.deepEqual(days(next.periodCloses), ['c@2026-11-30', 'd@2026-11-30']);
+});
