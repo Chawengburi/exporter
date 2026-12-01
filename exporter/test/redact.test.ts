@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRedactor, redactError } from '../src/core/redact.ts';
+import { NO_REASON_TEXT, createRedactor, errorText, reasonLine, redactError } from '../src/core/redact.ts';
 
 test('กรองรหัสผ่านออกจากข้อความ', () => {
   const redact = createRedactor(['hunter2secret']);
@@ -47,4 +47,34 @@ test('redactError กรองความลับที่ติดมาก�
 test('redactError รับค่าที่ไม่ใช่ Error ได้', () => {
   const redact = createRedactor(['topsecretvalue']);
   assert.equal(redactError('boom topsecretvalue', redact), 'boom «redacted»');
+});
+
+// An error with an empty message used to leave "failed — " with no reason in status, _summary.txt and Discord
+test('errorText: an error with no message says what it is instead of leaving the reason empty', () => {
+  assert.match(errorText(new Error()).split('\n')[0]!, /^Error with no message/);
+  const named = new Error('');
+  named.name = 'TimeoutError';
+  assert.match(errorText(named).split('\n')[0]!, /^TimeoutError with no message/);
+});
+
+test('errorText: uses the code, the cause and the first sub-error when there is no message', () => {
+  const withCode = Object.assign(new Error(), { code: 'ECONNRESET' });
+  assert.match(errorText(withCode).split('\n')[0]!, /code ECONNRESET/);
+  const withCause = new Error('', { cause: new Error('getaddrinfo ENOTFOUND host') });
+  assert.match(errorText(withCause).split('\n')[0]!, /caused by: getaddrinfo ENOTFOUND host/);
+  const agg = new AggregateError([new Error(''), new Error('connect ETIMEDOUT 1.2.3.4:443')], '');
+  assert.match(errorText(agg).split('\n')[0]!, /caused by: connect ETIMEDOUT/);
+});
+
+test('errorText: a normal error keeps its stack; a non-Error is its text; an empty thrown value is named', () => {
+  const e = new Error('boom');
+  assert.equal(errorText(e), e.stack);
+  assert.equal(errorText('plain'), 'plain');
+  assert.equal(errorText(''), NO_REASON_TEXT);
+});
+
+test('reasonLine: first line that says something; a record that already holds an empty reason still reads fine', () => {
+  assert.equal(reasonLine('\n  \n  TimeoutError: x\n at y'), 'TimeoutError: x');
+  assert.equal(reasonLine(''), NO_REASON_TEXT);
+  assert.equal(reasonLine('\n'), NO_REASON_TEXT);
 });
