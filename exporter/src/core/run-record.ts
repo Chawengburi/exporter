@@ -4,6 +4,7 @@ import type { RunKind } from './order.ts';
 import { thaiClock } from './thai-time.ts';
 import { SITE_LABEL, type SiteId } from './placement.ts';
 import { classifyFailure, dominantKind, type ErrorKind } from './failure-kind.ts';
+import { reasonLine } from './redact.ts';
 import { PERIOD_CLOSE_SUFFIX } from './run-planner.ts';
 
 /**
@@ -303,7 +304,7 @@ function renderSummary(record: RunRecord): string {
       const retry = r.attempts > 1 ? `  (${r.attempts} attempts)` : '';
       lines.push(`✔ ${r.report.padEnd(width)}  ${String(r.rows).padStart(6)} rows  ${span}${retry}`);
     } else {
-      const firstLine = r.error.split('\n')[0] ?? '';
+      const firstLine = reasonLine(r.error);
       lines.push(`✘ ${r.report.padEnd(width)}  failed (${r.attempts} attempts): ${firstLine}`);
       if (r.previousOk !== undefined) {
         lines.push(`  ${' '.repeat(width)}  the file that passed in an earlier run (${localTime(r.previousOk.finishedAt)}, ${r.previousOk.rows} rows) is still there`);

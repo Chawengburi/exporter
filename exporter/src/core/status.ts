@@ -9,6 +9,7 @@ import {
   CATCH_UP_CAP_DAYS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, parseRounds, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
+import { reasonLine } from './redact.ts';
 import { isInfraKind, kindOfFailure, type ErrorKind } from './failure-kind.ts';
 import { isLoginFailureReason, loginFailureDetail, type RunRecord } from './run-record.ts';
 import { thaiClock, thaiDateOf, thaiToday, type ThaiClock } from './thai-time.ts';
@@ -206,7 +207,7 @@ function names(ids: readonly string[]): string {
   return `${ids.slice(0, NAMES_SHOWN).join(', ')}${more}`;
 }
 function failSummary(failed: readonly FailedReport[]): string {
-  return `${names(failed.map((f) => f.report))} — ${failed[0]?.error.split('\n')[0] ?? ''}`;
+  return `${names(failed.map((f) => f.report))} — ${reasonLine(failed[0]?.error ?? '')}`;
 }
 const counted = (r: Counts) => `${r.passed}/${r.total}${r.fromEarlier ? ` (${r.fromEarlier} taken from the file of an earlier round)` : ''}`;
 
@@ -459,7 +460,7 @@ function lookaheadOf(folders: readonly { readonly day: string; readonly record: 
         ms: when.getTime(),
         result: o.status === 'ok'
           ? { state: 'ok', at, round: parsed.round, rows: o.rows, range: o.range }
-          : { state: 'failed', at, round: parsed.round, error: o.error.split('\n')[0] ?? '' },
+          : { state: 'failed', at, round: parsed.round, error: reasonLine(o.error) },
       });
     }
   }

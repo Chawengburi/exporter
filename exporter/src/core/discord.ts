@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addDaysISO } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
-import { createRedactor } from './redact.ts';
+import { createRedactor, reasonLine } from './redact.ts';
 import { isLoginFailureReason, loginFailureDetail } from './run-record.ts';
 import { isInfraKind, kindOfFailure } from './failure-kind.ts';
 import { baseOfRefresh, isRefreshId, retakeRound, type DayView, type FailedReport, type SiteView, type StatusReport } from './status.ts';
@@ -94,7 +94,7 @@ function names(ids: readonly string[]): string {
   return `${ids.slice(0, NAMES_SHOWN).join(', ')}${more}`;
 }
 const firstLine = (s: string) => {
-  const line = s.split('\n')[0] ?? '';
+  const line = reasonLine(s);
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
