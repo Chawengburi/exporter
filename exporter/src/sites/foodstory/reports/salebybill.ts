@@ -14,22 +14,21 @@ import type { Report } from './_types.ts';
 export const salebybill: Report = {
   id: 'salebybill',
   label: 'ยอดขายตามบิล', // site-text: the report name on the site
-  path: '/th/salebybill',
+  path: '/en/salebybill',
   // toolbar B → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-25/26 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'วันที่ชำระเงิน', 'เวลาที่ชำระเงิน', 'เวลา', 'หมายเลขใบเสร็จ / ID', 'POS ID', 'INV. No',
-    'ยอดก่อนลด', 'ส่วนลดสินค้า', 'ส่วนลดบิล', 'ยอดรวม ยอดก่อนลด - ส่วนลดสินค้า', 'ค่าบริการ',
-    'ยอดสินค้าไม่มีภาษี', 'ยอดสินค้ามีภาษี', 'ยอดก่อนภาษี ยอดรวม + ค่าบริการ', 'ภาษี',
-    'มูลค่า Voucher มูลค่า Voucher มีโอกาสที่จะมากกว่ายอดรวมทั้งบิล ส่วนลดที่ใช้ได้สูงสุดจึงเป็นยอดรวมของบิล',
-    'ส่วนลด Voucher', 'ยอดปัดเศษ', 'ค่าจัดส่ง',
-    'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี', 'ทิป', 'คืนเงิน',
-    'ประเภทการสั่ง', 'รหัสถาดเก็บเงิน', 'ประเภทการชำระเงิน', 'วิธีบันทึกรายการชำระ',
-    'รหัสชำระเงินแบบกำหนดเอง', 'ช่องทาง', 'โต๊ะ', 'จำนวนลูกค้า', 'ชื่อลูกค้า', 'หมายเหตุ',
-    'LINE MAN วันที่ปรับยอด', 'LINE MAN ยอดปรับยอด', 'ประเภทโปรโมชั่น', 'โปรโมชั่นโค้ด',
-    'เปิดบิลโดย', 'ปิดบิลโดย', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Payment Date', 'Payment Time', 'Time', 'Receipt Number', 'POS ID', 'INV. No', 'Summary Price',
+    'Discount By Item', 'Subtotal Bill Discount', 'Subtotal Summary Price - Discount By Item', 'Service charge',
+    'Non VAT', 'Ex. VAT', 'Before Vat Subtotal + Service charge', 'VAT',
+    'Voucher Amount มูลค่า Voucher มีโอกาสที่จะมากกว่ายอดรวมทั้งบิล ส่วนลดที่ใช้ได้สูงสุดจึงเป็นยอดรวมของบิล',
+    'Voucher Discount', 'Rouding amount', 'Delivery Fee',
+    'Total (Before Vat + VAT +  Rouding amount) -  Non-VAT amount', 'Tips', 'Refund', 'Order Type', 'Drawer ID',
+    'Payment Type', 'Transaction entry method', 'Custom Payment Ref.', 'Channel', 'Table', 'Seat Amount',
+    'Customer Name', 'Remark', 'LINE MAN Adjustment Date', 'LINE MAN Adjustment Amount', 'Promotion Type',
+    'Promotion Code', 'Bill open by', 'Bill close by', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

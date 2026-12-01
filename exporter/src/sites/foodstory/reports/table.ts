@@ -13,15 +13,15 @@ import type { Report } from './_types.ts';
 export const table: Report = {
   id: 'table',
   label: 'รายงานโต๊ะ', // site-text: the report name on the site
-  path: '/th/table',
+  path: '/en/table',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — 764 แถวข้อมูล ตรงกับ "Showing 1 to 764 of 764
   // entries" เป๊ะ — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'วัน', 'โต๊ะ', 'จำนวนการเปิดโต๊ะ', 'จำนวนลูกค้าเฉลี่ย', 'เวลาเฉลี่ย', 'จำนวนเมนูเฉลี่ย',
-    'อัตราการจองสำเร็จ', 'ชื่อสาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Date', 'Table', 'Open table', 'Avg. Seat amount', 'Avg. Sitting time (mins.)', 'Menus',
+    'Rate of Complete Reserve', 'Branch Name',
   ], // site-text-end
   headerRowIndex: 1,
 };

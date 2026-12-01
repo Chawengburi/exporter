@@ -18,15 +18,14 @@ import type { Report } from './_types.ts';
 export const usedStock: Report = {
   id: 'used_stock',
   label: 'การใช้สินค้าคงคลัง', // site-text: the report name on the site
-  path: '/th/inventory/used_stock',
+  path: '/en/inventory/used_stock',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — 435 แถวข้อมูล ตรงกับ "Showing 1 to 435 of 435
   // entries" เป๊ะ — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'ชื่อ', 'รหัสวัตถุดิบ', 'ป้ายกำกับ', 'หน่วย', 'ค่าใช้จ่ายต่อหน่วย', 'จำนวนที่ใช้ทั้งหมด',
-    'จำนวนที่ใช้ต่อวัน', 'มูลค่าสินค้าที่ใช้', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Name', 'Code', 'Tag', 'Unit', 'Cost/Unit', 'Use Qty.', 'Avg Used/Day', 'Used Value', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

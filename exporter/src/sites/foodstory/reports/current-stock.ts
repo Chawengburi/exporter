@@ -16,14 +16,14 @@ import type { Report } from './_types.ts';
 export const currentStock: Report = {
   id: 'current_stock',
   label: 'จำนวนสินค้าในคลัง', // site-text: the report name on the site
-  path: '/th/inventory/current_stock',
+  path: '/en/inventory/current_stock',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-27 (unzip ตรง ๆ) — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'ชื่อ', 'รหัสวัตถุดิบ', 'ป้ายกำกับ', 'จำนวนของในสต็อก', 'จำนวนสูงสุดของสต็อก', 'ส่วนต่าง',
-    'หน่วย', 'ราคาต่อหน่วย', 'มูลค่าสินค้าในสต๊อก', 'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Name', 'Code', 'Tag', 'Current Stock', 'Maximun Stock', 'Difference', 'Unit', 'Price Per Unit', 'Stock Value',
+    'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

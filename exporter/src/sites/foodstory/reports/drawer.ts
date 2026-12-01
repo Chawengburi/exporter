@@ -13,16 +13,15 @@ import type { Report } from './_types.ts';
 export const drawer: Report = {
   id: 'drawer',
   label: 'สรุปข้อมูลรอบการขาย (ถาดเก็บเงิน)', // site-text: the report name on the site
-  path: '/th/drawer',
+  path: '/en/drawer',
   // toolbar A → ปุ่มข้อความ "Excel"
   exportButtonText: 'Excel',
   allowedControls: [CONTROL_DISMISS_INTERSTITIAL, CONTROL_SHOW_N_ROWS, CONTROL_EXCEL_BUTTON],
   // ยืนยันจากไฟล์จริง 2026-09-26 (unzip ตรง ๆ) — 30 แถวข้อมูล ตรงกับ "Showing 1 to 30 of 30
   // entries" เป๊ะ — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่
-  expectedColumns: [ // site-text-begin: the column headers of the site's file
-    'เวลาเริ่ม', 'ผู้เปิด', 'เวลาจบ', 'ผู้ปิด', 'รหัสถาดเก็บเงิน', 'จำนวนเงินเริ่มต้น', 'เงินสด',
-    'การคืนเงิน', 'จ่ายเข้า/จ่ายออก', 'จำนวนประมาณในถาดเก็บเงิน', 'จำนวนในถาดเก็บเงิน', 'ส่วนต่าง',
-    'สาขา',
+  expectedColumns: [ // site-text-begin: the column headers of the site's file (English UI — FOODSTORY default language)
+    'Start', 'Open by', 'End', 'Close by', 'Cash Drawer Code', 'Starting', 'Cash Sales', 'Refunds', 'Paid In/Out',
+    'Expected in drawer', 'Actual in Drawer', 'Difference', 'Branch',
   ], // site-text-end
   headerRowIndex: 1,
 };

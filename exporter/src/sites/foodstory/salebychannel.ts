@@ -25,14 +25,14 @@ import {
  */
 
 export const ID = 'salebychannel';
-export const PATH = '/th/salebychannel';
+export const PATH = '/en/salebychannel';
 export const LABEL = 'ยอดขายแยกตามช่องทางการขาย'; // site-text: the report name on the site
 
 const ICON_SELECTOR = 'button.button-download:has(img[src*="download_channel"])';
 const ALLOWED_CONTROLS = [CONTROL_DISMISS_INTERSTITIAL, CONTROL_ICON_DOWNLOAD];
 
 /** ยืนยันจากไฟล์จริง 2026-09-26 — ต่างจากนี้แปลว่ารายงานเปลี่ยนโครง ต้องสำรวจใหม่ */
-export const EXPECTED_COLUMNS = ['ช่องทาง', 'ชื่อสาขา', 'จำนวนบิล', 'ยอดขาย', 'ยอดหัก GP', 'ค่าจัดส่ง', 'รายรับสุทธิ']; // site-text: the column headers of the site's file
+export const EXPECTED_COLUMNS = ['Sale channel', 'Branch name', 'Bills', 'Sales', 'GP', 'Delivery fee', 'Net income']; // site-text: the column headers of the site's file (English UI; the total row reads "Total" there, "รวมทั้งหมด" in Thai)
 
 export async function downloadSaleByChannel(page: Page, downloadDir: string, destFileName: string): Promise<string> {
   await dismissInterstitial(page, ALLOWED_CONTROLS, ID);
