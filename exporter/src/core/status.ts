@@ -684,12 +684,8 @@ function loginFailureLine(view: SiteView, out: SectionBuilder): void {
   const detail = f.detail.split('\n')[0] ?? '';
   // คำอังกฤษไป Discord — ไม่ใส่ลิงก์ localhost ของ Windmill (เปิดจากนอกเครื่องไม่ได้ เหมือนคำอังกฤษบรรทัดอื่น)
   const [local, discord] = view.mode === 'auto'
-    ? view.site === 'hoteltime'
-      // HotelTime runs in rounds (every few hours) — no fixed noon schedule to name here, and no 2captcha (login by password)
-      ? [`the next round retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS}`,
-        'the next round retries by itself — if it keeps failing check Windmill']
-      : [`the next round (${SCHEDULE}) retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
-        'the next run (12:00 · catch-up 15:00/18:00) retries by itself — if it keeps failing check Windmill and the 2captcha balance']
+    ? [`the next round (${SCHEDULE}) retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
+      'the next run (12:00 · catch-up 15:00/18:00) retries by itself — if it keeps failing check Windmill and the 2captcha balance']
     : [RETRY_BY_HAND, 'double-click again — if it keeps failing tell the admin'];
   out.add(f.level, `${name} login failed — ${detail} — ${local}`, `${name} login failed — ${detail} — ${discord}`);
 }

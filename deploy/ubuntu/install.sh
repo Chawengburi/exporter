@@ -336,7 +336,7 @@ else
   for item in "${PENDING[@]}"; do i=$((i + 1)); echo "   $i. $item"; done
 fi
 echo
-[ "$WINDMILL_UP" = 1 ] && echo "   • HotelTime runs by itself in rounds (08 12 16 20 23 by default, see HOTELTIME_ROUNDS in exporter/.env); FoodStory every day at 12:00 (catch-up 15:00/18:00) — see the history at http://localhost:8000/runs · log in as admin@windmill.dev, the password is in windmill/.admin-password"
+[ "$WINDMILL_UP" = 1 ] && echo "   • HotelTime runs by itself on the schedule of HOTELTIME_ROUNDS in exporter/.env (rounds such as 08 12 16 20 23; while it is off: every day at 12:00 with catch-up 15:00/18:00) · FoodStory every day at 12:00 (catch-up 15:00/18:00) — see the history at http://localhost:8000/runs · log in as admin@windmill.dev, the password is in windmill/.admin-password"
 echo "   • FoodStory fallback: double-click the \"Exporter - FoodStory Daily\" icon on the Desktop when Discord says the automatic run failed (the first time you may need to right-click → Allow Launching)"
 echo "   • Staff guide: docs/FOODSTORY-DAILY-STAFF-GUIDE.md"
 echo "════════════════════════════════════════════════════════"
