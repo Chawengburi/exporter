@@ -812,3 +812,14 @@ test('closeLevel marks a close that a person has to press (manual mode, nothing 
   assert.equal(closeLevel({ ...untried, ok: 1, failed: [], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
   assert.equal(closeLevel({ ...untried, failed: [{ report: 'trial-balance', error: 'x' }], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
 });
+
+// ── wording of the schedule: HotelTime runs in rounds (ADR-0014), only the legacy regime has "12:00 · catch-up 15:00/18:00" ──
+test('the HotelTime section title names the rounds when rounds are on, and the old noon schedule only when they are off', () => {
+  const rounded = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...ROUNDED, foodstoryScheduled: true });
+  assert.match(text(rounded), /HotelTime \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/);
+  assert.doesNotMatch(text(rounded), /HotelTime \(runs by itself every day 12:00/);
+  // the FoodStory daily title keeps the 12:00 + catch-up schedule (that is what Windmill really runs for it)
+  assert.match(text(rounded), /FoodStory daily \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
+  const legacy = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...SETUP, rounds: [] } as StatusSetup);
+  assert.match(text(legacy), /HotelTime \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
+});
