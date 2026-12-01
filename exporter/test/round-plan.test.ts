@@ -192,11 +192,22 @@ test('roundItems: a period-close item records under <report>@period-close and ca
   assert.deepEqual(close.map((i) => `${i.report}@${i.day}=${i.recordId}`), ['manager-summary@2026-11-30=manager-summary@period-close']);
   assert.equal(close[0]!.periodClose, true);
   // the snapshot of today keeps its own round id, so the close never overwrites it
-  assert.equal(items.find((i) => i.report === 'manager-summary' && i.day === TODAY.replace('11-18', '12-01'))?.recordId, roundId('manager-summary', '12'));
+  assert.equal(items.find((i) => i.report === 'manager-summary' && i.day === '2026-12-01')?.recordId, roundId('manager-summary', '12'));
   assert.equal(items.filter((i) => !('periodClose' in i)).every((i) => !i.recordId.endsWith('@period-close')), true);
 });
 
 test('roundItems: no period-close items on round 04', async () => {
   const { roundItems } = await import('../src/sites/hoteltime/export.ts');
   assert.deepEqual(roundItems(closePlan('04', '2026-12-01', '04:05'), '04').filter((i) => 'periodClose' in i), []);
+});
+
+test('period-close: at most PERIOD_CLOSE_CAP_PER_ROUND per round (Windmill timeout), the rest wait for the next round — and they run first', async () => {
+  const { PERIOD_CLOSE_CAP_PER_ROUND } = await import('../src/core/run-planner.ts');
+  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
+  const many: readonly PlannedReport[] = [...REPORTS, ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, family: 'picture' as const, period: 'month' as const }))];
+  const p = planRound({ now: thai('08:05', '2026-12-01'), round: '08', enabled: ROUND_HOURS, reports: many, state: new Map(), goLive: null });
+  assert.equal(p.periodCloses.length, PERIOD_CLOSE_CAP_PER_ROUND);
+  assert.equal(roundItems(p, '08')[0]!.periodClose, true);
+  const next = planRound({ now: thai('12:05', '2026-12-01'), round: '12', enabled: ROUND_HOURS, reports: many, state: store(...p.periodCloses.map((c) => [`${c.report}@period-close@${c.day}`, 'data'] as [string, 'data'])), goLive: null });
+  assert.deepEqual(days(next.periodCloses), ['c@2026-11-30', 'd@2026-11-30']);
 });

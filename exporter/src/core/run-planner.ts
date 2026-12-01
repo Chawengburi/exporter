@@ -291,6 +291,13 @@ export const PERIOD_CLOSE_WINDOW_DAYS = 7;
 export const CATCH_UP_CAP_DAYS = 3;
 
 /**
+ * snapshot ปิดงวดสูงสุดต่อรอบ — แต่ละใบ ≈ 177 วินาที (ADR-0009) และ timeout ของ job บน Windmill คือ 15 นาที · ปิดงวดสิ้นปีมีหลายใบ (เดือน 6 + ปี) ถ้าใส่ทั้งหมดรอบเดียว
+ * รอบอาจถูกตัดก่อนบันทึกผล แล้วทุกรอบถัดไปก็ถูกตัดเหมือนเดิม · ปิดงวดแทนที่ไม่ได้ (ต่างจาก snapshot ของวันนี้ที่รอบถัดไปถ่ายใหม่) จึงถ่ายก่อนและจำกัดจำนวน ·
+ * 2 ใบ × วันละ 5 รอบ × 7 วัน เกินพอสำหรับทุกใบ
+ */
+export const PERIOD_CLOSE_CAP_PER_ROUND = 2;
+
+/**
  * เวลาไทยที่วันของข้อมูล "เมื่อวาน" จบครบทุกรายงาน — รายงานยกเลิกของ HotelTime ตัดวันตาม UTC (spec 02 §6) วันของเมื่อวานจึงจบตอน 07:00 ไทย
  * ก่อนเวลานี้รายงานตามวันยังไม่ถึงกำหนด ไม่งั้นรอบที่รันตอนเช้ามืดจะบันทึกว่าวันนั้นเสร็จทั้งที่ยังขาดรายการช่วง 00:00–06:59
  */
@@ -544,6 +551,8 @@ export function planWarnings(plan: DailyPlan, goLive: string | null, site: { rea
   return out;
 }
 
+const capCloses = (c: ReturnType<typeof planPeriodCloses>) => ({ periodCloses: c.periodCloses.slice(0, PERIOD_CLOSE_CAP_PER_ROUND), failingCloses: c.failingCloses });
+
 /** แผนของรอบดึงหนึ่งรอบ (ADR-0014) — `run:false` = ไม่รัน ไม่ login */
 export type RoundPlan = {
   readonly run: boolean;
@@ -608,7 +617,7 @@ export function planRound(input: {
     pictures: input.reports.filter((r) => r.family === 'picture' && ownPending(r, today)).map((r) => ({ report: r.id, day: today })),
     redoYesterday: redo,
     catchUp,
-    ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : planPeriodCloses(input.reports, input.state, today, input.goLive ?? null)),
+    ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : capCloses(planPeriodCloses(input.reports, input.state, today, input.goLive ?? null))),
     backlogDays: missing.length - taken.length,
   };
 }

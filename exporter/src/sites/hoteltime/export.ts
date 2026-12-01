@@ -854,16 +854,16 @@ async function runSnapshotSlot(opts: ExportOptions, cfg: Config, requested: read
  * · ออกทันทีโดยไม่ login ถ้ารอบไม่ได้เปิดใน `HOTELTIME_ROUNDS` หรือนอกหน้าต่างเวลา หรือไม่มีงาน
  */
 /**
- * The jobs of one extraction round, in the order they run — each with the id its result is recorded under. A period-close item records under
+ * The jobs of one extraction round, in the order they run (period-close first: it cannot be redone later, today's snapshots are taken again by the next round) — each with the id its result is recorded under. A period-close item records under
  * `<report>@period-close` and carries the `periodClose` flag (the job then asks for the last day of the closed period and the file is named for it).
  */
 export function roundItems(plan: RoundPlan, round: RoundHour): { report: string; day: string; recordId: string; periodClose?: true }[] {
   return [
+    ...plan.periodCloses.map((i) => ({ ...i, recordId: periodCloseId(i.report), periodClose: true as const })),
     ...plan.catchUp.map((i) => ({ ...i, recordId: i.report })),
     ...plan.redoYesterday.map((i) => ({ ...i, recordId: redoId(i.report, round) })),
     ...plan.today.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
     ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
-    ...plan.periodCloses.map((i) => ({ ...i, recordId: periodCloseId(i.report), periodClose: true as const })),
   ];
 }
 
