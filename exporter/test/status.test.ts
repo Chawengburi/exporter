@@ -812,3 +812,16 @@ test('closeLevel marks a close that a person has to press (manual mode, nothing 
   assert.equal(closeLevel({ ...untried, ok: 1, failed: [], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
   assert.equal(closeLevel({ ...untried, failed: [{ report: 'trial-balance', error: 'x' }], missing: [], retryUntil: '2026-10-20' }, 'manual', now).waitsForPress, undefined);
 });
+
+test('closeLevel in the rounds regime: waits for the 08:00 round on the 1st, then says the rounds retry it (never "the daily round")', async () => {
+  const { closeLevel } = await import('../src/core/status.ts');
+  const untried = { periodEnd: '2026-11-30', period: 'month' as const, total: 6, ok: 0, failed: [], missing: ['trial-balance'], retryUntil: '2026-12-07' };
+  const at = (today: string, hhmm: string) => ({ today, minutes: Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) }) as Parameters<typeof closeLevel>[2];
+  assert.deepEqual(closeLevel(untried, 'auto', at('2026-12-01', '07:00'), '08'), { level: 'wait', note: 'waiting for the 08:00 round' });
+  const later = closeLevel(untried, 'auto', at('2026-12-01', '21:11'), '08');
+  assert.equal(later.level, 'problem');
+  assert.match(later.note, /extraction rounds retry it by themselves/);
+  assert.doesNotMatch(later.note, /daily round/);
+  assert.deepEqual(closeLevel(untried, 'auto', at('2026-12-01', '09:00'), '12'), { level: 'wait', note: 'waiting for the 12:00 round' });
+  assert.match(closeLevel(untried, 'auto', at('2026-12-08', '09:00'), '08').note, /lost for good/);
+});
