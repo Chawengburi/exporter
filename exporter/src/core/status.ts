@@ -221,13 +221,16 @@ export type Mode = 'auto' | 'manual';
 // ── ระดับของแต่ละเรื่อง (กติกาที่หัวไฟล์) ──
 
 /**
- * Wording only (levels and their time limits stay as they are): in the rounds regime (ADR-0014) the next thing to wait for is the next enabled round whose window is
- * still open, not "the noon round" / "the catch-up rounds 15:00/18:00" of the legacy regime. `rounds` is undefined for the legacy regime and for FoodStory.
+ * Wording only (levels and their time limits stay as they are): in the rounds regime (ADR-0014) the next thing to wait for is the next enabled round that is yet to
+ * START — one whose start hour is still ahead; a round that has started has already run (or is running) and is not "next" — not "the noon round" / "the catch-up
+ * rounds 15:00/18:00" of the legacy regime. `rounds` is undefined for the legacy regime and for FoodStory. With no round left today the note says so, it never
+ * falls back to the legacy text.
  */
-const nextRound = (rounds: readonly RoundHour[] | undefined, minutes: number): RoundHour | undefined => rounds?.find((h) => ROUND_WINDOW[h].to * 60 > minutes);
+const nextRound = (rounds: readonly RoundHour[], minutes: number): RoundHour | undefined => rounds.find((h) => ROUND_WINDOW[h].from * 60 > minutes);
 const waitingNote = (rounds: readonly RoundHour[] | undefined, now: Clock, legacy: string): string => {
+  if (rounds === undefined) return legacy;
   const h = nextRound(rounds, now.minutes);
-  return h === undefined ? legacy : `waiting for the ${h}:00 round`;
+  return h === undefined ? 'no more rounds today — the next ones run tomorrow' : `waiting for the ${h}:00 round`;
 };
 
 function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock, rounds?: readonly RoundHour[]): Judged {
@@ -241,11 +244,11 @@ function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock, rounds?
     if (v.notFetched.length > 0) {
       return now.minutes < SCHEDULED_NOON_DEADLINE_MIN
         ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the noon round (12:00)') }
-        : { level: 'problem', note: rounds === undefined ? `the noon round did not fetch it — see Windmill at ${WINDMILL_RUNS}` : `the rounds so far did not fetch it — see Windmill at ${WINDMILL_RUNS}` };
+        : { level: 'problem', note: rounds === undefined ? `the noon round did not fetch it — see Windmill at ${WINDMILL_RUNS}` : `still not fetched — see Windmill at ${WINDMILL_RUNS}` };
     }
     return now.minutes < SCHEDULED_CATCHUP_DONE_MIN
       ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the catch-up rounds 15:00/18:00') }
-      : { level: 'problem', note: `still failing after the ${rounds === undefined ? 'catch-up rounds' : 'rounds so far'} — see that day's _summary.txt` };
+      : { level: 'problem', note: rounds === undefined ? "still failing after the catch-up rounds — see that day's _summary.txt" : "still failing — see that day's _summary.txt" };
   }
   return v.notFetched.length > 0
     ? { level: 'problem', note: `the next round fills it in by itself (up to ${CATCH_UP_CAP_DAYS} days per round) — if it is still missing, see Windmill at ${WINDMILL_RUNS}` }
