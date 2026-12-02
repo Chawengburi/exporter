@@ -220,7 +220,17 @@ export type Mode = 'auto' | 'manual';
 
 // ── ระดับของแต่ละเรื่อง (กติกาที่หัวไฟล์) ──
 
-function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock): Judged {
+/**
+ * Wording only (levels and their time limits stay as they are): in the rounds regime (ADR-0014) the next thing to wait for is the next enabled round whose window is
+ * still open, not "the noon round" / "the catch-up rounds 15:00/18:00" of the legacy regime. `rounds` is undefined for the legacy regime and for FoodStory.
+ */
+const nextRound = (rounds: readonly RoundHour[] | undefined, minutes: number): RoundHour | undefined => rounds?.find((h) => ROUND_WINDOW[h].to * 60 > minutes);
+const waitingNote = (rounds: readonly RoundHour[] | undefined, now: Clock, legacy: string): string => {
+  const h = nextRound(rounds, now.minutes);
+  return h === undefined ? legacy : `waiting for the ${h}:00 round`;
+};
+
+function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock, rounds?: readonly RoundHour[]): Judged {
   if (v.failed.length === 0 && v.notFetched.length === 0) return { level: 'ok', note: '' };
   if (mode === 'manual') {
     return v.failed.length > 0
@@ -230,12 +240,12 @@ function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock): Judged
   if (day === now.due) {
     if (v.notFetched.length > 0) {
       return now.minutes < SCHEDULED_NOON_DEADLINE_MIN
-        ? { level: 'wait', note: 'waiting for the noon round (12:00)' }
-        : { level: 'problem', note: `the noon round did not fetch it — see Windmill at ${WINDMILL_RUNS}` };
+        ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the noon round (12:00)') }
+        : { level: 'problem', note: rounds === undefined ? `the noon round did not fetch it — see Windmill at ${WINDMILL_RUNS}` : `the rounds so far did not fetch it — see Windmill at ${WINDMILL_RUNS}` };
     }
     return now.minutes < SCHEDULED_CATCHUP_DONE_MIN
-      ? { level: 'wait', note: 'waiting for the catch-up rounds 15:00/18:00' }
-      : { level: 'problem', note: "still failing after the catch-up rounds — see that day's _summary.txt" };
+      ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the catch-up rounds 15:00/18:00') }
+      : { level: 'problem', note: `still failing after the ${rounds === undefined ? 'catch-up rounds' : 'rounds so far'} — see that day's _summary.txt` };
   }
   return v.notFetched.length > 0
     ? { level: 'problem', note: `the next round fills it in by itself (up to ${CATCH_UP_CAP_DAYS} days per round) — if it is still missing, see Windmill at ${WINDMILL_RUNS}` }
@@ -254,7 +264,7 @@ function retakeInfo(id: string): { readonly base: string; readonly slot: string 
   return round === null || round.round === '23' ? null : { base: round.base, slot: round.round }; // รอบ 23 = snapshot ของวัน ไม่ใช่ข้อมูลเสริม
 }
 
-function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock): Judged {
+function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock, rounds?: readonly RoundHour[]): Judged {
   if (v.failed.length === 0 && v.missing.length === 0) {
     if (v.refreshFailed.length > 0 && day === now.today) {
       const onlyExtra = v.refreshFailed.every((f) => retakeInfo(f.report)?.slot != null);
@@ -266,8 +276,8 @@ function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock): Judg
   if (mode === 'manual') {
     return v.failed.length > 0 ? { level: 'problem', note: "double-click again — today's snapshot reports can be taken until the end of the day" } : { level: 'info', note: '' };
   }
-  if (v.missing.length > 0 && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: 'waiting for the noon round (12:00)' };
-  if (v.missing.length === 0 && now.minutes < SCHEDULED_CATCHUP_DONE_MIN) return { level: 'wait', note: 'waiting for the catch-up rounds 15:00/18:00' };
+  if (v.missing.length > 0 && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: waitingNote(rounds, now, 'waiting for the noon round (12:00)') };
+  if (v.missing.length === 0 && now.minutes < SCHEDULED_CATCHUP_DONE_MIN) return { level: 'wait', note: waitingNote(rounds, now, 'waiting for the catch-up rounds 15:00/18:00') };
   return { level: 'problem', note: `lost for good if not taken today — see Windmill at ${WINDMILL_RUNS}` };
 }
 
@@ -282,7 +292,7 @@ function missedRoundsLevel(day: string, now: Clock): Judged {
     : { level: 'info', note: 'a round that left no result cannot be taken again' };
 }
 
-function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judged {
+function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock, rounds?: readonly RoundHour[]): Judged {
   if (d.state === 'unreadable') return { level: 'problem', note: '_run.json cannot be read (corrupt file) — send a screenshot of this screen to the administrator' };
   if (d.state === 'running') {
     if (d.day >= now.due) {
@@ -291,8 +301,8 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock): Judge
     return { level: 'problem', note: `the round did not finish (no result recorded) — ${mode === 'auto' ? `see Windmill at ${WINDMILL_RUNS}` : 'double-click again'}` };
   }
   const parts = [
-    ...(d.perDay !== null ? [perDayLevel(d.perDay, d.day, mode, now)] : []),
-    ...(d.pictures !== null ? [pictureLevel(d.pictures, d.day, mode, now)] : []),
+    ...(d.perDay !== null ? [perDayLevel(d.perDay, d.day, mode, now, rounds)] : []),
+    ...(d.pictures !== null ? [pictureLevel(d.pictures, d.day, mode, now, rounds)] : []),
   ];
   const missed = d.pictures?.roundsMissed ?? [];
   if (missed.length > 0 && mode === 'auto') parts.push(missedRoundsLevel(d.day, now));
@@ -331,6 +341,7 @@ function siteView(
   site: SiteView['site'], mode: Mode, folders: readonly Folder[], catalog: readonly PlannedReport[], at: Date, now: Clock, windowDays: number,
   goLive: string | null, rounds?: readonly RoundHour[],
 ): SiteView {
+  const activeRounds = rounds !== undefined && rounds.length > 0 ? [...rounds].sort() : undefined;
   const readable = folders.flatMap((f) => (typeof f.record === 'object' ? [{ day: f.day, record: f.record }] : []));
   const recordOf = new Map(readable.map((f) => [f.day, f.record]));
   const folderOf = new Map(folders.map((f) => [f.day, f]));
@@ -423,7 +434,7 @@ function siteView(
       const legacy = perDay === null && day <= now.due && record !== undefined && Object.keys(record.reports).some((id) => perDayIds.includes(id));
       if (perDay !== null || pictures !== null || legacy) view = { day, legacy, perDay, pictures };
     }
-    if (view !== null) days.push({ ...view, ...dayLevel(view, mode, now) });
+    if (view !== null) days.push({ ...view, ...dayLevel(view, mode, now, activeRounds) });
   }
 
   const firstCloseRound = rounds?.filter((h) => h !== '04').sort()[0];
@@ -445,7 +456,7 @@ function siteView(
         ...d,
         perDay: d.perDay && { ...d.perDay, failed: withoutLogin(d.perDay.failed) },
         pictures: d.pictures && { ...d.pictures, failed: withoutLogin(d.pictures.failed) },
-      }, mode, now)),
+      }, mode, now, activeRounds)),
     })),
     closes: closes.map((c) => (!hasLoginFailure(c.failed) ? c : { ...c, ...excusingLogin(closeLevel({ ...c, failed: withoutLogin(c.failed) }, mode, now, firstCloseRound)) })),
     backlogDays: goLive === null ? 0 : plan.backlogDays,
