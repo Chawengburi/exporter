@@ -836,3 +836,42 @@ test('the HotelTime section title names the rounds when rounds are on, and the o
   const legacy = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...SETUP, rounds: [] } as StatusSetup);
   assert.match(text(legacy), /HotelTime \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
 });
+
+// ── wording of the waiting notes in the rounds regime: the next enabled round, never "the noon round" / "the catch-up rounds 15:00/18:00" ──
+test('HotelTime waiting notes name the next enabled round when rounds are on; the legacy regime keeps the old text and the levels do not change', () => {
+  const s = healthy();
+  const noYesterday = { ...s, hoteltime: replace(without(s.hoteltime, '2026-10-14'), folder('2026-10-13', { pictures: PICS_HT })) };
+  const legacy = buildStatus(noYesterday, thai('2026-10-14T11:00'), SETUP);
+  assert.match(text(legacy), /2026-10-13[^\n]*waiting for the noon round \(12:00\)/);
+  const rounds = buildStatus(noYesterday, thai('2026-10-14T11:00'), ROUNDED);
+  assert.match(text(rounds), /2026-10-13[^\n]*waiting for the 12:00 round/);
+  assert.doesNotMatch(text(rounds), /noon round|catch-up rounds 15:00/);
+  assert.equal(rounds.verdict, legacy.verdict);
+  // a round that has started is not "next" (it has run, or is running): at 12:30 the next one is 16:00, at 06:00 the first of the day
+  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T12:30'), ROUNDED)), /2026-10-13[^\n]*waiting for the 16:00 round/);
+  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T14:10'), ROUNDED)), /2026-10-13[^\n]*waiting for the 16:00 round/);
+  // fewer rounds enabled: at 11:00 the next is 12; with 08,12 only, at 12:30 none is left today and the note says so instead of the legacy text
+  const few = { ...SETUP, rounds: ['08', '12'] } as StatusSetup;
+  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T11:00'), few)), /2026-10-13[^\n]*waiting for the 12:00 round/);
+  const none = buildStatus(noYesterday, thai('2026-10-14T12:30'), few);
+  assert.match(text(none), /2026-10-13[^\n]*no more rounds today/);
+  assert.doesNotMatch(text(none), /noon round|catch-up rounds/);
+  // after the limit it is a problem as before — wording only: the noon round is not blamed
+  const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), ROUNDED);
+  assert.equal(late.verdict, 'problem');
+  assert.doesNotMatch(late.problems.join('\n'), /noon round|rounds so far/);
+  assert.match(late.problems.join('\n'), /2026-10-13[\s\S]*Windmill/);
+});
+
+test('HotelTime snapshot wait notes (pictures branches) name the next round too; a failing snapshot after 18:30 stays a problem without legacy wording', () => {
+  const s = healthy();
+  const missing = { ...s, hoteltime: without(s.hoteltime, '2026-10-14') };
+  const early = buildStatus(missing, thai('2026-10-14T11:00'), ROUNDED);
+  assert.doesNotMatch(text(early), /noon round|catch-up rounds/);
+  const failing = { ...s, hoteltime: replace(s.hoteltime, folder('2026-10-14', { perDay: ALL_HT, pictures: { ...PICS_HT, 'trial-balance': ['failed', 'x'] } })) };
+  const mid = buildStatus(failing, thai('2026-10-14T13:00'), ROUNDED);
+  assert.match(text(mid), /2026-10-14[^\n]*waiting for the 16:00 round/);
+  assert.doesNotMatch(text(mid), /noon round|catch-up rounds/);
+  const night = buildStatus(failing, thai('2026-10-14T19:00'), ROUNDED);
+  assert.doesNotMatch(text(night), /noon round|catch-up rounds|rounds so far/);
+});
