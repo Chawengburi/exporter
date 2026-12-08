@@ -113,6 +113,8 @@ export type PictureView = {
   readonly roundsRan?: readonly RoundHour[];
   /** รอบที่เปิดอยู่ พ้นหน้าต่างเวลาแล้ว แต่ไม่มีผลเลย (ไม่ได้รัน หรือตายก่อนบันทึก) — รอบ 23:00 ที่ขาด = ไม่มี snapshot ฉบับสิ้นวัน */
   readonly roundsMissed?: readonly RoundHour[];
+  /** ids (base, no round suffix) of the failed snapshots that are month/year-to-date totals — a later pull can still produce those figures (the picture of that moment is what is lost) */
+  readonly cumulativeFailed?: readonly string[];
 };
 /** หนึ่งวันในช่วงที่ดู · `perDay` null = ยังไม่ถึงกำหนด / ก่อนวันเริ่ม · `legacy` = มีแต่ผลของรอบรูปแบบเดิม (ประวัติ) */
 export type DayView = Judged & {
@@ -431,7 +433,10 @@ function siteView(
           const roundsMissed = rounds.filter((h) => windowClosed(h) && !ran.includes(h) && !(firstRan !== undefined && h < firstRan));
           roundInfo = { roundsRan: ran, roundsMissed };
         }
-        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: [...s.failed, ...wholeFailed], missing: s.notDone, refreshFailed: partlyFailed, ...(roundInfo ?? {}) };
+        const failedAll = [...s.failed, ...wholeFailed];
+        const cumulative = new Set(catalog.filter((r) => r.family === 'picture' && r.period !== undefined).map((r) => r.id));
+        const cumulativeFailed = failedAll.map((f) => baseOfRefresh(f.report).replace(/@.*$/, '')).filter((id) => cumulative.has(id));
+        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: failedAll, missing: s.notDone, refreshFailed: partlyFailed, ...(cumulativeFailed.length > 0 ? { cumulativeFailed } : {}), ...(roundInfo ?? {}) };
       }
       const record = recordOf.get(day);
       const legacy = perDay === null && day <= now.due && record !== undefined && Object.keys(record.reports).some((id) => perDayIds.includes(id));
@@ -620,6 +625,17 @@ function perDayPart(v: PerDayView): string {
     (v.notFetched.length > 0 ? ` · not fetched ${v.notFetched.length} (${names(v.notFetched)})` : '')
   );
 }
+/**
+ * "Lost for good" is true for a snapshot of the moment, but a month/year-to-date total (trial-balance …) is a query by date range: the figures up to that day can be pulled
+ * again from a later day. Say that when every failed snapshot is of that kind (recon 2026-12-08 — .scratch/hoteltime-trial-balance-day2); otherwise keep the old wording.
+ */
+function lostNote(v: PictureView): string {
+  const allCumulative = v.missing.length === 0 && v.failed.length > 0 && (v.cumulativeFailed ?? []).length === v.failed.length;
+  return allCumulative
+    ? ' — the snapshot of that day is lost, but its month-to-date figures can be pulled again from a later day (not automated yet)'
+    : ' — lost for good, cannot be filled in';
+}
+
 function picturePart(v: PictureView, lost: boolean): string {
   const refresh = ['', ...SNAPSHOT_SLOTS, ...ROUND_HOURS.filter((h) => h !== '23')].map((slot) => {
     const failed = v.refreshFailed.filter((f) => (retakeInfo(f.report)?.slot ?? '') === slot);
@@ -638,7 +654,7 @@ function picturePart(v: PictureView, lost: boolean): string {
     failedParts(v.failed) +
     (v.missing.length > 0 ? ` · not taken yet ${v.missing.length} (${names(v.missing)})` : '') +
     refresh + missedText +
-    (lost ? ' — lost for good, cannot be filled in' : '')
+    (lost ? lostNote(v) : '')
   );
 }
 

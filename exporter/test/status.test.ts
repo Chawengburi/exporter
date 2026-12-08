@@ -125,7 +125,8 @@ test('🔴 รายงาน snapshot: ของวันนี้ยังไ�
   }, thai('2026-10-14T16:00'), SETUP);
   assert.match(r.problems.join('\n'), /2026-10-14[^\n]*snapshot[^\n]*trial-balance/);
   assert.doesNotMatch(r.problems.join('\n'), /2026-10-11/);
-  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*lost for good[^\n]*cannot be filled in/);
+  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*the snapshot of that day is lost, but its month-to-date figures can be pulled again from a later day/);
+  assert.doesNotMatch(text(r), /2026-10-11[^\n]*lost for good/);
   const early = buildStatus({ ...s, hoteltime: without(s.hoteltime, '2026-10-14') }, thai('2026-10-14T11:00'), SETUP);
   assert.equal(early.verdict, 'ok', text(early));
 });
