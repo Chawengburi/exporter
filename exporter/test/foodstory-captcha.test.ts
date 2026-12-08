@@ -6,6 +6,7 @@ import {
   DEFAULT_SOLVE_ATTEMPTS,
   extractSitekey,
   maskCaptchaKey,
+  maskedError,
   selectLoginMode,
   solveWithRetry,
 } from '../src/sites/foodstory/captcha.ts';
@@ -139,4 +140,20 @@ test('🔴 solveWithRetry: the CaptchaError of a failing solver never carries th
     solveWithRetry(async () => { throw new Error(LEAKY); }, { attempts: 2 }),
     (err: unknown) => err instanceof CaptchaError && !err.message.includes(FAKE_KEY) && err.message.includes('ENOTFOUND'),
   );
+});
+
+test('🔴 maskCaptchaKey: apikey= / api_key= / clientKey= / percent-encoded = / JSON body are masked too, ordinary text is untouched', () => {
+  for (const text of [
+    `GET /res.php?action=getbalance&apikey=${FAKE_KEY}&json=1`,
+    `https://x/in.php?api_key=${FAKE_KEY}`,
+    `{"clientKey":"${FAKE_KEY}","task":{}}`,
+    `url=https%3A%2F%2F2captcha.com%2Fin.php%3Fkey%3D${FAKE_KEY}%26json%3D1`.replace('%3Fkey%3D', '?key%3D'),
+  ]) assert.ok(!maskCaptchaKey(text).includes(FAKE_KEY), maskCaptchaKey(text));
+  assert.equal(maskCaptchaKey('monkey=banana and hotkey=ctrl'), 'monkey=banana and hotkey=ctrl');
+});
+
+test('maskedError: a new Error with the masked text and no cause', () => {
+  const e = maskedError(new Error(LEAKY));
+  assert.ok(!e.message.includes(FAKE_KEY) && e.cause === undefined);
+  assert.equal(maskedError('plain').message, 'plain');
 });

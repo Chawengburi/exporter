@@ -1,6 +1,6 @@
 import type { Solver } from '@2captcha/captcha-solver';
 import type { Config } from './config.ts';
-import { maskCaptchaKey, type CaptchaSolver } from './captcha.ts';
+import { maskedError, type CaptchaSolver } from './captcha.ts';
 
 /**
  * ตัวแก้ reCAPTCHA จริงด้วยบริการ 2captcha (ADR-0010) — ห่อ `@2captcha/captcha-solver`
@@ -24,20 +24,24 @@ export function createTwoCaptchaSolver(apiKey: string): CaptchaSolver {
     return solver;
   };
   return {
+    // every error leaves this boundary masked — the SDK error repeats the request URL, which holds the API key (see maskCaptchaKey)
     async solve({ sitekey, pageurl, kind }) {
-      const s = await getSolver();
-      const res =
-        kind === 'turnstile'
-          ? await s.cloudflareTurnstile({ pageurl, sitekey })
-          : await s.recaptcha({ googlekey: sitekey, pageurl });
-      return res.data;
+      try {
+        const s = await getSolver();
+        const res =
+          kind === 'turnstile'
+            ? await s.cloudflareTurnstile({ pageurl, sitekey })
+            : await s.recaptcha({ googlekey: sitekey, pageurl });
+        return res.data;
+      } catch (err) {
+        throw maskedError(err);
+      }
     },
     async balance() {
       try {
         return await (await getSolver()).balance();
       } catch (err) {
-        // the SDK error repeats the request URL, which holds the API key — see maskCaptchaKey
-        throw new Error(maskCaptchaKey(err instanceof Error ? err.message : String(err)));
+        throw maskedError(err);
       }
     },
   };

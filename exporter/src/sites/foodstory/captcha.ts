@@ -90,11 +90,19 @@ export function detectCaptcha(input: {
 
 /**
  * The 2captcha SDK puts the API key in the query string of the request URL (`…/in.php?key=<API KEY>&json=1…`) and node's fetch error message repeats the whole URL,
- * so a network failure (e.g. `getaddrinfo ENOTFOUND 2captcha.com`) carried the live key into status, Discord and `_run.json` (seen 2026-12-08). Mask any `key=` query
- * value — by shape, so it works without knowing the key and also covers the URL-encoded form.
+ * so a network failure (e.g. `getaddrinfo ENOTFOUND 2captcha.com`) carried the live key into status, Discord and `_run.json` (seen 2026-12-08). Mask the value of a
+ * `key` / `apikey` / `api_key` / `clientKey` parameter — by shape, so it works without knowing the key — in a query string (`=` or percent-encoded `%3D`) and in a JSON body.
  */
+const KEY_NAME = '(?:api[_-]?key|client[_-]?key|key)';
+const KEY_IN_QUERY = new RegExp(`((?:^|[?&;\\s"'(])${KEY_NAME}(?:=|%3D))[^&\\s"')]+`, 'gi');
+const KEY_IN_JSON = new RegExp(`("${KEY_NAME}"\\s*:\\s*")[^"]*`, 'gi');
 export function maskCaptchaKey(text: string): string {
-  return text.replace(/([?&;]key=)[^&\s"')]+/gi, '$1«redacted»');
+  return text.replace(KEY_IN_QUERY, '$1«redacted»').replace(KEY_IN_JSON, '$1«redacted»');
+}
+
+/** A fresh Error carrying only the masked text (no `cause`, which would hold the raw error) — what leaves the solver boundary */
+export function maskedError(err: unknown): Error {
+  return new Error(maskCaptchaKey(err instanceof Error ? err.message : String(err)));
 }
 
 /**
@@ -114,7 +122,7 @@ export async function solveWithRetry(
       if (token.trim() !== '') return token;
       lastReason = '2captcha returned an empty token';
     } catch (err) {
-      lastReason = maskCaptchaKey(err instanceof Error ? err.message : String(err));
+      lastReason = maskedError(err).message;
     }
   }
   throw new CaptchaError(`could not solve the captcha after ${opts.attempts} attempts — last cause: ${lastReason}`);

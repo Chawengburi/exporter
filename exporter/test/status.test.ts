@@ -125,10 +125,21 @@ test('🔴 รายงาน snapshot: ของวันนี้ยังไ�
   }, thai('2026-10-14T16:00'), SETUP);
   assert.match(r.problems.join('\n'), /2026-10-14[^\n]*snapshot[^\n]*trial-balance/);
   assert.doesNotMatch(r.problems.join('\n'), /2026-10-11/);
-  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*the snapshot of that day is lost, but its month-to-date figures can be pulled again from a later day/);
+  assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*trial-balance[^\n]*the snapshot of that day is lost, but its figures can be pulled again from a later day/);
   assert.doesNotMatch(text(r), /2026-10-11[^\n]*lost for good/);
   const early = buildStatus({ ...s, hoteltime: without(s.hoteltime, '2026-10-14') }, thai('2026-10-14T11:00'), SETUP);
   assert.equal(early.verdict, 'ok', text(early));
+});
+
+test('a failed snapshot that is NOT known to be re-pullable (arrivals) keeps the "lost for good" wording; a mix with trial-balance does too', () => {
+  const s = healthy();
+  for (const pictures of [{ arrivals: ['failed', 'x'], 'trial-balance': 'data' }, { arrivals: ['failed', 'x'], 'trial-balance': ['failed', 'x'] }] as const) {
+    const r = buildStatus({
+      ...s,
+      hoteltime: replace(replace(s.hoteltime, folder('2026-10-14', { pictures: { arrivals: 'data' } })), folder('2026-10-11', { perDay: ALL_HT, pictures })),
+    }, thai('2026-10-14T16:00'), SETUP);
+    assert.match(text(r), /2026-10-11[^\n]*snapshot[^\n]*lost for good, cannot be filled in/);
+  }
 });
 
 test('🔴 FoodStory ไม่ได้กดมา 3 วัน = สิ่งที่ต้องทำ บอกจำนวนวันและให้ดับเบิลคลิก · วันที่ยังไม่ได้ดึงบอกชื่อ (กดครั้งถัดไปเติมให้) ไม่ใช่ปัญหา', () => {
