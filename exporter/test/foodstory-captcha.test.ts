@@ -5,6 +5,7 @@ import {
   detectCaptcha,
   DEFAULT_SOLVE_ATTEMPTS,
   extractSitekey,
+  maskCaptchaKey,
   selectLoginMode,
   solveWithRetry,
 } from '../src/sites/foodstory/captcha.ts';
@@ -120,4 +121,22 @@ test('detectCaptcha: ไม่มี Turnstile → ตกไป reCAPTCHA เด
 
 test('detectCaptcha: ไม่มีทั้งสองชนิด → CaptchaError', () => {
   assert.throws(() => detectCaptcha({ turnstileSitekey: null, dataSitekeyAttr: null, anchorSrc: null }), CaptchaError);
+});
+
+// 2026-12-08: a DNS failure put the live 2captcha key (in the request URL) into status / Discord / _run.json — FAKE_KEY below is a made-up value
+const FAKE_KEY = 'FAKEKEY0123456789abcdef0123456789';
+const LEAKY = `request to https://2captcha.com/in.php?key=${FAKE_KEY}&json=1&header_acao=1&soft_id=4587&pageurl=https%3A%2F%2Fowner.foodstory.co%2F&method=turnstile failed, reason: getaddrinfo ENOTFOUND 2captcha.com`;
+
+test('🔴 maskCaptchaKey: the key= query value is masked, the rest of the message stays readable', () => {
+  const out = maskCaptchaKey(LEAKY);
+  assert.ok(!out.includes(FAKE_KEY), out);
+  assert.match(out, /in\.php\?key=«redacted»&json=1/);
+  assert.match(out, /ENOTFOUND 2captcha\.com/);
+});
+
+test('🔴 solveWithRetry: the CaptchaError of a failing solver never carries the API key', async () => {
+  await assert.rejects(
+    solveWithRetry(async () => { throw new Error(LEAKY); }, { attempts: 2 }),
+    (err: unknown) => err instanceof CaptchaError && !err.message.includes(FAKE_KEY) && err.message.includes('ENOTFOUND'),
+  );
 });

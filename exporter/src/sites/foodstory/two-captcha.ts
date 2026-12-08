@@ -1,6 +1,6 @@
 import type { Solver } from '@2captcha/captcha-solver';
 import type { Config } from './config.ts';
-import type { CaptchaSolver } from './captcha.ts';
+import { maskCaptchaKey, type CaptchaSolver } from './captcha.ts';
 
 /**
  * ตัวแก้ reCAPTCHA จริงด้วยบริการ 2captcha (ADR-0010) — ห่อ `@2captcha/captcha-solver`
@@ -33,7 +33,12 @@ export function createTwoCaptchaSolver(apiKey: string): CaptchaSolver {
       return res.data;
     },
     async balance() {
-      return (await getSolver()).balance();
+      try {
+        return await (await getSolver()).balance();
+      } catch (err) {
+        // the SDK error repeats the request URL, which holds the API key — see maskCaptchaKey
+        throw new Error(maskCaptchaKey(err instanceof Error ? err.message : String(err)));
+      }
     },
   };
 }

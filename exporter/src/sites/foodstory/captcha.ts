@@ -89,6 +89,15 @@ export function detectCaptcha(input: {
 }
 
 /**
+ * The 2captcha SDK puts the API key in the query string of the request URL (`…/in.php?key=<API KEY>&json=1…`) and node's fetch error message repeats the whole URL,
+ * so a network failure (e.g. `getaddrinfo ENOTFOUND 2captcha.com`) carried the live key into status, Discord and `_run.json` (seen 2026-12-08). Mask any `key=` query
+ * value — by shape, so it works without knowing the key and also covers the URL-encoded form.
+ */
+export function maskCaptchaKey(text: string): string {
+  return text.replace(/([?&;]key=)[^&\s"')]+/gi, '$1«redacted»');
+}
+
+/**
  * เรียก `solve` ซ้ำได้สูงสุด `attempts` ครั้ง — token ที่ว่าง/มีแต่ช่องว่างนับว่าใช้ไม่ได้และลองต่อ
  * เหมือนกับการ throw · ครบแล้วยังไม่ได้ token ที่ใช้ได้ → โยน `CaptchaError` พร้อมสาเหตุล่าสุด
  *
@@ -105,7 +114,7 @@ export async function solveWithRetry(
       if (token.trim() !== '') return token;
       lastReason = '2captcha returned an empty token';
     } catch (err) {
-      lastReason = err instanceof Error ? err.message : String(err);
+      lastReason = maskCaptchaKey(err instanceof Error ? err.message : String(err));
     }
   }
   throw new CaptchaError(`could not solve the captcha after ${opts.attempts} attempts — last cause: ${lastReason}`);
