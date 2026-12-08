@@ -8,6 +8,7 @@
  * เทสต์ได้เร็วด้วย fake solver โดยไม่จ่ายเครดิต 2captcha · implementation จริงของ port + การยัด token
  * ลงหน้าเว็บอยู่ที่ ticket 02
  */
+import { maskApiKeyParams } from '../../core/redact.ts';
 
 /** จำนวนครั้งที่ลองแก้ reCAPTCHA ก่อนยอมแพ้ (ตกลงไว้ 2–3 — ดู spec/ticket 01) */
 export const DEFAULT_SOLVE_ATTEMPTS = 3;
@@ -88,17 +89,8 @@ export function detectCaptcha(input: {
   return { kind: 'recaptcha', sitekey: extractSitekey(input) };
 }
 
-/**
- * The 2captcha SDK puts the API key in the query string of the request URL (`…/in.php?key=<API KEY>&json=1…`) and node's fetch error message repeats the whole URL,
- * so a network failure (e.g. `getaddrinfo ENOTFOUND 2captcha.com`) carried the live key into status, Discord and `_run.json` (seen 2026-12-08). Mask the value of a
- * `key` / `apikey` / `api_key` / `clientKey` parameter — by shape, so it works without knowing the key — in a query string (`=` or percent-encoded `%3D`) and in a JSON body.
- */
-const KEY_NAME = '(?:api[_-]?key|client[_-]?key|key)';
-const KEY_IN_QUERY = new RegExp(`((?:^|[?&;\\s"'(])${KEY_NAME}(?:=|%3D))[^&\\s"')]+`, 'gi');
-const KEY_IN_JSON = new RegExp(`("${KEY_NAME}"\\s*:\\s*")[^"]*`, 'gi');
-export function maskCaptchaKey(text: string): string {
-  return text.replace(KEY_IN_QUERY, '$1«redacted»').replace(KEY_IN_JSON, '$1«redacted»');
-}
+/** See {@link maskApiKeyParams} — the 2captcha SDK puts the API key in the request URL and a network failure repeats it (seen 2026-12-08). */
+export const maskCaptchaKey = maskApiKeyParams;
 
 /** A fresh Error carrying only the masked text (no `cause`, which would hold the raw error) — what leaves the solver boundary */
 export function maskedError(err: unknown): Error {

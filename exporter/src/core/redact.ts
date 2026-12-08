@@ -35,9 +35,21 @@ export function createRedactor(secrets: readonly (string | undefined | null)[]):
   return (input) => patterns.reduce((acc, re) => acc.replace(re, MASK), input);
 }
 
+/**
+ * Mask the value of an API-key parameter by SHAPE, so it works without knowing the key and also on records written before the key was masked (stored `_run.json`
+ * failures are re-read by status / Discord): `key` / `apikey` / `api_key` / `clientKey` in a query string (`=` or percent-encoded `%3D`) and in a JSON body.
+ * Origin: the 2captcha SDK puts the key in the request URL and fetch errors repeat the URL (seen 2026-12-08).
+ */
+const KEY_NAME = '(?:api[_-]?key|client[_-]?key|key)';
+const KEY_IN_QUERY = new RegExp(`((?:^|[?&;\\s"'(])${KEY_NAME}(?:=|%3D))[^&\\s"')]+`, 'gi');
+const KEY_IN_JSON = new RegExp(`("${KEY_NAME}"\\s*:\\s*")[^"]*`, 'gi');
+export function maskApiKeyParams(text: string): string {
+  return text.replace(KEY_IN_QUERY, '$1«redacted»').replace(KEY_IN_JSON, '$1«redacted»');
+}
+
 /** ดึงข้อความจาก error อะไรก็ได้ให้เป็น string แล้วกรองความลับออก */
 export function redactError(err: unknown, redact: Redactor): string {
-  return redact(errorText(err));
+  return maskApiKeyParams(redact(errorText(err)));
 }
 
 export const NO_REASON_TEXT = 'failed with no error text';
@@ -68,5 +80,5 @@ export function errorText(err: unknown): string {
 /** The first line that says something — for one-line summaries; never empty (a record written before this fix can still hold an empty reason) */
 export function reasonLine(text: string): string {
   const line = text.split('\n').map((l) => l.trim()).find((l) => l !== '');
-  return line ?? NO_REASON_TEXT;
+  return line === undefined ? NO_REASON_TEXT : maskApiKeyParams(line);
 }

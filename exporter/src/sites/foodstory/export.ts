@@ -748,7 +748,7 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
   try {
     const cfg = loadConfig();
     const creds = loadCredentials();
-    redact = createRedactor([creds.password, creds.email]);
+    redact = createRedactor([creds.password, creds.email, cfg.captchaApiKey]);
 
     if ((opts.from === undefined) !== (opts.to === undefined)) {
       console.error('--from and --to must be given together, or both left out (last month is used)');

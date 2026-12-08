@@ -92,7 +92,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
     }
 
     const creds = loadCredentials();
-    redact = createRedactor([creds.password, creds.email]);
+    redact = createRedactor([creds.password, creds.email, cfg.captchaApiKey]);
     const session = await openSession({ ...cfg, headless: opts.headful ? false : cfg.headless, slowMoMs: opts.slowMoMs ?? cfg.slowMoMs });
     const { page } = session;
     // ลองใหม่บน page เดิมที่ล็อกอินค้างไว้ — ไม่ล็อกอินใหม่ เพราะ login ใหม่ต้องแก้ captcha อีกรอบ (ADR-0010)

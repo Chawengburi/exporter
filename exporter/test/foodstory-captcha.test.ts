@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { loginFailureReason, loginFailureDetail } from '../src/core/failure-kind.ts';
+import { reasonLine, redactError, createRedactor } from '../src/core/redact.ts';
 import {
   CaptchaError,
   detectCaptcha,
@@ -156,4 +158,12 @@ test('maskedError: a new Error with the masked text and no cause', () => {
   const e = maskedError(new Error(LEAKY));
   assert.ok(!e.message.includes(FAKE_KEY) && e.cause === undefined);
   assert.equal(maskedError('plain').message, 'plain');
+});
+
+// records written BEFORE the fix still hold the key in _run.json — status / Discord must not print it when they read them back
+test('🔴 a stored failure that already holds the key is masked when read back (reasonLine, loginFailureDetail) and when written (redactError)', () => {
+  const stored = loginFailureReason(`automatic captcha solving failed: could not solve the captcha after 3 attempts — last cause: ${LEAKY}`);
+  assert.ok(!reasonLine(stored).includes(FAKE_KEY), reasonLine(stored));
+  assert.ok(!(loginFailureDetail(stored) ?? '').includes(FAKE_KEY));
+  assert.ok(!redactError(new Error(LEAKY), createRedactor([])).includes(FAKE_KEY));
 });

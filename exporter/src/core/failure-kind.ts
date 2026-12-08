@@ -5,6 +5,7 @@
  * Classified once, at the single point where results are recorded (`recordRun` in run-record.ts), for every Site.
  * The input is the already redacted error text (an Error stack starts with `<ClassName>: <message>`).
  */
+import { maskApiKeyParams } from './redact.ts';
 
 // ── Failure kind ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -81,5 +82,5 @@ export const loginFailureDetail = (error: string): string | null => {
   if (!isLoginFailureReason(error)) return null;
   const body = error.slice(0, -LOGIN_FAILED_SUFFIX.length);
   const prefix = LOGIN_FAILED_PREFIXES.find((p) => body.startsWith(p));
-  return prefix === undefined ? body : body.slice(prefix.length);
+  return maskApiKeyParams(prefix === undefined ? body : body.slice(prefix.length));
 };
