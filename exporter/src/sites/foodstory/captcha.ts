@@ -8,6 +8,7 @@
  * เทสต์ได้เร็วด้วย fake solver โดยไม่จ่ายเครดิต 2captcha · implementation จริงของ port + การยัด token
  * ลงหน้าเว็บอยู่ที่ ticket 02
  */
+import { maskApiKeyParams } from '../../core/redact.ts';
 
 /** จำนวนครั้งที่ลองแก้ reCAPTCHA ก่อนยอมแพ้ (ตกลงไว้ 2–3 — ดู spec/ticket 01) */
 export const DEFAULT_SOLVE_ATTEMPTS = 3;
@@ -88,6 +89,14 @@ export function detectCaptcha(input: {
   return { kind: 'recaptcha', sitekey: extractSitekey(input) };
 }
 
+/** See {@link maskApiKeyParams} — the 2captcha SDK puts the API key in the request URL and a network failure repeats it (seen 2026-12-08). */
+export const maskCaptchaKey = maskApiKeyParams;
+
+/** A fresh Error carrying only the masked text (no `cause`, which would hold the raw error) — what leaves the solver boundary */
+export function maskedError(err: unknown): Error {
+  return new Error(maskCaptchaKey(err instanceof Error ? err.message : String(err)));
+}
+
 /**
  * เรียก `solve` ซ้ำได้สูงสุด `attempts` ครั้ง — token ที่ว่าง/มีแต่ช่องว่างนับว่าใช้ไม่ได้และลองต่อ
  * เหมือนกับการ throw · ครบแล้วยังไม่ได้ token ที่ใช้ได้ → โยน `CaptchaError` พร้อมสาเหตุล่าสุด
@@ -105,7 +114,7 @@ export async function solveWithRetry(
       if (token.trim() !== '') return token;
       lastReason = '2captcha returned an empty token';
     } catch (err) {
-      lastReason = err instanceof Error ? err.message : String(err);
+      lastReason = maskedError(err).message;
     }
   }
   throw new CaptchaError(`could not solve the captcha after ${opts.attempts} attempts — last cause: ${lastReason}`);

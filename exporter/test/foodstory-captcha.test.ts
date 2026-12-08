@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { loginFailureReason, loginFailureDetail } from '../src/core/failure-kind.ts';
+import { reasonLine, redactError, createRedactor } from '../src/core/redact.ts';
 import {
   CaptchaError,
   detectCaptcha,
   DEFAULT_SOLVE_ATTEMPTS,
   extractSitekey,
+  maskCaptchaKey,
+  maskedError,
   selectLoginMode,
   solveWithRetry,
 } from '../src/sites/foodstory/captcha.ts';
@@ -120,4 +124,46 @@ test('detectCaptcha: ไม่มี Turnstile → ตกไป reCAPTCHA เด
 
 test('detectCaptcha: ไม่มีทั้งสองชนิด → CaptchaError', () => {
   assert.throws(() => detectCaptcha({ turnstileSitekey: null, dataSitekeyAttr: null, anchorSrc: null }), CaptchaError);
+});
+
+// 2026-12-08: a DNS failure put the live 2captcha key (in the request URL) into status / Discord / _run.json — FAKE_KEY below is a made-up value
+const FAKE_KEY = 'FAKEKEY0123456789abcdef0123456789';
+const LEAKY = `request to https://2captcha.com/in.php?key=${FAKE_KEY}&json=1&header_acao=1&soft_id=4587&pageurl=https%3A%2F%2Fowner.foodstory.co%2F&method=turnstile failed, reason: getaddrinfo ENOTFOUND 2captcha.com`;
+
+test('🔴 maskCaptchaKey: the key= query value is masked, the rest of the message stays readable', () => {
+  const out = maskCaptchaKey(LEAKY);
+  assert.ok(!out.includes(FAKE_KEY), out);
+  assert.match(out, /in\.php\?key=«redacted»&json=1/);
+  assert.match(out, /ENOTFOUND 2captcha\.com/);
+});
+
+test('🔴 solveWithRetry: the CaptchaError of a failing solver never carries the API key', async () => {
+  await assert.rejects(
+    solveWithRetry(async () => { throw new Error(LEAKY); }, { attempts: 2 }),
+    (err: unknown) => err instanceof CaptchaError && !err.message.includes(FAKE_KEY) && err.message.includes('ENOTFOUND'),
+  );
+});
+
+test('🔴 maskCaptchaKey: apikey= / api_key= / clientKey= / percent-encoded = / JSON body are masked too, ordinary text is untouched', () => {
+  for (const text of [
+    `GET /res.php?action=getbalance&apikey=${FAKE_KEY}&json=1`,
+    `https://x/in.php?api_key=${FAKE_KEY}`,
+    `{"clientKey":"${FAKE_KEY}","task":{}}`,
+    `url=https%3A%2F%2F2captcha.com%2Fin.php%3Fkey%3D${FAKE_KEY}%26json%3D1`.replace('%3Fkey%3D', '?key%3D'),
+  ]) assert.ok(!maskCaptchaKey(text).includes(FAKE_KEY), maskCaptchaKey(text));
+  assert.equal(maskCaptchaKey('monkey=banana and hotkey=ctrl'), 'monkey=banana and hotkey=ctrl');
+});
+
+test('maskedError: a new Error with the masked text and no cause', () => {
+  const e = maskedError(new Error(LEAKY));
+  assert.ok(!e.message.includes(FAKE_KEY) && e.cause === undefined);
+  assert.equal(maskedError('plain').message, 'plain');
+});
+
+// records written BEFORE the fix still hold the key in _run.json — status / Discord must not print it when they read them back
+test('🔴 a stored failure that already holds the key is masked when read back (reasonLine, loginFailureDetail) and when written (redactError)', () => {
+  const stored = loginFailureReason(`automatic captcha solving failed: could not solve the captcha after 3 attempts — last cause: ${LEAKY}`);
+  assert.ok(!reasonLine(stored).includes(FAKE_KEY), reasonLine(stored));
+  assert.ok(!(loginFailureDetail(stored) ?? '').includes(FAKE_KEY));
+  assert.ok(!redactError(new Error(LEAKY), createRedactor([])).includes(FAKE_KEY));
 });

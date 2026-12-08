@@ -113,6 +113,8 @@ export type PictureView = {
   readonly roundsRan?: readonly RoundHour[];
   /** รอบที่เปิดอยู่ พ้นหน้าต่างเวลาแล้ว แต่ไม่มีผลเลย (ไม่ได้รัน หรือตายก่อนบันทึก) — รอบ 23:00 ที่ขาด = ไม่มี snapshot ฉบับสิ้นวัน */
   readonly roundsMissed?: readonly RoundHour[];
+  /** ids (base, no round suffix) of the failed snapshots known to be re-pullable (see {@link RE_PULLABLE_SNAPSHOTS}) — a later pull can still produce those figures (the picture of that moment is what is lost) */
+  readonly rePullableFailed?: readonly string[];
 };
 /** หนึ่งวันในช่วงที่ดู · `perDay` null = ยังไม่ถึงกำหนด / ก่อนวันเริ่ม · `legacy` = มีแต่ผลของรอบรูปแบบเดิม (ประวัติ) */
 export type DayView = Judged & {
@@ -431,7 +433,9 @@ function siteView(
           const roundsMissed = rounds.filter((h) => windowClosed(h) && !ran.includes(h) && !(firstRan !== undefined && h < firstRan));
           roundInfo = { roundsRan: ran, roundsMissed };
         }
-        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: [...s.failed, ...wholeFailed], missing: s.notDone, refreshFailed: partlyFailed, ...(roundInfo ?? {}) };
+        const failedAll = [...s.failed, ...wholeFailed];
+        const rePullableFailed = failedAll.map((f) => baseSnapshotId(f.report)).filter((id) => RE_PULLABLE_SNAPSHOTS.has(id));
+        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: failedAll, missing: s.notDone, refreshFailed: partlyFailed, ...(rePullableFailed.length > 0 ? { rePullableFailed } : {}), ...(roundInfo ?? {}) };
       }
       const record = recordOf.get(day);
       const legacy = perDay === null && day <= now.due && record !== undefined && Object.keys(record.reports).some((id) => perDayIds.includes(id));
@@ -620,6 +624,27 @@ function perDayPart(v: PerDayView): string {
     (v.notFetched.length > 0 ? ` · not fetched ${v.notFetched.length} (${names(v.notFetched)})` : '')
   );
 }
+/**
+ * Snapshots whose figures a later pull can still produce, so a failed one is not "lost for good" — ONLY ids proven by recon: trial-balance is a date-range query
+ * (2026-12-08, .scratch/hoteltime-trial-balance-day2). Other month/year-to-date snapshots (statistics, manager reports) are "as the system saw it that day" — add an id
+ * here only after checking that a later pull gives the same figures.
+ */
+export const RE_PULLABLE_SNAPSHOTS: ReadonlySet<string> = new Set(['trial-balance']);
+
+/** Report id of a snapshot result without its round / re-take suffix (`trial-balance@round-12` → `trial-balance`) */
+const baseSnapshotId = (id: string): string => baseOfRefresh(id).replace(/@.*$/, '');
+
+/**
+ * A failed snapshot of the moment is lost for good — unless every failed one is in {@link RE_PULLABLE_SNAPSHOTS}: then only the snapshot of that day is lost and its
+ * figures can be pulled again from a later day. The file window ends at `to` capped at yesterday (half-open), so that pull needs `to` = the day after the day wanted.
+ */
+function lostNote(v: PictureView): string {
+  const allRePullable = v.missing.length === 0 && v.failed.length > 0 && v.failed.every((f) => RE_PULLABLE_SNAPSHOTS.has(baseSnapshotId(f.report)));
+  return allRePullable
+    ? ' — the snapshot of that day is lost, but its figures can be pulled again from a later day (not automated yet)'
+    : ' — lost for good, cannot be filled in';
+}
+
 function picturePart(v: PictureView, lost: boolean): string {
   const refresh = ['', ...SNAPSHOT_SLOTS, ...ROUND_HOURS.filter((h) => h !== '23')].map((slot) => {
     const failed = v.refreshFailed.filter((f) => (retakeInfo(f.report)?.slot ?? '') === slot);
@@ -638,7 +663,7 @@ function picturePart(v: PictureView, lost: boolean): string {
     failedParts(v.failed) +
     (v.missing.length > 0 ? ` · not taken yet ${v.missing.length} (${names(v.missing)})` : '') +
     refresh + missedText +
-    (lost ? ' — lost for good, cannot be filled in' : '')
+    (lost ? lostNote(v) : '')
   );
 }
 
