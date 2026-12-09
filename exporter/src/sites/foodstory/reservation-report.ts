@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { saveDownload } from '../../core/download.ts';
 import { assertControlAllowed } from '../../core/gate.ts';
 import type { DateRange } from '../../core/order.ts';
@@ -71,6 +71,23 @@ const ALLOWED_CONTROLS = [
   CONTROL_DOWNLOAD_DROPDOWN,
 ];
 
+/** How long the normal (visibility-checked) click may wait before the DOM click takes over — the covered case never clears by waiting (114 retries in 60 s, 2026-12-09) */
+export const NORMAL_CLICK_TIMEOUT_MS = 10_000;
+
+/**
+ * Click the sidebar link. Seen 2026-12-09 (data day 2026-12-07 onwards, every round): the link is found, visible and stable but a content block of the dashboard
+ * (`div.col-md-6 … ipad-col-1` in `.content-wrapper`) sits on top of it and "intercepts pointer events", so Playwright retries until the 60 s timeout.
+ * A normal click is tried first; if it cannot land, the link's own click handler is run through the DOM (same element, same `onclick`) — the check that we really
+ * reached the other host stays after it, so a click that did nothing still fails with a readable error.
+ */
+export async function clickLinkEvenIfCovered(link: Pick<Locator, 'click' | 'evaluate'>): Promise<void> {
+  try {
+    await link.click({ timeout: NORMAL_CLICK_TIMEOUT_MS });
+  } catch {
+    await link.evaluate((el) => (el as HTMLElement).click());
+  }
+}
+
 /**
  * ไปหน้า reservation-report จากหน้า owner.foodstory.co ที่ login ค้างอยู่แล้ว โดยคลิกลิงก์
  * sidebar จริง — ห้าม `page.goto()` ปลายทางตรง ๆ (ดูคอมเมนต์หัวไฟล์)
@@ -91,7 +108,7 @@ export async function navigateToReservationReport(page: Page, ownerBaseUrl: stri
   }
 
   const link = page.locator('a', { hasText: 'จองโต๊ะ' /* site-text: part of the sidebar link name */ }).first();
-  await link.click();
+  await clickLinkEvenIfCovered(link);
   await page.waitForTimeout(1500);
 
   if (!page.url().startsWith(HOST)) {

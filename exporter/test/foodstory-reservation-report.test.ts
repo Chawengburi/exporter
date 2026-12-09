@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { endDayPanel, monthDiff, startDayPanel } from '../src/sites/foodstory/reservation-report.ts';
+import { clickLinkEvenIfCovered, endDayPanel, monthDiff, startDayPanel } from '../src/sites/foodstory/reservation-report.ts';
 
 test('เดือน/ปีเดียวกัน = 0', () => {
   assert.equal(monthDiff({ year: 2026, month: 9 }, { year: 2026, month: 9 }), 0);
@@ -42,4 +42,22 @@ test('startDayPanel: วันเริ่มตรงกับ panel ขวา 
 test('startDayPanel: เดือนอื่น (ย้อนหลัง) → panel ซ้ายแล้วเลื่อนเอง', () => {
   assert.equal(startDayPanel({ year: 2026, month: 10 }, { year: 2026, month: 11 }, { year: 2026, month: 8 }), 'left');
   assert.equal(startDayPanel({ year: 2026, month: 10 }, { year: 2026, month: 11 }, { year: 2026, month: 10 }), 'left');
+});
+
+// 2026-12-09: the sidebar link was found and stable but covered by a dashboard block ("intercepts pointer events") — a normal click retried until the 60 s timeout, every round
+test('🔴 clickLinkEvenIfCovered: a normal click that cannot land falls back to the link\'s own DOM click', async () => {
+  const calls: string[] = [];
+  const link = {
+    click: async (o?: { timeout?: number }) => { calls.push(`click:${o?.timeout}`); throw new Error('locator.click: Timeout — subtree intercepts pointer events'); },
+    evaluate: async (fn: (el: HTMLElement) => void) => { calls.push('evaluate'); fn({ click: () => calls.push('dom-click') } as unknown as HTMLElement); },
+  };
+  await clickLinkEvenIfCovered(link as never);
+  assert.deepEqual(calls, ['click:10000', 'evaluate', 'dom-click']);
+});
+
+test('clickLinkEvenIfCovered: a normal click that works is the only thing done', async () => {
+  const calls: string[] = [];
+  const link = { click: async () => { calls.push('click'); }, evaluate: async () => { calls.push('evaluate'); } };
+  await clickLinkEvenIfCovered(link as never);
+  assert.deepEqual(calls, ['click']);
 });
