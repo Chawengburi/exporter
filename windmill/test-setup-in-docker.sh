@@ -160,6 +160,8 @@ node -e '
 ' "$SRC/scripts/fs_pipeline_daily.sh" "$WORK/fs_pipeline_daily.json" \
   && pass "script fs_pipeline_daily: content matches the repo, tag chromium, 3600-second cap" || fail "script fs_pipeline_daily is wrong"
 ! schedule_exists fs_pipeline_weekly_verify && pass "no FoodStory weekly job" || fail "a FoodStory weekly job was registered"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/fs-pipeline-second.out" || fail "second setup run with fs-pipeline/.env exit $?"
+grep -q "Nothing changed" "$WORK/fs-pipeline-second.out" && pass "the re-run with the FoodStory pipeline job reports that nothing changed" || fail "the re-run with the FoodStory pipeline job is not idempotent"
 
 echo "== Switching a snapshot round on (HOTELTIME_SNAPSHOT_SLOTS in exporter/.env) adds the pipeline schedule that follows it · one script, several schedules, no new script version"
 HASH_P1="$(api GET /w/admins/scripts/get/p/u/$WHO/ht_pipeline_daily | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).hash)')"
