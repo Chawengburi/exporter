@@ -50,19 +50,20 @@ function countBlankRows(sheet: Sheet, columns: readonly string[]): number {
 
 /**
  * The downloaded file has no data row at all (a sheet with no rows, or a header only). A VerifyError like before, but its own type so a report that opts in
- * (`Report.blankFileIsEmptyOnDay1`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
+ * (`Report.blankFileIsEmptyEarlyInMonth`) can record the day as empty instead of failed — see {@link blankFileAccepted}.
  */
 export class BlankFileError extends VerifyError {
   override readonly name = 'BlankFileError';
 }
 
 /**
- * Is a blank export of this report for this range an empty day (not a failure)? Only for reports that opt in (`Report.blankFileIsEmptyOnDay1`) and only on day 1 of the
- * month. Recon 2026-12-01: the Trial balance window is half-open [from, to) — a window whose from and to are the same day (1..1 on the 1st) is zero-length and comes back
- * blank every time, even for past months (checked Aug–Dec). From day 2 a blank file means days that should be posted are not, or the site broke — that stays a failure.
+ * Is a blank export of this report for this range an empty day (not a failure)? Only for reports that opt in (`Report.blankFileIsEmptyEarlyInMonth`) and only on day 1
+ * or day 2 of the month. Recon 2026-12-01 / 2026-12-08..09: the Trial balance window is half-open [from, to) and the site caps `to` at yesterday, so on day 1 the
+ * window is [1,1) and on day 2 it is [1,1) again — zero-length, blank every time (a single-day window is blank on every day of the month). From day 3 the window
+ * holds at least day 1, so a blank file means days that should be posted are not, or the site broke — that stays a failure.
  */
 export function blankFileAccepted(report: Report, range: DateRange): boolean {
-  return report.blankFileIsEmptyOnDay1 === true && range.to.getUTCDate() === 1;
+  return report.blankFileIsEmptyEarlyInMonth === true && range.to.getUTCDate() <= 2;
 }
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {

@@ -41,9 +41,12 @@ export const unchargedInvoices: Report = {
   dataWindow: (day) => ({ from: parseDMY(DEFAULT_FROM_DMY), to: day }),
   searchButton: FIND,
   boundaryToleranceDays: 0,
+  // 2026-12-11: HotelTime added `Order number` (2nd column) to this page and its Excel export now stops at the old column COUNT, so `Open balance` (still shown on the
+  // page, last column) is cut off. Checked on 12 rows the same day: Open balance = Total including VAT − Paid, so nothing is lost — compute it downstream.
+  // If the site fixes the export the header gate fails again on purpose: survey it and put `Open balance` back after `Paid`.
   expectedColumns: [
-    'Invoice number', 'Customer', 'Issue date', 'Tax effective date', 'Due date', 'No. of days after due date',
-    'Last payment date', 'Total including VAT', 'Deposit including VAT', 'Paid', 'Open balance',
+    'Invoice number', 'Order number', 'Customer', 'Issue date', 'Tax effective date', 'Due date', 'No. of days after due date',
+    'Last payment date', 'Total including VAT', 'Deposit including VAT', 'Paid',
   ],
 
   async applyFilters(page: Page, range: DateRange): Promise<void> {
