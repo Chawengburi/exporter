@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-ignore — plain ESM without types (windmill/plan.mjs is data for setup.mjs, tested here without a Windmill)
-import { desiredSchedules, JOBS, PIPELINE_JOBS, parseRoundsRaw, ROUND_HOURS } from '../../windmill/plan.mjs';
+import { desiredSchedules, FS_PIPELINE_JOBS, JOBS, PIPELINE_JOBS, parseRoundsRaw, ROUND_HOURS } from '../../windmill/plan.mjs';
 import { DEFAULT_ROUNDS, parseRounds, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 10: what Windmill runs, as plain data */
 
 type Sched = { job: { name: string }; suffix?: string; cron: string; summary: string; enabled: boolean; create: boolean };
-const plan = (rounds: string[], slots: string[] = [], pipelineInstalled = true): Sched[] => desiredSchedules({ rounds, slots, pipelineInstalled });
+const plan = (rounds: string[], slots: string[] = [], pipelineInstalled = true, fsPipelineInstalled = true): Sched[] => desiredSchedules({ rounds, slots, pipelineInstalled, fsPipelineInstalled });
 const find = (s: Sched[], name: string, suffix?: string) => s.find((x) => x.job.name === name && x.suffix === suffix);
 const ALL = [...DEFAULT_ROUNDS] as string[];
 
@@ -77,7 +77,7 @@ test('FoodStory และ weekly verify ไม่เปลี่ยนตาม�
 
 test('ไม่ติดตั้ง pipeline = ไม่มีงาน pipeline เลย · ชื่อ (path) ของสคริปต์เก่าไม่เปลี่ยน · ไม่มีชื่อสคริปต์/สรุปซ้ำ · summary แบบ "[Tool] System (times) What"', () => {
   assert.equal(plan(ALL, [], false).some((x) => x.job.name.startsWith('ht_pipeline')), false);
-  const names = [...JOBS, ...PIPELINE_JOBS].map((j: { name: string }) => j.name);
+  const names = [...JOBS, ...PIPELINE_JOBS, ...FS_PIPELINE_JOBS].map((j: { name: string }) => j.name);
   for (const old of ['pms_export_daily', 'pms_export_daily_catchup', 'foodstory_export_daily', 'foodstory_export_daily_catchup', 'pms_export_snapshot_0600', 'pms_export_snapshot_2300', 'ht_pipeline_daily', 'ht_pipeline_weekly_verify']) {
     assert.ok(names.includes(old), old);
   }
@@ -99,4 +99,19 @@ test('สคริปต์รอบ: ชั่วโมงรอบในลู
     assert.ok(exportSrc.includes(`'${code}'`), `export.ts no longer emits ${code}`);
   }
   assert.match(script, /\[ "\$ROUND" = "12" \]/);
+});
+
+test('FoodStory pipeline: registered only when fs-pipeline/.env exists · 12:45, 15:45, 18:45 · 1 hour · same in both HotelTime modes · no weekly job', () => {
+  for (const ht of [true, false]) assert.equal(plan(ALL, [], ht, false).some((x) => x.job.name.startsWith('fs_pipeline')), false);
+  for (const s of [plan(ALL, [], false), plan([], [], true)]) {
+    const fs = s.filter((x) => x.job.name.startsWith('fs_'));
+    assert.equal(fs.length, 1);
+    const d = fs[0] as Sched & { job: { timeout: number } };
+    assert.equal(d.job.name, 'fs_pipeline_daily');
+    assert.equal(d.suffix, undefined);
+    assert.equal(d.cron, '0 45 12,15,18 * * *');
+    assert.equal(d.job.timeout, 3600);
+    assert.equal(d.enabled && d.create, true);
+    assert.match(d.summary, /^\[Pipeline\] FoodStory \(/);
+  }
 });

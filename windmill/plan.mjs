@@ -97,13 +97,18 @@ export const PIPELINE_JOBS = [
   { name: 'ht_pipeline_weekly_verify', summary: '[Pipeline] HotelTime (Sun 00.30) Weekly full check of Silver', timeout: PIPELINE_TIMEOUT_S, schedules: [{ cron: '0 30 0 * * SUN' }] },
 ];
 
+/** FoodStory data pipeline (repo foodstory-schema): registered only when its bundle is installed (fs-pipeline/.env exists). 45 minutes after each FoodStory export run. No weekly check. */
+export const FS_PIPELINE_JOBS = [
+  { name: 'fs_pipeline_daily', summary: '[Pipeline] FoodStory (12.45, 15.45, 18.45) Bronze→Silver→Gold→D1', timeout: PIPELINE_TIMEOUT_S, schedules: [{ cron: '0 45 12,15,18 * * *' }] },
+];
+
 /**
  * Every schedule Windmill should have, with whether it must be enabled · `create: false` = do not create it when it does not exist yet (a schedule that is off and was never registered)
- * `rounds` = hours switched on (HOTELTIME_ROUNDS) · `slots` = HOTELTIME_SNAPSHOT_SLOTS · `pipelineInstalled` = the pipeline bundle exists on this machine
+ * `rounds` = hours switched on (HOTELTIME_ROUNDS) · `slots` = HOTELTIME_SNAPSHOT_SLOTS · `pipelineInstalled` / `fsPipelineInstalled` = the HotelTime / FoodStory pipeline bundle exists on this machine
  */
-export function desiredSchedules({ rounds, slots, pipelineInstalled }) {
+export function desiredSchedules({ rounds, slots, pipelineInstalled, fsPipelineInstalled = false }) {
   const out = [];
-  for (const job of [...JOBS, ...(pipelineInstalled ? PIPELINE_JOBS : [])]) {
+  for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
     for (const s of job.schedules) {
       let enabled = true;
       if (s.legacy) enabled = rounds.length === 0 && (s.slot === undefined || slots.includes(s.slot));
@@ -114,3 +119,6 @@ export function desiredSchedules({ rounds, slots, pipelineInstalled }) {
   }
   return out;
 }
+
+/** Jobs to deploy, in order — setup.mjs deploys exactly these, so the scripts and the schedules cannot disagree */
+export const wantedJobs = (pipelineInstalled, fsPipelineInstalled) => [...JOBS, ...(pipelineInstalled ? PIPELINE_JOBS : []), ...(fsPipelineInstalled ? FS_PIPELINE_JOBS : [])];

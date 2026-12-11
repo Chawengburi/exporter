@@ -285,8 +285,8 @@ step "Preparing the file folder and placing the FoodStory icon on the Desktop"
 mkdir -p "$EXPORTER/data"
 ok "Pulled files will be in exporter/data/"
 # Mount points of the data pipeline (docker-compose.yml): must exist on the host before `docker compose up`, otherwise docker creates them empty and owned by root.
-# They stay empty until the pipeline bundle is installed with install.py from the hoteltime-schema repo.
-mkdir -p "$ROOT/pipeline" "$ROOT/pipeline-state"
+# They stay empty until the pipeline bundles are installed with install.py from the hoteltime-schema / foodstory-schema repos.
+mkdir -p "$ROOT/pipeline" "$ROOT/pipeline-state" "$ROOT/fs-pipeline" "$ROOT/fs-pipeline-state"
 bash "$EXPORTER/launchers/install-desktop-launcher.sh" | sed 's/^/   /' || stop "Placing the icon failed (see the messages above)"
 
 # ── 7. Windmill ──
