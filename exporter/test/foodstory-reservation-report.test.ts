@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clickLinkEvenIfCovered, endDayPanel, monthDiff, startDayPanel } from '../src/sites/foodstory/reservation-report.ts';
+import { clickLinkEvenIfCovered, endDayPanel, monthDiff, SIDEBAR_LINK_SELECTOR, startDayPanel } from '../src/sites/foodstory/reservation-report.ts';
 
 test('เดือน/ปีเดียวกัน = 0', () => {
   assert.equal(monthDiff({ year: 2026, month: 9 }, { year: 2026, month: 9 }), 0);
@@ -60,4 +60,20 @@ test('clickLinkEvenIfCovered: a normal click that works is the only thing done',
   const link = { click: async () => { calls.push('click'); }, evaluate: async () => { calls.push('evaluate'); } };
   await clickLinkEvenIfCovered(link as never);
   assert.deepEqual(calls, ['click']);
+});
+
+// 2026-12-11: the sidebar got a promo item whose long text contains 'จองโต๊ะ' — the selector must pick the real link and nothing else (real markup of both items, 2026-12-11)
+test('🔴 SIDEBAR_LINK_SELECTOR picks the report link, not the promo item that mentions table reservations', async (t) => {
+  const { chromium } = await import('playwright');
+  let browser;
+  try { browser = await chromium.launch(); } catch { t.skip('no Chromium to launch here'); return; }
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <a href="javascript:void(0)" onclick="openSidenav(229110)" class="list-group-item list_229110 ">หยุดจดการจอง ... กดจองโต๊ะได้ตลอด 24 ชม. ผ่านปุ่ม “จองโต๊ะ” ... Wongnai Reservations 07/12/2026 15:00</a>
+      <a href="javascript:void(0)" onclick="hrefMasterData('reservation-report')">การจองโต๊ะ</a>`);
+    const found = page.locator(SIDEBAR_LINK_SELECTOR);
+    assert.equal(await found.count(), 1);
+    assert.equal((await found.first().textContent())?.trim(), 'การจองโต๊ะ');
+  } finally { await browser.close(); }
 });

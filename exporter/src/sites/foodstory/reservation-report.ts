@@ -71,6 +71,13 @@ const ALLOWED_CONTROLS = [
   CONTROL_DOWNLOAD_DROPDOWN,
 ];
 
+/**
+ * The sidebar link of the report, found by what it does (`onclick="hrefMasterData('reservation-report')"`), not by its text. Matching the text 'จองโต๊ะ' picked a
+ * Wongnai Reservations promo item of the sidebar (dated 2026-12-07, `onclick="openSidenav(229110)"`, a long text that contains those words) instead of the real
+ * link "การจองโต๊ะ": the click opened a menu, never reached the other host, and failed every round from data day 2026-12-07. A text match is also language-bound.
+ */
+export const SIDEBAR_LINK_SELECTOR = `a[onclick*="hrefMasterData('reservation-report')"]`;
+
 /** How long the normal (visibility-checked) click may wait before the DOM click takes over — the covered case never clears by waiting (114 retries in 60 s, 2026-12-09) */
 export const NORMAL_CLICK_TIMEOUT_MS = 10_000;
 
@@ -107,7 +114,7 @@ export async function navigateToReservationReport(page: Page, ownerBaseUrl: stri
     );
   }
 
-  const link = page.locator('a', { hasText: 'จองโต๊ะ' /* site-text: part of the sidebar link name */ }).first();
+  const link = page.locator(SIDEBAR_LINK_SELECTOR).first();
   await clickLinkEvenIfCovered(link);
   await page.waitForTimeout(1500);
 

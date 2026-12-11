@@ -175,7 +175,7 @@ async function fetchChunk(
   try {
     verdict = verifyChunk(report, range, dest, reportedRowCount);
   } catch (err) {
-    // day 1 of the month: the month-to-date window is zero-length and HotelTime sends a blank file — an empty day, not a failure (see blankFileAccepted)
+    // day 1 or 2 of the month: the month-to-date window is zero-length and HotelTime sends a blank file — an empty day, not a failure (see blankFileAccepted)
     if (err instanceof BlankFileError && blankFileAccepted(report, range) && (reportedRowCount ?? 0) === 0) return { kind: 'empty', range };
     throw err;
   }
