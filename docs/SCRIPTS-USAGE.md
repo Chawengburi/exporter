@@ -315,6 +315,7 @@ Location: `windmill/scripts/*.sh`. All scripts use Windmill tag `chromium` and r
 | `pms_export_snapshot_2300` | 23:00, retry 23:30 | `export --report all --snapshot-slot 23`, then upload. Active only if `23` is in `HOTELTIME_SNAPSHOT_SLOTS` and rounds are off |
 | `ht_pipeline_daily` | Rounds on: 20 and 50 minutes after each enabled round (:20 and :50). Old schedule: 12:45 and 19:00; 06:20 and 23:20 when the matching slot is enabled | Data pipeline: Bronze → Silver → checks → Gold → D1. Time limit 1 hour |
 | `ht_pipeline_weekly_verify` | Sunday 00:30 | Verifies Silver against every source `.xlsx`; does not write to D1 (`--no-d1 --full-verify`). Time limit 1 hour |
+| `fs_pipeline_daily` | 12:45, 15:45 and 18:45 daily. Registered only when `fs-pipeline/.env` exists | FoodStory data pipeline (repo foodstory-schema): Bronze → Silver → checks → Gold → D1 (`fs_gold_*`). Time limit 1 hour |
 
 Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 

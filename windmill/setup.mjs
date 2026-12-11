@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desiredSchedules, JOBS, parseRoundsRaw, PIPELINE_JOBS } from './plan.mjs';
+import { desiredSchedules, parseRoundsRaw, wantedJobs } from './plan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PASSWORD_FILE = path.join(HERE, '.admin-password');
@@ -34,6 +34,7 @@ const TAG = 'chromium';
 const TIMEZONE = 'Asia/Bangkok';
 // What to run (scripts, schedules, which are enabled) is plain data in plan.mjs — tested without Windmill
 const PIPELINE_ENV = path.join(HERE, '..', 'pipeline', '.env');
+const FS_PIPELINE_ENV = path.join(HERE, '..', 'fs-pipeline', '.env');
 
 /** The value of a setting of this machine: the environment first, then exporter/.env (same precedence as the exporter itself) */
 function envSetting(name) {
@@ -195,10 +196,12 @@ async function main() {
   await ensureWorkerTag(token, report);
   const pipelineInstalled = existsSync(PIPELINE_ENV);
   if (!pipelineInstalled) console.log('   - skipping the data pipeline jobs (pipeline/.env not found: install the pipeline bundle, then run this command again)');
+  const fsPipelineInstalled = existsSync(FS_PIPELINE_ENV);
+  if (!fsPipelineInstalled) console.log('   - skipping the FoodStory pipeline job (fs-pipeline/.env not found: install the FoodStory pipeline bundle, then run this command again)');
   const slots = enabledSnapshotSlots();
   const rounds = enabledRounds();
-  const wanted = desiredSchedules({ rounds, slots, pipelineInstalled });
-  for (const job of [...JOBS, ...(pipelineInstalled ? PIPELINE_JOBS : [])]) {
+  const wanted = desiredSchedules({ rounds, slots, pipelineInstalled, fsPipelineInstalled });
+  for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
     const scriptPath = `u/${who}/${job.name}`;
     await ensureScript(token, scriptPath, job, report);
     // the first schedule of a job keeps the script's own path; the others get `<script path>_<suffix>`

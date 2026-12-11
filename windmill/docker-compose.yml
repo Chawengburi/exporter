@@ -152,6 +152,9 @@ services:
       - ../pipeline:/workspace/pipeline:ro
       # Holds the pipeline's silver.sqlite: writable, on the host so it survives restarts (if lost, ingest again from Bronze; no data is lost).
       - ../pipeline-state:/workspace/pipeline-state:rw
+      # FoodStory data pipeline (repo foodstory-schema), installed into ../fs-pipeline by that bundle's install.py — same rules as the two above.
+      - ../fs-pipeline:/workspace/fs-pipeline:ro
+      - ../fs-pipeline-state:/workspace/fs-pipeline-state:rw
       # mount `data/` ครอบทุกชนิดรอบ (daily/baseline/backfill) อยู่แล้ว — ถ้าวันหนึ่งจะตั้ง --baseline บน
       # Windmill ก็เขียนได้เลย ไม่ต้องเพิ่ม mount (การแทนไฟล์ทำด้วย rename ภายในโฟลเดอร์รอบ ไม่ rename จุด mount)
     logging: *default-logging

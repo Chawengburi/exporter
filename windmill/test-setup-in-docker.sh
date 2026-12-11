@@ -146,6 +146,23 @@ check_pipeline_schedule ht_pipeline_weekly_verify "0 30 0 * * SUN" \
 node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/pipeline-second.out" || fail "second setup run with pipeline/.env exit $?"
 grep -q "Nothing changed" "$WORK/pipeline-second.out" && pass "the re-run with the pipeline jobs reports that nothing changed" || fail "the re-run with the pipeline jobs is not idempotent"
 
+echo "== FoodStory pipeline job: registered only when fs-pipeline/.env exists · 12:45/15:45/18:45 · 1-hour cap · no weekly job"
+! schedule_exists fs_pipeline_daily && pass "no FoodStory pipeline job while fs-pipeline/.env is missing" || fail "fs_pipeline_daily exists without fs-pipeline/.env"
+mkdir -p "$WORK/fs-pipeline" && echo "FS_D1_DATABASE=dummy" >"$WORK/fs-pipeline/.env"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/fs-pipeline.out" || fail "setup run with fs-pipeline/.env exit $?"
+check_schedule "u/$WHO/fs_pipeline_daily" "0 45 12,15,18 * * *" "u/$WHO/fs_pipeline_daily" \
+  && pass "fs_pipeline_daily: 12:45/15:45/18:45 schedule is enabled" || fail "the fs_pipeline_daily schedule is wrong or missing"
+api GET "/w/admins/scripts/get/p/u/$WHO/fs_pipeline_daily" >"$WORK/fs_pipeline_daily.json"
+node -e '
+  const [file, json] = process.argv.slice(1); const fs = require("fs");
+  const s = JSON.parse(fs.readFileSync(json));
+  if (s.content !== fs.readFileSync(file, "utf8") || s.tag !== "chromium" || s.timeout !== 3600) process.exit(1);
+' "$SRC/scripts/fs_pipeline_daily.sh" "$WORK/fs_pipeline_daily.json" \
+  && pass "script fs_pipeline_daily: content matches the repo, tag chromium, 3600-second cap" || fail "script fs_pipeline_daily is wrong"
+! schedule_exists fs_pipeline_weekly_verify && pass "no FoodStory weekly job" || fail "a FoodStory weekly job was registered"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/fs-pipeline-second.out" || fail "second setup run with fs-pipeline/.env exit $?"
+grep -q "Nothing changed" "$WORK/fs-pipeline-second.out" && pass "the re-run with the FoodStory pipeline job reports that nothing changed" || fail "the re-run with the FoodStory pipeline job is not idempotent"
+
 echo "== Switching a snapshot round on (HOTELTIME_SNAPSHOT_SLOTS in exporter/.env) adds the pipeline schedule that follows it · one script, several schedules, no new script version"
 HASH_P1="$(api GET /w/admins/scripts/get/p/u/$WHO/ht_pipeline_daily | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).hash)')"
 printf 'HOTELTIME_ROUNDS=off\nHOTELTIME_SNAPSHOT_SLOTS=23\n' >"$WORK/exporter/.env"
