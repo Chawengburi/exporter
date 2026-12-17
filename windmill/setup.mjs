@@ -12,7 +12,7 @@
  *  2. the worker group "custom" listens on the tag `chromium` (the worker that has Chromium + the exporter/ mount)
  *  3. the scripts `u/<who set it up>/pms_export_daily`, `foodstory_export_daily` and the `..._catchup` ones for each Site — content from windmill/scripts/*.sh
  *     (edit the file in the repo and re-run = a new version is deployed)
- *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs from HOTELTIME_ROUNDS (rounds) / HOTELTIME_SNAPSHOT_SLOTS (old regime); FoodStory: noon and 15:00/18:00 — the same times for both Sites (there is a single chromium worker, so jobs queue one after another) — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
+ *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for both Sites; the old schedules are only switched off) — the same times for both Sites (there is a single chromium worker, so jobs queue one after another) — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
  *     was deleted the schedule fails silently — re-running fixes it)
  *
  * Never prints tokens/passwords to the screen
@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desiredSchedules, parseRoundsRaw, wantedJobs } from './plan.mjs';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, ROUND_HOURS, wantedJobs } from './plan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PASSWORD_FILE = path.join(HERE, '.admin-password');
@@ -29,36 +29,15 @@ const PASSWORD_FILE = path.join(HERE, '.admin-password');
 const ADMIN_EMAIL = process.env.WM_ADMIN_EMAIL ?? 'admin@windmill.dev';
 const DEFAULT_PASSWORD = 'changeme';
 const WORKSPACE = 'admins';
-const WORKER_GROUP = 'worker__custom';
-const TAG = 'chromium';
+// worker group (as Windmill names it in its configs) -> the tag it listens on · docker-compose.yml: windmill_worker_custom (WORKER_GROUP=custom) and windmill_worker_custom_fs (custom_fs)
+const WORKER_GROUPS = [
+  { group: 'worker__custom', label: 'custom', tag: HOTELTIME_TAG },
+  { group: 'worker__custom_fs', label: 'custom_fs', tag: FOODSTORY_TAG },
+];
 const TIMEZONE = 'Asia/Bangkok';
 // What to run (scripts, schedules, which are enabled) is plain data in plan.mjs — tested without Windmill
 const PIPELINE_ENV = path.join(HERE, '..', 'pipeline', '.env');
 const FS_PIPELINE_ENV = path.join(HERE, '..', 'fs-pipeline', '.env');
-
-/** The value of a setting of this machine: the environment first, then exporter/.env (same precedence as the exporter itself) */
-function envSetting(name) {
-  let raw = process.env[name];
-  const envFile = path.join(HERE, '..', 'exporter', '.env');
-  if (raw === undefined && existsSync(envFile)) {
-    // the LAST assignment wins (like a dotenv loader) and a CRLF file is fine
-    const all = [...readFileSync(envFile, 'utf8').replace(/\r/g, '').matchAll(new RegExp(`^(?:export\\s+)?${name}=(.*)$`, 'gm'))];
-    raw = all.at(-1)?.[1];
-  }
-  return raw === undefined ? undefined : raw.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
-}
-
-/** HOTELTIME_SNAPSHOT_SLOTS (the old regime) */
-function enabledSnapshotSlots() {
-  return (envSetting('HOTELTIME_SNAPSHOT_SLOTS') ?? '').split(',').map((x) => x.trim()).filter((x) => x !== '');
-}
-
-/** HOTELTIME_ROUNDS (ADR-0014) — same rules as the exporter: unset = default rounds, `off` = none, a typo stops the setup (better than silently running the wrong regime) */
-function enabledRounds() {
-  const parsed = parseRoundsRaw(envSetting('HOTELTIME_ROUNDS'));
-  if ('error' in parsed) throw new SetupError(`${parsed.error} — fix exporter/.env and run again`);
-  return parsed.rounds;
-}
 
 class SetupError extends Error {}
 
@@ -135,19 +114,30 @@ async function adminToken(report) {
   return token;
 }
 
-async function ensureWorkerTag(token, report) {
+/** A tag that is not one of Windmill's built-ins must be declared in the instance settings before a worker group can listen on it */
+async function ensureCustomTag(token, tag, report) {
+  const known = (await json('GET', '/workers/custom_tags', { token })) ?? [];
+  if (known.includes(tag)) return;
+  const current = (await json('GET', '/settings/global/custom_tags', { token })) ?? [];
+  const list = Array.isArray(current) ? current : [];
+  if (!list.includes(tag)) await call('POST', '/settings/global/custom_tags', { token, body: { value: [...list, tag] } });
+  report(`declared the worker tag ${tag}`);
+}
+
+async function ensureWorkerTag(token, { group, label, tag }, report) {
   // add the missing tag, without overwriting other tags/values the administrator added in the web UI
-  const current = await json('GET', `/configs/get/${WORKER_GROUP}`, { token });
+  const current = await json('GET', `/configs/get/${group}`, { token });
   const tags = current?.worker_tags ?? [];
-  if (tags.includes(TAG)) return;
+  if (tags.includes(tag)) return;
+  await ensureCustomTag(token, tag, report);
   const keep = Object.fromEntries(Object.entries(current ?? {}).filter(([, v]) => v !== null));
-  await call('POST', `/configs/update/${WORKER_GROUP}`, { token, body: { ...keep, worker_tags: [...tags, TAG] } });
-  report(`the worker group "custom" now listens on the tag ${TAG}`);
+  await call('POST', `/configs/update/${group}`, { token, body: { ...keep, worker_tags: [...tags, tag] } });
+  report(`the worker group "${label}" now listens on the tag ${tag}`);
 }
 
 async function ensureScript(token, scriptPath, job, report) {
   const content = readFileSync(path.join(HERE, 'scripts', `${job.name}.sh`), 'utf8');
-  const wanted = { path: scriptPath, summary: job.summary, description: '', content, language: 'bash', tag: TAG, ...(job.timeout ? { timeout: job.timeout } : {}) };
+  const wanted = { path: scriptPath, summary: job.summary, description: '', content, language: 'bash', tag: job.tag ?? HOTELTIME_TAG, ...(job.timeout ? { timeout: job.timeout } : {}) };
   const exists = await json('GET', `/w/${WORKSPACE}/scripts/exists/p/${scriptPath}`, { token });
   if (!exists) {
     await call('POST', `/w/${WORKSPACE}/scripts/create`, { token, body: wanted });
@@ -155,7 +145,7 @@ async function ensureScript(token, scriptPath, job, report) {
     return;
   }
   const current = await json('GET', `/w/${WORKSPACE}/scripts/get/p/${scriptPath}`, { token });
-  if (current.content === content && current.summary === job.summary && current.language === 'bash' && current.tag === TAG && (current.timeout ?? null) === (job.timeout ?? null)) return;
+  if (current.content === content && current.summary === job.summary && current.language === 'bash' && current.tag === (job.tag ?? HOTELTIME_TAG) && (current.timeout ?? null) === (job.timeout ?? null)) return;
   await call('POST', `/w/${WORKSPACE}/scripts/create`, { token, body: { ...wanted, parent_hash: current.hash } });
   report(`Deployed a new version of the script ${scriptPath} (the content or summary in the repo changed)`);
 }
@@ -193,14 +183,12 @@ async function main() {
   console.log(`   Windmill ${await waitForServer()}`);
   const token = await adminToken(report);
   const who = (await json('GET', `/w/${WORKSPACE}/users/whoami`, { token })).username;
-  await ensureWorkerTag(token, report);
+  for (const g of WORKER_GROUPS) await ensureWorkerTag(token, g, report);
   const pipelineInstalled = existsSync(PIPELINE_ENV);
   if (!pipelineInstalled) console.log('   - skipping the data pipeline jobs (pipeline/.env not found: install the pipeline bundle, then run this command again)');
   const fsPipelineInstalled = existsSync(FS_PIPELINE_ENV);
   if (!fsPipelineInstalled) console.log('   - skipping the FoodStory pipeline job (fs-pipeline/.env not found: install the FoodStory pipeline bundle, then run this command again)');
-  const slots = enabledSnapshotSlots();
-  const rounds = enabledRounds();
-  const wanted = desiredSchedules({ rounds, slots, pipelineInstalled, fsPipelineInstalled });
+  const wanted = desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
   for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
     const scriptPath = `u/${who}/${job.name}`;
     await ensureScript(token, scriptPath, job, report);
@@ -210,13 +198,9 @@ async function main() {
     }
   }
   console.log(changes.length === 0 ? '   ✔ Nothing changed — everything is already set up' : `   Changed ${changes.length} thing(s)`);
-  console.log(`   FoodStory runs by itself every day at 12:00 (catch-up 15:00 / 18:00) · see the run history at ${BASE}/runs (log in as ${ADMIN_EMAIL})`);
-  if (rounds.length > 0) {
-    console.log(`   HotelTime runs in ROUNDS (ADR-0014): ${rounds.map((x) => `${x}:00`).join(', ')} — the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
-  } else {
-    console.log('   HotelTime runs the OLD schedule (noon, catch-up 15:00 / 18:00, extra snapshot slots) because HOTELTIME_ROUNDS=off · the round schedules are registered but every run exits at once');
-    console.log(`   HotelTime extra snapshot rounds switched on in exporter/.env: ${slots.length === 0 ? 'none' : slots.map((x) => `${x}:00`).join(', ')}`);
-  }
+  console.log(`   see the run history at ${BASE}/runs (log in as ${ADMIN_EMAIL})`);
+  console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
+  console.log('   To pause a round, disable its schedule in the Windmill UI (there is no switch in exporter/.env any more)');
 }
 
 try {

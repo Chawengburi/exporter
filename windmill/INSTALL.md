@@ -231,9 +231,10 @@ docker compose exec -T db psql -U postgres -d windmill -c \
 4. กด **Run** script เก็บตกเองหนึ่งครั้งหลังรอบเที่ยงที่ผ่านหมด — ต้องจบเร็ว (ไม่กี่วินาที ไม่เปิดเบราว์เซอร์) และผล
    JSON เป็น `"code": "nothing_to_do"`
 
-**รอบเก็บตกกับรอบเที่ยงไม่รันซ้อนกัน:** `windmill_worker_custom` มี `replicas: 1` worker ทำงานทีละ job — ถ้า
-เครื่องหลับข้ามหลายรอบแล้วตื่นมา job ที่ค้างจะเข้าคิวรันต่อกัน ไม่เขียน `_run.json` ของวันเดียวกันพร้อมกัน ·
-ถ้าวันหนึ่งจะเพิ่ม replica ต้องจำกัด concurrency ของสอง script นี้ให้เหลือ 1 ก่อน
+**งานของ Site เดียวกันไม่รันซ้อนกัน แต่สอง Site รันพร้อมกันได้ (2026-12-17):** มี Chromium worker สองตัว — `windmill_worker_custom` (group `custom`, tag `chromium`) รับงาน HotelTime
+และ pipeline ของ HotelTime, `windmill_worker_custom_fs` (group `custom_fs`, tag `chromium-foodstory`) รับงาน FoodStory และ pipeline ของ FoodStory · ตัวละ 1 replica จึงทำทีละ job ต่อ Site
+(ไม่เขียน `_run.json` ของวันเดียวกันพร้อมกัน, pipeline ไม่ชน lock) · `node windmill/setup.mjs` ผูก tag ให้ทั้งสอง group และตั้ง tag ของสคริปต์ตาม Site
+⚠️ ห้ามเพิ่ม replica ของตัวใดตัวหนึ่งโดยไม่จำกัด concurrency ของสคริปต์ก่อน · ใช้ RAM ได้สูงสุด 2 GB ต่อตัว (เครื่อง Ubuntu มี ~24 GB ว่าง) · หลัง `git pull` ต้อง `docker compose up -d` ให้ worker ตัวที่สองขึ้น แล้วรัน `node windmill/setup.mjs`
 
 ## 7. ความปลอดภัยที่ตั้งใจไว้ (ตรวจซ้ำได้)
 
