@@ -25,8 +25,7 @@ The word "tag" is used in three distinct senses in this project:
 | Sense | Meaning | Where it appears |
 |---|---|---|
 | **Windmill worker tag** | A routing label that decides which worker executes a job | [Part 2](#2-windmill-tag) |
-| **Round** | A two-digit hour (`04`, `08`, `12`, `16`, `20`, `23`, Thai time) identifying a HotelTime extraction round (ADR-0014) | `--round`, `HOTELTIME_ROUNDS` |
-| **Snapshot slot** | A two-digit hour (`06` or `23`) identifying an extra HotelTime snapshot round of the old schedule (`HOTELTIME_ROUNDS=off` only) | `--snapshot-slot`, `HOTELTIME_SNAPSHOT_SLOTS` |
+| **Round** | A two-digit hour (`04`, `08`, `12`, `16`, `20`, `23`, Thai time) identifying an extraction round (ADR-0014/0017; FoodStory has no `04`) | `--round` |
 | **Report identifier** | A string identifying one report (e.g. `arrivals`, `salebysumdate`) | `--report` |
 
 Only the first is a "tag" in the strict sense. The other three are included because they are the selectors operators most often need.
@@ -106,7 +105,6 @@ node src/index.ts export --report <id|all> [mode options] [--site <id>]
 | `--baseline` | HotelTime only. Re-fetch per-day reports for previously fetched days into `baseline/<run date>/` |
 | `--baseline-interval-days <n>` | Interval covered by a baseline round (default is defined in `core/order.ts`; not yet confirmed against real data) |
 | `--round <04\|08\|12\|16\|20\|23>` | HotelTime only. One extraction round (ADR-0014); see [Rounds](#rounds) |
-| `--snapshot-slot <06\|23>` | HotelTime only. Extra snapshot-only round of the old schedule; see [Snapshot slots](#snapshot-slots) |
 
 **Mode compatibility**
 
@@ -118,7 +116,6 @@ node src/index.ts export --report <id|all> [mode options] [--site <id>]
 | `--date` | ✔ | ✘ |
 | `--baseline` | ✔ | ✘ |
 | `--round` | ✔ | ✘ |
-| `--snapshot-slot` | ✔ | ✘ |
 
 Incompatible combinations are rejected with an error message and exit code 1.
 
@@ -157,9 +154,9 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 | Item | Behaviour |
 |---|---|
-| Hours | `04`, `08`, `12`, `16`, `20`, `23` (Asia/Bangkok). `04` exists but is not on by default |
-| Switch | `HOTELTIME_ROUNDS` in `exporter/.env`: unset = `08,12,16,20,23`; a list = those rounds; `off` = no rounds, the old schedule runs |
-| Off or late | A round that is not listed, or whose time window has passed, exits at once without logging in |
+| Hours | HotelTime `04`, `08`, `12`, `16`, `20`, `23` · FoodStory `08`, `12`, `16`, `20`, `23` (Asia/Bangkok). `04` is a trial round for HotelTime since 2026-12-17 |
+| Switch | **None.** The hours are fixed in the code (ADR-0017). To pause a round, disable its schedule in the Windmill UI |
+| Late | A round whose time window has passed exits at once without logging in |
 | Run ids in `_run.json` | `<report>@round-HH` (today's data / snapshot of that round), `<report>@redo-HH` (yesterday's re-take at 08/12), plain `<report>` (a catch-up day that succeeded) |
 | Identical bytes | A re-fetch with the same bytes creates no new work; the existing entry and its `uploaded` flag are kept |
 | Upload | Only the 12:00 round uploads: yesterday's per-day files and the 23:00 snapshot. Other snapshots are flagged `upload: skip` in `_manifest.json`; today's per-day files and the 23:00 snapshot are held until the next day |
@@ -173,13 +170,13 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 | Item | Behaviour |
 |---|---|
-| Switch | `HOTELTIME_LOOKAHEAD_DAYS` in `exporter/.env`: **empty or unset = off** (the default, and what `.env.example` ships); a whole number `1`-`60` = N days ahead. Anything else (`0`, `61`, `abc`, `1.5`) is an error at start-up. `HOTELTIME_ROUNDS=off` also turns it off |
+| Switch | `HOTELTIME_LOOKAHEAD_DAYS` in `exporter/.env`: **empty or unset = off** (the default, and what `.env.example` ships); a whole number `1`-`60` = N days ahead. Anything else (`0`, `61`, `abc`, `1.5`) is an error at start-up. |
 | When | Every extraction round that is on, once per round, always the **same window** (today..+N) so the latest file covering a day is the current value for it. Recorded as `arrival-ahead@round-HH`. No catch-up, no yesterday re-take, no baseline, no period close |
 | File | One file per round, even when the window crosses a month end. A page that reaches the 2000-row cap fails loudly (it is never split or truncated). 0 rows is "empty", not a failure |
 | Upload | Never — `_manifest.json` carries `neverUpload`, so `upload: skip` in every round including 23:00 (the uploader could otherwise let a today..+N file supersede yesterday's `arrival-period` file) |
 | `status` | Its own line under HotelTime: last result (rows, window, time), and the last success when the latest failed. It is **not** counted in "snapshot N/N" and a failure never makes a day "incomplete" |
 | Warnings | `_run.json` holds `blankRows` = rows whose guest name or room type is blank (a warning, not a failure). Discord, logs and `status` show row counts and dates only, never guest names |
-| By hand | `exporter export --report arrival-ahead --round HH` — one file, today..+N (N from `HOTELTIME_LOOKAHEAD_DAYS`, or 14 when it is empty). Works while rounds are off and outside the round's time window; it uses the same one login |
+| By hand | `exporter export --report arrival-ahead --round HH` — one file, today..+N (N from `HOTELTIME_LOOKAHEAD_DAYS`, or 14 when it is empty). Works outside the round's time window; it uses the same one login |
 
 **Roll-out (done in this order — the feature stays off until step 5). Status 2026-11-23: all five steps are done and the look-ahead report is on at the Ubuntu machine with `HOTELTIME_LOOKAHEAD_DAYS=14`.**
 
@@ -193,19 +190,6 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 - **Switching it off later** (clear `HOTELTIME_LOOKAHEAD_DAYS` in `.env`): `verify_coverage` on the `hoteltime-schema` side warns that `arrival-ahead` is "stale" once its latest file is too old, because it treats the report as a snapshot (the threshold is that side's own setting — 9 hours as reported by it on 2026-11-23, and it may change). This is expected, not an error. The same warning shows between the single manual run (step 2) and the moment N is set (step 5).
 - **A manual run** (`exporter export --report arrival-ahead --round HH`) only writes the file to Bronze. It does not start the data pipeline into Silver: wait for the next `run_daily.py` run, or press Run Now on `ht_pipeline_daily`.
-
-#### Snapshot slots
-
-*Old schedule only: in effect while `HOTELTIME_ROUNDS=off`.* Replaced by rounds otherwise.
-
-Snapshot slots are extra HotelTime rounds that re-take snapshot reports only (no per-day reports, no back-fill).
-
-| Slot | Time (Asia/Bangkok) | Retry |
-|---|---|---|
-| `06` | 06:00 | 06:30 |
-| `23` | 23:00 | 23:30 |
-
-A slot runs only if it is listed in `HOTELTIME_SNAPSHOT_SLOTS` in `exporter/.env`. If it is not listed, the command exits immediately without logging in. This is the on/off switch for these rounds.
 
 ### 3.4 Report identifiers
 
@@ -302,20 +286,16 @@ node src/index.ts migrate-legacy --apply    # copy and verify sha256; originals 
 
 ## 4. Windmill job scripts
 
-Location: `windmill/scripts/*.sh`. All scripts use Windmill tag `chromium` and run inside the `custom` worker with the repository mounted at `/workspace`. Times are Asia/Bangkok.
+Location: `windmill/scripts/*.sh`. HotelTime scripts use Windmill tag `chromium` (worker group `custom`) and FoodStory scripts use `chromium-foodstory` (worker group `custom_fs`); both run with the repository mounted at `/workspace`. Times are Asia/Bangkok.
 
 | Script | Schedule | Action |
 |---|---|---|
-| `pms_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 | `export --report all --round <HH>` (the round is worked out from the Thai clock), then `upload --site hoteltime` **in round 12 only** and only if the round really ran. All six pairs are always registered; a round that is off exits at once. Active when `HOTELTIME_ROUNDS` is not `off` |
-| `pms_export_daily` | 12:00 daily | Old schedule (`HOTELTIME_ROUNDS=off`): `export --report all --daily`, then `upload --site hoteltime`. Disabled while rounds are on |
-| `pms_export_daily_catchup` | 15:00 and 18:00 daily | Old schedule only: same as above; completes whatever the previous round did not. Disabled while rounds are on |
-| `foodstory_export_daily` | 12:00 daily | `export --site foodstory --report all --daily` (headless forced), then `upload --site foodstory`. Time limit 1 hour |
-| `foodstory_export_daily_catchup` | 15:00 and 18:00 daily | Same as above |
-| `pms_export_snapshot_0600` | 06:00, retry 06:30 | `export --report all --snapshot-slot 06`, then upload. Active only if `06` is in `HOTELTIME_SNAPSHOT_SLOTS` and rounds are off |
-| `pms_export_snapshot_2300` | 23:00, retry 23:30 | `export --report all --snapshot-slot 23`, then upload. Active only if `23` is in `HOTELTIME_SNAPSHOT_SLOTS` and rounds are off |
-| `ht_pipeline_daily` | Rounds on: 20 and 50 minutes after each enabled round (:20 and :50). Old schedule: 12:45 and 19:00; 06:20 and 23:20 when the matching slot is enabled | Data pipeline: Bronze → Silver → checks → Gold → D1. Time limit 1 hour |
+| `pms_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 | `export --report all --round <HH>` (the round is worked out from the Thai clock), then `upload --site hoteltime` **in round 12 only** and only if the round really ran.  All six pairs are always registered.  |
+| `foodstory_export_round` | 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 (tag `chromium-foodstory`) | `export --site foodstory --report all --round <HH>` (headless forced), then `upload --site foodstory` **in round 12 only** and only if the round really ran. Time limit 20 minutes |
+| *(retired)* `pms_export_daily`, `pms_export_daily_catchup`, `pms_export_snapshot_0600`, `pms_export_snapshot_2300`, `foodstory_export_daily`, `foodstory_export_daily_catchup` | none | Replaced by the rounds (ADR-0017). `setup.mjs` switches off a copy that already exists and never creates them; the script files are stubs that do nothing |
+| `ht_pipeline_daily` | 20 and 50 minutes after each round (:20 and :50) | Data pipeline: Bronze → Silver → checks → Gold → D1. Time limit 1 hour |
 | `ht_pipeline_weekly_verify` | Sunday 00:30 | Verifies Silver against every source `.xlsx`; does not write to D1 (`--no-d1 --full-verify`). Time limit 1 hour |
-| `fs_pipeline_daily` | 12:45, 15:45 and 18:45 daily. Registered only when `fs-pipeline/.env` exists | FoodStory data pipeline (repo foodstory-schema): Bronze → Silver → checks → Gold → D1 (`fs_gold_*`). Time limit 1 hour |
+| `fs_pipeline_daily` | 20 and 50 minutes after each FoodStory round. Registered only when `fs-pipeline/.env` exists (tag `chromium-foodstory`) | FoodStory data pipeline (repo foodstory-schema): Bronze → Silver → checks → Gold → D1 (`fs_gold_*`). Time limit 1 hour |
 
 Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 
@@ -326,9 +306,9 @@ Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 - **Pipeline exit codes** (`run_daily.py`): `0` pass; `1` pass with warnings (the job still succeeds, warnings go to Discord); `2` a step failed; `3` another run is active. Codes 2 and 3 fail the job.
 - **Pipeline scripts are registered only when `pipeline/.env` exists.** After installing the pipeline bundle, re-run `windmill/setup.mjs`.
 - **File ownership.** Jobs run as root inside the container; each script restores ownership of `data/` on exit so that operators can overwrite the files later.
-- **Switching regimes.** Edit `HOTELTIME_ROUNDS` in `exporter/.env`, then re-run `node windmill/setup.mjs`. Schedules of the other regime are switched off, never deleted, so going back is one re-run. The summary line shows `HotelTime runs in ROUNDS` or `runs the OLD schedule`. FoodStory schedules are not affected.
+- **Pausing a round.** Disable its schedule in the Windmill UI. There is no switch in `exporter/.env`; re-running `node windmill/setup.mjs` re-enables schedules that the plan says must run.
 - **Round number.** It comes from the Thai clock when the script starts. If Windmill's queue delays a run past the round's window, that run and its retry do nothing and no alert is sent.
-- **Single worker.** One `chromium` worker executes all jobs, so overlapping jobs run one after another.
+- **One worker per Site.** Each Site has its own Chromium worker, so a slow FoodStory job never holds a HotelTime round; jobs of one Site run one after another.
 
 ### Changing a script
 
@@ -350,9 +330,8 @@ node windmill/setup.mjs --base http://127.0.0.1:18000
 | `--base <url>` | Windmill base URL. Default: `http://127.0.0.1:<WM_PORT>` |
 | `WM_PORT` | Port, from the environment or `windmill/.env` (default `8000`) |
 | `WM_ADMIN_EMAIL` | Admin e-mail if it differs from `admin@windmill.dev` |
-| `HOTELTIME_SNAPSHOT_SLOTS` | Read from the environment, then `exporter/.env`, to decide which snapshot schedules to register |
 
-It performs four actions:
+It performs these actions:
 
 1. Replaces the default admin password `changeme` with a random one, stored in `windmill/.admin-password` (mode 600, not in git).
 2. Adds the tag `chromium` to the worker group `custom`.
@@ -447,10 +426,7 @@ Defined in `exporter/.env` (copy from `exporter/.env.example`). Precedence: shel
 | `FOODSTORY_HEADLESS`, `FOODSTORY_TIMEOUT_MS`, `FOODSTORY_SLOW_MO`, `FOODSTORY_VIEWPORT_WIDTH`, `FOODSTORY_VIEWPORT_HEIGHT` | FoodStory export | Runtime behaviour (the viewport must stay fixed during a run) |
 | `TWOCAPTCHA_API_KEY` | FoodStory export | Solves the captcha automatically. Required for unattended runs; if unset, a person must solve it in a headful browser |
 | `EXPORTER_GO_LIVE` | `--daily` | First day to back-fill from (`YYYY-MM-DD`). Unset means yesterday only |
-| `HOTELTIME_ROUNDS` | `--round`, `setup.mjs` | Rounds that are on, from `04,08,12,16,20,23`. Unset = `08,12,16,20,23`; `off` = none (old schedule runs) |
 | `HOTELTIME_LOOKAHEAD_DAYS` | `--round` | Look-ahead arrival report (ADR-0015): days ahead of today, `1`-`60`. **Empty = off** (keep it empty until the roll-out check is done). Invalid = error at start-up |
-| `HOTELTIME_SNAPSHOT_SLOTS` | `--snapshot-slot`, `setup.mjs` | Old schedule only. Enabled slots, e.g. `06,23`. Empty means off |
-| `HOTELTIME_SNAPSHOT_SLOT_REPORTS` | Snapshot rounds | Optional comma-separated report identifiers to take in extra rounds |
 | `DISCORD_WEBHOOK_URL_EXPORT`, `DISCORD_WEBHOOK_URL_UPLOAD` | `notify`, `export`, `upload` | Webhook URLs. Unset means that notification is skipped |
 | `UPLOADER_URL`, `UPLOADER_EMAIL`, `UPLOADER_PASSWORD` | `upload` | All three are required; there are no defaults |
 | `UPLOADER_SEND_EMPTY` | `upload` | Enable the `empty` array contract. Leave off until the uploader endpoint is confirmed as deployed |
@@ -464,7 +440,7 @@ Secrets (passwords, API keys, webhook URLs) must never be committed or pasted in
 ```bash
 # One-off runs (from exporter/)
 node src/index.ts export --report all --round 12
-node src/index.ts export --report all --daily   # old schedule
+node src/index.ts export --report all --daily   # by hand (the schedules use --round)
 node src/index.ts export --site foodstory --report all --daily
 node src/index.ts upload --site hoteltime
 node src/index.ts status

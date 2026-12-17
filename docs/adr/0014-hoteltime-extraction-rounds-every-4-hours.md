@@ -1,5 +1,7 @@
 # HotelTime runs six extraction rounds a day; per-day reports are re-fetched each round and only the final version goes to the uploader (supersedes ADR-0011 and ADR-0013, amends ADR-0008)
 
+> **Amended by [ADR-0017](./0017-foodstory-uses-the-same-extraction-rounds-fixed-in-code.md) (2026-12-17):** the `HOTELTIME_ROUNDS` switch and the `--snapshot-slot` command described below were removed; the hours are fixed in the code and 04:00 is on as a trial.
+
 2026-11-17 · **Decided 2026-11-17; takes effect when the new Windmill schedule is deployed (4h-rounds ticket 10).** Until then ADR-0011 and ADR-0013 stay in force and
 the code path they describe (`--daily`, `--snapshot-slot`) keeps working. Code for the new rounds is in place (`export --report all --round HH`, `HOTELTIME_ROUNDS`) but no schedule calls it yet.
 
