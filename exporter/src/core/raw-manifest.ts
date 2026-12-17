@@ -209,6 +209,15 @@ export function stampUploadPolicy(entry: RawFileEntry, today: string, round: str
 }
 
 /**
+ * การรันมือ (`--from/--to/--last-days`, ไม่ใช่รอบดึง) — ไฟล์ per-day ที่ครอบคลุมวันนี้ (หรืออนาคต) ยังไม่ครบ: ติด `dayComplete: false` และถือการอัปโหลดไว้ถึงวันถัดจากวันสุดท้ายของช่วง
+ * (กติกาเดียวกับไฟล์ของวันนี้ในรอบดึง) · ไฟล์ของวันที่ครบแล้วและ snapshot ไม่เปลี่ยนเลย (ยังส่งได้ทันทีเหมือนเดิม)
+ */
+export function stampManualDayState(entry: RawFileEntry, today: string): RawFileEntry {
+  if (entry.family !== 'per-day' || entry.range.to < today) return entry;
+  return { ...entry, dayComplete: false, upload: { notBefore: addDaysISO(entry.range.to, 1) } };
+}
+
+/**
  * ตั้ง/ล้างนโยบายอัปโหลดของไฟล์ที่รอบดึงนี้แตะ (ชื่อไฟล์ใน `files`) — รายการที่ส่งแล้ว (`uploaded`) ไม่แตะ · รายการที่นโยบายเป็น undefined ถูกล้างธงเดิม
  * (ไฟล์ per-day ของเมื่อวานที่ดึงซ้ำรอบ 08/12 หลุดจากการถือไว้) · ไบต์เดิมที่ ticket 01 เก็บรายการเดิมไว้ก็ได้นโยบายตามวันนี้เช่นกัน
  */

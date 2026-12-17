@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { RAW_MANIFEST, applyUploadPolicy, dayCompleteFor, isDayComplete, recordPublished, stampUploadPolicy, type RawFileEntry, type RawManifest } from '../src/core/raw-manifest.ts';
+import { RAW_MANIFEST, applyUploadPolicy, dayCompleteFor, isDayComplete, recordPublished, stampManualDayState, stampUploadPolicy, type RawFileEntry, type RawManifest } from '../src/core/raw-manifest.ts';
 
 /** exporter-foodstory-rounds ticket 02: ธง `dayComplete` — ฉบับยังไม่ครบ (ดึงก่อนวันของข้อมูลจบ) กับฉบับยืนยัน, ทั้งสอง Site */
 
@@ -45,4 +45,14 @@ test('applyUploadPolicy: รอบ redo วันถัดไปที่ได�
   assert.equal((await read()).dayComplete, false);
   await applyUploadPolicy(folder, ['d.xlsx'], '2026-11-19', '08');
   assert.equal((await read()).dayComplete, true);
+});
+
+test('การรันมือ (--from/--to/--last-days): ไฟล์ per-day ที่ครอบคลุมวันนี้ = ไม่ครบ + ถือส่งถึงวันถัดไป · วันที่ครบแล้วและ snapshot ไม่เปลี่ยน', () => {
+  const today = stampManualDayState(entry({ runKind: 'manual', range: { from: '2026-11-15', to: TODAY } }), TODAY);
+  assert.equal(today.dayComplete, false);
+  assert.deepEqual(today.upload, { notBefore: '2026-11-19' });
+  const past = entry({ runKind: 'manual', range: { from: '2026-11-10', to: '2026-11-17' } });
+  assert.equal(stampManualDayState(past, TODAY), past);
+  const snap = entry({ family: 'picture', runKind: 'manual' });
+  assert.equal(stampManualDayState(snap, TODAY), snap);
 });

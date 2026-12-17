@@ -16,7 +16,7 @@ import {
   type RunKind,
 } from '../../core/order.ts';
 import { dailyFolder, dataFileName, latestPointer, pictureFileName, runFolder } from '../../core/placement.ts';
-import { applyUploadPolicy, perDayChangedNote, publishRawFiles, readRawManifest, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
+import { applyUploadPolicy, stampManualDayState, perDayChangedNote, publishRawFiles, readRawManifest, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
 import { DEFAULT_RETRY_POLICY, isTargetClosed, isTransientBrowserError, withBrowserRetry } from '../../core/retry.ts';
 import { closeStrayPages, createSharedSession, runInSharedSession, type SessionProvider } from '../../core/shared-session.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
@@ -473,7 +473,7 @@ async function exportOne(ctx: RunContext, report: Report, outDir: string, job: R
     .filter(isData)
     .map((o) => {
       const entry = manifestEntryFor(report, cfg, o, job);
-      return { staged: o.verdict.filePath, entry: job.uploadRound === undefined ? entry : stampUploadPolicy(entry, job.uploadRound.today, job.uploadRound.hour) };
+      return { staged: o.verdict.filePath, entry: job.uploadRound === undefined ? stampManualDayState(entry, formatISO(thaiToday())) : stampUploadPolicy(entry, job.uploadRound.today, job.uploadRound.hour) };
     });
   let merged: ReturnType<typeof verifyMerged>;
   try {
