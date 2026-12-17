@@ -1,0 +1,5 @@
+{
+  "_comment": "THE round hours (Thai time) of each Site — the only place they are written (ADR-0014/0017). Read by exporter/src/core/run-planner.ts, windmill/plan.mjs and, through setup.mjs, the Windmill round scripts. HotelTime 04 is a trial round (2026-12-17).",
+  "hoteltime": ["04", "08", "12", "16", "20", "23"],
+  "foodstory": ["08", "12", "16", "20", "23"]
+}

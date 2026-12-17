@@ -7,14 +7,14 @@ import { applyUploadPolicy, publishRawFiles, recordPublished, stampUploadPolicy,
 import { createRedactor, redactError, type Redactor } from '../../core/redact.ts';
 import { isTransientOnSamePage, withBrowserRetry } from '../../core/retry.ts';
 import {
-  FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, ROUND_WINDOW, daysToRead, gateRound, isRoundHour, parseRoundId, periodCloseId, planDailyRun, planRound, planWarnings, roundItems, roundLoginRetryBlocked,
+  FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, admitRound, daysToRead, periodCloseId, planDailyRun, planRound, planWarnings, roundAlreadyStarted, roundItems, roundLoginRetryBlocked,
   storeStateFrom, type PlannedReport, type RoundHour, type WorkPlan,
 } from '../../core/run-planner.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
 import { XlsxError, readSheetNames } from '../../core/xlsx.ts';
-import { loadConfig, loadCredentials, type Config } from './config.ts';
+import { ConfigError, loadConfig, loadCredentials, type Config } from './config.ts';
 import { foodstoryDailySteps, loginFailedSteps, type ReportStep } from './daily-steps.ts';
 import { DateRangeNotAppliedError } from './interactions.ts';
 import {
@@ -79,20 +79,14 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
     let workPlan: WorkPlan;
     let firstRun = true;
     if (opts.round !== undefined) {
-      if (!isRoundHour(opts.round)) {
-        console.error(`--round must be one of ${FOODSTORY_ROUNDS.join(', ')} — got ${JSON.stringify(opts.round)}`);
-        return 1;
+      const admission = admitRound({ now, round: opts.round, enabled: FOODSTORY_ROUNDS, site: 'FoodStory' });
+      if (!admission.admitted) {
+        if (admission.kind === 'invalid') throw new ConfigError(admission.text); // the same failure as HotelTime: caught below, "✘ failed", exit 1
+        return nothing(admission.code, admission.text);
       }
-      const round = opts.round;
-      const gate = gateRound({ now, round, enabled: FOODSTORY_ROUNDS });
-      if (gate.reason === 'disabled') return nothing('round_disabled', `round ${round} is not a FoodStory round (${FOODSTORY_ROUNDS.join(', ')}) — nothing done`);
-      if (gate.reason === 'outside_window') {
-        const w = ROUND_WINDOW[round];
-        return nothing('round_window_passed', `round ${round} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done`);
-      }
+      const round = admission.round;
       const todayRecord = folders.find((f) => f.day === today)?.record;
-      const ofThisRound = Object.entries(todayRecord?.reports ?? {}).filter(([id]) => parseRoundId(id)?.round === round);
-      firstRun = ofThisRound.length === 0;
+      firstRun = !roundAlreadyStarted(todayRecord?.reports, round);
       // login failed earlier in this round for a reason a second login cannot fix (captcha, account, the 429 limit — each login costs a captcha solve and the limit grows with every try):
       // the next round is the retry (ADR-0017) · a network cause (dns/network) is retried by the :30 run
       if (roundLoginRetryBlocked(todayRecord?.reports ?? {}, round)) {

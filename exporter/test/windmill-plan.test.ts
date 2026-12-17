@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-ignore — plain ESM without types (windmill/plan.mjs is data for setup.mjs, tested here without a Windmill)
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, ROUND_HOURS } from '../../windmill/plan.mjs';
-import { DEFAULT_ROUNDS, FOODSTORY_ROUNDS, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, renderScript, ROUND_HOURS } from '../../windmill/plan.mjs';
+import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 10: what Windmill runs, as plain data */
 
@@ -10,9 +10,9 @@ type Sched = { job: { name: string }; suffix?: string; cron: string; summary: st
 const plan = (pipelineInstalled = true, fsPipelineInstalled = true): Sched[] => desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
 const find = (s: Sched[], name: string, suffix?: string) => s.find((x) => x.job.name === name && x.suffix === suffix);
 
-test('ชั่วโมงรอบของ HotelTime ใน setup ตรงกับของ exporter · รอบ HotelTime ตายตัวในโค้ด ไม่มี HOTELTIME_ROUNDS แล้ว', () => {
+test('ชั่วโมงรอบอยู่ที่เดียว (rounds.json): exporter กับ setup อ่านไฟล์เดียวกัน · รอบตายตัวในโค้ด ไม่มี env HOTELTIME_ROUNDS แล้ว', () => {
   assert.deepEqual([...ROUND_HOURS], [...EXPORTER_ROUND_HOURS]);
-  assert.deepEqual([...DEFAULT_ROUNDS], [...EXPORTER_ROUND_HOURS]);
+  assert.deepEqual([...HOTELTIME_ROUNDS], [...EXPORTER_ROUND_HOURS]);
 });
 
 test('รอบ HotelTime: 6 รอบ + retry เปิดเสมอ · pipeline ตามหลังทุกรอบ (+20/+50 นาที) · ของเก่า (เที่ยง/15:00/18:00/slot) ปิด', () => {
@@ -87,12 +87,18 @@ test('ไม่ติดตั้ง pipeline = ไม่มีงาน pipelin
 test('สคริปต์รอบ: ชั่วโมงรอบในลูป shell ตรงกับ ROUND_HOURS · อัปโหลดเฉพาะรอบ 12 และไม่เมื่อรอบปิด/นอกหน้าต่าง (รหัสที่ export พิมพ์จริง)', async () => {
   const { readFileSync } = await import('node:fs');
   const script = readFileSync(new URL('../../windmill/scripts/pms_export_round.sh', import.meta.url), 'utf8');
-  const loop = /for r in ([0-9 ]+); do/.exec(script)?.[1]?.trim().split(/\s+/);
+  // the loop hours are not written in the script: a placeholder that setup.mjs fills from rounds.json (renderScript)
+  assert.match(script, /for r in @HOTELTIME_ROUND_HOURS@; do/);
+  const loop = /for r in ([0-9 ]+); do/.exec(renderScript(script))?.[1]?.trim().split(/\s+/);
   assert.deepEqual(loop, [...(ROUND_HOURS as string[])]);
-  const exportSrc = readFileSync(new URL('../src/sites/hoteltime/export.ts', import.meta.url), 'utf8');
+  const fsScript = readFileSync(new URL('../../windmill/scripts/foodstory_export_round.sh', import.meta.url), 'utf8');
+  assert.match(fsScript, /for r in @FOODSTORY_ROUND_HOURS@; do/);
+  assert.deepEqual(/for r in ([0-9 ]+); do/.exec(renderScript(fsScript))?.[1]?.trim().split(/\s+/), [...FOODSTORY_ROUNDS]);
+  assert.ok(!/@[A-Z_]+_ROUND_HOURS@/.test(renderScript(script) + renderScript(fsScript)), 'every placeholder must be filled');
+  const exportSrc = readFileSync(new URL('../src/core/run-planner.ts', import.meta.url), 'utf8');
   for (const code of ['round_disabled', 'round_window_passed']) {
     assert.ok(script.includes(code), `script must not upload on ${code}`);
-    assert.ok(exportSrc.includes(`'${code}'`), `export.ts no longer emits ${code}`);
+    assert.ok(exportSrc.includes(`'${code}'`), `admitRound (run-planner.ts) no longer emits ${code}`);
   }
   assert.match(script, /\[ "\$ROUND" = "12" \]/);
 });

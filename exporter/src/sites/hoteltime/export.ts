@@ -24,8 +24,8 @@ import { loginFailureReason } from '../../core/failure-kind.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { EMPTY_RANGES_CAP, exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
 import {
-  PlanError, type RoundHour, type RoundPlan, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, daysToRead, periodCloseId, failingCloseWarning, planBaselineRun, planDailyRun, refreshId, planDateRun, planWarnings,
-  storeStateFrom, withLookahead, roundItems, DEFAULT_ROUNDS, type WorkPlan,
+  PlanError, type RoundHour, type RoundPlan, admitRound, planRound, redoId, roundAlreadyStarted, roundId, daysToRead, periodCloseId, failingCloseWarning, planBaselineRun, planDailyRun, refreshId, planDateRun, planWarnings,
+  storeStateFrom, withLookahead, roundItems, HOTELTIME_ROUNDS, type WorkPlan,
 } from '../../core/run-planner.ts';
 import { createRedactor, redactError, type Redactor } from '../../core/redact.ts';
 import { verifyMerged, type ChunkVerdict } from '../../core/verify.ts';
@@ -781,8 +781,6 @@ export { roundItems };
  * · ออกทันทีโดยไม่ login ถ้านอกหน้าต่างเวลา หรือไม่มีงาน
  */
 async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promise<number> {
-  const round = opts.round!;
-  if (!isRoundHour(round)) throw new ConfigError(`--round must be one of ${ROUND_HOURS.join(', ')} — got ${JSON.stringify(round)}`);
   // สั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015, rollout): `--report arrival-ahead --round HH` — ไม่ผูกกับ HOTELTIME_ROUNDS/หน้าต่างเวลา/HOTELTIME_LOOKAHEAD_DAYS
   // (ตรวจไฟล์ก่อนเปิดจริง) · รอบเต็มยังต้อง `--report all`
   const manual = many ? undefined : requireReport(opts.reportId);
@@ -798,12 +796,12 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
     return 0;
   };
   const now = new Date();
-  const gate = manual === undefined ? gateRound({ now, round, enabled: DEFAULT_ROUNDS }) : { run: true, reason: null };
-  if (gate.reason === 'disabled') return nothing('round_disabled', `round ${round} is is not a HotelTime round`);
-  if (gate.reason === 'outside_window') {
-    const w = ROUND_WINDOW[round];
-    return nothing('round_window_passed', `round ${round} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done`);
+  const admission = admitRound({ now, round: opts.round!, enabled: HOTELTIME_ROUNDS, site: 'HotelTime', skipGate: manual !== undefined });
+  if (!admission.admitted) {
+    if (admission.kind === 'invalid') throw new ConfigError(admission.text);
+    return nothing(admission.code, admission.text);
   }
+  const round = admission.round;
 
   const today = formatISO(thaiToday(now));
   const folderOf = (date: Date) => dailyFolder(cfg.dataDir, 'hoteltime', { from: date, to: date });
@@ -819,8 +817,8 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
     }
   }
   // ครั้งแรกของรอบนี้ในวันนี้ = ยังไม่มีผลต่อรอบ (`@round-<HH>`) ในโฟลเดอร์ของวันนี้ก่อนรอบนี้ — retry :30 ไม่ใช่ครั้งแรก (ใช้ตัดสินว่าจะส่งสรุป Discord ซ้ำไหม)
-  const firstRun = !Object.keys(folders.find((f) => f.day === today)?.record.reports ?? {}).some((id) => parseRoundId(id)?.round === round);
-  const plan = manual === undefined ? planRound({ now, round, enabled: DEFAULT_ROUNDS, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive }) : null;
+  const firstRun = !roundAlreadyStarted(folders.find((f) => f.day === today)?.record.reports, round);
+  const plan = manual === undefined ? planRound({ now, round, enabled: HOTELTIME_ROUNDS, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive }) : null;
   if (plan !== null) warnings.push(...plan.failingCloses.map(failingCloseWarning));
   if (!opts.json) for (const w of warnings) console.error(chalk.yellow(`⚠ ${w}`));
   const items = plan === null ? [{ report: manual!.id, day: today, recordId: roundId(manual!.id, round) }] : roundItems(plan, round);

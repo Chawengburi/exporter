@@ -12,7 +12,7 @@ trap 'chown -R --reference=/workspace/exporter/data /workspace/exporter/data /wo
 cd /workspace/exporter
 HH=$(TZ=Asia/Bangkok date +%H)
 ROUND=23 # 00:00–07:59 can only be a late run of the 23:00 round (its window has closed, so the export exits at once)
-for r in 08 12 16 20 23; do
+for r in @FOODSTORY_ROUND_HOURS@; do # filled in by setup.mjs from exporter/src/core/rounds.json (the one place the round hours are written)
   if [ "$((10#$HH))" -ge "$((10#$r))" ]; then ROUND=$r; fi
 done
 # the worker has no display — force headless over the value in .env (FOODSTORY_HEADLESS=false, used for debugging, would stop Chromium from opening in the container) · the shell's env wins over .env

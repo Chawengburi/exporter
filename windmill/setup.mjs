@@ -22,7 +22,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, ROUND_HOURS, wantedJobs } from './plan.mjs';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, renderScript, ROUND_HOURS, wantedJobs } from './plan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PASSWORD_FILE = path.join(HERE, '.admin-password');
@@ -137,7 +137,7 @@ async function ensureWorkerTag(token, { group, label, tag }, report) {
 }
 
 async function ensureScript(token, scriptPath, job, report) {
-  const content = readFileSync(path.join(HERE, 'scripts', `${job.name}.sh`), 'utf8');
+  const content = renderScript(readFileSync(path.join(HERE, 'scripts', `${job.name}.sh`), 'utf8'));
   const wanted = { path: scriptPath, summary: job.summary, description: '', content, language: 'bash', tag: job.tag ?? HOTELTIME_TAG, ...(job.timeout ? { timeout: job.timeout } : {}) };
   const exists = await json('GET', `/w/${WORKSPACE}/scripts/exists/p/${scriptPath}`, { token });
   if (!exists) {

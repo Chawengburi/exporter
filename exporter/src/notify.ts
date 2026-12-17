@@ -13,7 +13,7 @@ import {
 import { buildStatus, roundSettledMin, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
 import { formatISO } from './core/order.ts';
 import { dailyFolder } from './core/placement.ts';
-import { DEFAULT_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
+import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
 import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
 import { defaultEnvFile, statusSetup } from './status-setup.ts';
@@ -48,7 +48,7 @@ const TRIGGER_LABEL: Readonly<Record<NotifyTrigger, string>> = { 'hoteltime-dail
  * (เช่น 16:08) ผลของรอบ 16 ที่เพิ่งล้มจะยังไม่ถูกนับว่าเลยกำหนด · ไม่ถอยเวลาถ้าเลยจุดนั้นแล้ว · การสั่งมือ (`notify`, `--daily`) ใช้เวลาจริง
  */
 function evaluationTime(now: Date, trigger: NotifyTrigger): Date {
-  const rounds = trigger === 'hoteltime-round' ? DEFAULT_ROUNDS : trigger === 'foodstory-round' ? FOODSTORY_ROUNDS : null;
+  const rounds = trigger === 'hoteltime-round' ? HOTELTIME_ROUNDS : trigger === 'foodstory-round' ? FOODSTORY_ROUNDS : null;
   if (rounds === null) return now;
   const c = thaiClock(now);
   const minutes = c.hour * 60 + c.minute;

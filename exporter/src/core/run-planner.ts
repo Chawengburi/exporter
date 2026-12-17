@@ -3,6 +3,7 @@ import { classifyFailure, isLoginFailureReason } from './failure-kind.ts';
 import type { ReportFamily } from './raw-manifest.ts';
 import type { RunRecord, SkippedReport } from './run-record.ts';
 import { thaiClock, thaiDateOf, thaiToday } from './thai-time.ts';
+import ROUNDS_FILE from './rounds.json' with { type: 'json' };
 
 /**
  * ตัววางแผนรอบรายวัน (ADR-0008) — ตอบว่า "รอบนี้ต้องทำอะไร" จากภาพรวมของที่เก็บข้อมูลอย่างเดียว ไม่แตะเบราว์เซอร์และไม่แตะดิสก์
@@ -101,16 +102,17 @@ export function parseRefreshId(id: string): { readonly base: string; readonly sl
   return m === null ? null : { base: m[1]!, slot: m[2] ?? null };
 }
 
+/** ชั่วโมงรอบที่ใช้ได้ทั้งหมด (ชนิดของ id `@round-HH` และ `--round`) — ค่าจริงอยู่ที่ `rounds.json` ที่เดียว ({@link ROUND_WINDOW} ต้องมีครบทุกชั่วโมง ตรวจตอนโหลด) */
+export type RoundHour = '04' | '08' | '12' | '16' | '20' | '23';
 /**
- * **รอบดึง** (ADR-0014, exporter-hoteltime-4h-rounds) — ตารางเวลาเดียวของ HotelTime: 04, 08, 12, 16, 20, 23 น. เวลาไทย · แต่ละรอบมี id ผลของตัวเอง
- * `<report>@round-<HH>` ใน `_run.json` (แยกจาก `@refresh*` เดิมที่ยังอ่านได้ในโฟลเดอร์ย้อนหลัง · `parseRefreshId` ไม่เห็น id นี้)
+ * **รอบดึง** (ADR-0014, ADR-0017) — ตารางเวลาของแต่ละ Site อยู่ใน `rounds.json` ไฟล์เดียว (ตายตัวในโค้ด ไม่มีสวิตช์ `.env`) · `windmill/plan.mjs` กับสคริปต์ Windmill อ่านไฟล์เดียวกัน
+ * · แต่ละรอบมี id ผลของตัวเอง `<report>@round-<HH>` ใน `_run.json` (แยกจาก `@refresh*` เดิมที่ยังอ่านได้ในโฟลเดอร์ย้อนหลัง · `parseRefreshId` ไม่เห็น id นี้)
  */
-export const ROUND_HOURS = ['04', '08', '12', '16', '20', '23'] as const;
-export type RoundHour = (typeof ROUND_HOURS)[number];
-/** รอบของ FoodStory — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · ไม่มี 04 จนกว่าผลทดลอง 04:00 ของ HotelTime (ตั๋ว 11 ของ 4h-rounds) ชัด */
-export const FOODSTORY_ROUNDS: readonly RoundHour[] = ['08', '12', '16', '20', '23'];
-/** รอบของ HotelTime — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-17 (ตั๋ว 11 ของ 4h-rounds ยังค้างผล night audit) ถ้า 04:00 ล้ม/ช้าผิดปกติ ปิดเฉพาะ schedule 04:00 ที่ Windmill UI */
-export const DEFAULT_ROUNDS: readonly RoundHour[] = ['04', '08', '12', '16', '20', '23'];
+export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as RoundHour[];
+/** รอบของ FoodStory (ADR-0017) — ไม่มี 04 จนกว่าผลทดลอง 04:00 ของ HotelTime (ตั๋ว 11 ของ 4h-rounds) ชัด */
+export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
+/** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; FoodStory เป็นส่วนย่อย — ตรวจตอนโหลด) */
+export const ROUND_HOURS: readonly RoundHour[] = HOTELTIME_ROUNDS;
 
 /** ชั่วโมงเวลาไทย [from, to) ที่รอบรันได้ — เผื่อ retry +30 นาที · รอบ 23 ต้องจบก่อนเที่ยงคืน (ไม่ข้ามไปโฟลเดอร์วันถัดไป) · หน้าต่างไม่ทับกัน */
 export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; readonly to: number }>> = {
@@ -121,6 +123,9 @@ export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; r
   '20': { from: 20, to: 22 },
   '23': { from: 23, to: 24 },
 };
+// rounds.json is plain data: make sure every hour in it is a known round with a window (and FoodStory ⊆ HotelTime) — a typo fails here, at load, not at 03:00 in production
+for (const h of [...HOTELTIME_ROUNDS, ...FOODSTORY_ROUNDS]) if (!(h in ROUND_WINDOW)) throw new Error(`rounds.json: ${JSON.stringify(h)} has no ROUND_WINDOW entry`);
+for (const h of FOODSTORY_ROUNDS) if (!HOTELTIME_ROUNDS.includes(h)) throw new Error(`rounds.json: FoodStory round ${h} is not a HotelTime round`);
 
 /**
  * รอบที่ส่ง**สรุป Discord รายวัน** (ADR-0014) — 12:00: เมื่อวานครบแล้ว (per-day ฉบับยืนยัน + snapshot 23:00 ของเมื่อวาน, ขั้นอัปโหลดตามหลัง) · 23:00: snapshot ของวันนี้ครบ (ฉบับสิ้นวัน)
@@ -174,6 +179,31 @@ export function gateRound(input: {
   const w = ROUND_WINDOW[input.round];
   return hour >= w.from && hour < w.to ? { run: true, reason: null } : { run: false, reason: 'outside_window' };
 }
+
+/**
+ * ทางเข้าของ `export --round HH` ที่ทั้งสอง Site ใช้ร่วมกัน (ที่เดียว ข้อความเดียว): ชั่วโมงที่ไม่ใช่รอบ → `invalid` (ผู้เรียกปฏิเสธ exit 1) · ไม่ใช่รอบของ Site นี้หรือนอกหน้าต่างเวลา → `idle`
+ * (ออก 0 ทันทีโดยไม่ login พร้อมรหัสที่ระบบตั้งเวลา/สคริปต์ Windmill อ่าน `round_disabled` / `round_window_passed`) · `skipGate` = สั่งมือรายงานเดียว ตรวจแค่ว่าเป็นชั่วโมงรอบ
+ */
+export type RoundAdmission =
+  | { readonly admitted: true; readonly round: RoundHour }
+  | { readonly admitted: false; readonly kind: 'invalid'; readonly text: string }
+  | { readonly admitted: false; readonly kind: 'idle'; readonly code: 'round_disabled' | 'round_window_passed'; readonly text: string };
+export function admitRound(input: { readonly now: Date; readonly round: string; readonly enabled: readonly RoundHour[]; readonly site: string; readonly skipGate?: boolean }): RoundAdmission {
+  const { round, enabled, site } = input;
+  if (!isRoundHour(round)) return { admitted: false, kind: 'invalid', text: `--round must be one of ${enabled.join(', ')} — got ${JSON.stringify(round)}` };
+  if (input.skipGate === true) return { admitted: true, round };
+  const gate = gateRound({ now: input.now, round, enabled });
+  if (gate.reason === 'disabled') return { admitted: false, kind: 'idle', code: 'round_disabled', text: `round ${round} is not a ${site} round (${enabled.join(', ')}) — nothing done` };
+  if (gate.reason === 'outside_window') {
+    const w = ROUND_WINDOW[round];
+    return { admitted: false, kind: 'idle', code: 'round_window_passed', text: `round ${round} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done` };
+  }
+  return { admitted: true, round };
+}
+
+/** รอบนี้เคยเริ่มในวันนี้แล้วไหม — มีผล `@round-<HH>` ของรอบนี้ใน `_run.json` ของโฟลเดอร์วันนี้ (retry :30 ไม่ใช่ครั้งแรก ใช้ตัดสินว่าจะส่งสรุป Discord ซ้ำไหม) */
+export const roundAlreadyStarted = (todayReports: RunRecord['reports'] | undefined, round: RoundHour): boolean =>
+  Object.keys(todayReports ?? {}).some((id) => parseRoundId(id)?.round === round);
 
 /** สถานะล่าสุดของรายงานหนึ่งในวันหนึ่ง (CONTEXT.md: มีข้อมูล / ว่าง / ล้ม) · ไม่มีในภาพรวม = ยังไม่ได้ดึง */
 export type DayStatus = 'data' | 'empty' | 'failed';

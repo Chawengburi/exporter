@@ -6,7 +6,7 @@ import { parse as parseDotenv } from 'dotenv';
 import { addDaysISO, formatISO, utcDate } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import {
-  CATCH_UP_CAP_DAYS, DEFAULT_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
+  CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
 import { reasonLine } from './redact.ts';
@@ -84,7 +84,7 @@ export type StatusSetup = {
   readonly webhookUpload: boolean;
   /** FoodStory รันตามเวลาบน Windmill (เครื่องมีคีย์ 2captcha) · false = พนักงานกด */
   readonly foodstoryScheduled: boolean;
-  /** รอบดึงของ HotelTime (ตายตัวในโค้ด — `DEFAULT_ROUNDS`; ADR-0017) — ไม่ใส่ = ไม่ตรวจว่ารอบไหนไม่มีผล (ใช้ในเทสต์) */
+  /** รอบดึงของ HotelTime (ตายตัวในโค้ด — `HOTELTIME_ROUNDS`; ADR-0017) — ไม่ใส่ = ไม่ตรวจว่ารอบไหนไม่มีผล (ใช้ในเทสต์) */
   readonly rounds?: readonly RoundHour[];
 };
 
@@ -201,7 +201,7 @@ export const roundSettledMin = (h: RoundHour): number => ROUND_WINDOW[h].from * 
 const FIRST_DUE_ROUND: RoundHour = '08';
 const CONFIRMING_ROUND: RoundHour = '12';
 /** The 04:00 round of HotelTime is a trial (4h-rounds ticket 11, night audit): no result is ever judged late because of it — until the owner decides */
-const responsibleRounds = (rounds: readonly RoundHour[] | undefined): readonly RoundHour[] => (rounds ?? DEFAULT_ROUNDS).filter((h) => h !== '04');
+const responsibleRounds = (rounds: readonly RoundHour[] | undefined): readonly RoundHour[] => (rounds ?? HOTELTIME_ROUNDS).filter((h) => h !== '04');
 /** Title: both Sites run in rounds */
 const hoteltimeTitle = (rounds: readonly RoundHour[]): string => `(runs by itself in rounds ${rounds.join(' · ')})`;
 const RETRY_BY_HAND = 'double-click again; if it still fails, tell the administrator';
@@ -870,7 +870,7 @@ export function buildStatus(
     return { title, lines: out.lines };
   };
   const sections = [
-    section(`HotelTime ${hoteltimeTitle(setup.rounds ?? DEFAULT_ROUNDS)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
+    section(`HotelTime ${hoteltimeTitle(setup.rounds ?? HOTELTIME_ROUNDS)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
     section(`FoodStory daily ${foodstoryScheduled ? hoteltimeTitle(FOODSTORY_ROUNDS) : '(pressed by hand)'} — per data day`, (out) => foodstoryDailySection(foodstory, foodstoryNow, out)),
     section('FoodStory monthly', (out) => foodstoryMonthlySection(snapshot.foodstoryMonthly, now, out, foodstoryScheduled)),
     section('Settings of this machine', (out) => setupSection(setup, now, out)),
@@ -929,7 +929,7 @@ export function readSetupValues(
     webhookUpload: has(WEBHOOK_ENV.upload),
     foodstoryScheduled: has(TWOCAPTCHA_KEY_ENV),
     // รอบของ HotelTime ตายตัวในโค้ด (ADR-0017) — ไม่อ่านจาก .env แล้ว
-    rounds: DEFAULT_ROUNDS,
+    rounds: HOTELTIME_ROUNDS,
   };
 }
 

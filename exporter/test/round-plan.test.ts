@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATCH_UP_CAP_DAYS, DEFAULT_ROUNDS, planRound, redoId, roundId, ROUND_HOURS, type PlannedReport, type RoundHour, type StoreState } from '../src/core/run-planner.ts';
+import { CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, planRound, redoId, roundId, ROUND_HOURS, type PlannedReport, type RoundHour, type StoreState } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 03: แผนต่อรอบ (seam 1 — ตัวผังรอบ) */
 
@@ -91,7 +91,7 @@ test('รอบนอกหน้าต่างหรือไม่อยู�
     assert.equal(p.run, false);
     assert.deepEqual([p.today, p.pictures, p.redoYesterday, p.catchUp], [[], [], [], []]);
   }
-  assert.equal(plan('08', '08:05', new Map(), { enabled: DEFAULT_ROUNDS }).run, true);
+  assert.equal(plan('08', '08:05', new Map(), { enabled: HOTELTIME_ROUNDS }).run, true);
 });
 
 test('storeStateFrom อ่านผลต่อรอบ (@round-HH) ทั้ง per-day ของวันนี้และ snapshot · id รอบไม่ทำให้ id ปกติของวันนั้นเสร็จ', async () => {

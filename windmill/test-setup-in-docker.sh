@@ -21,6 +21,7 @@ pass() { echo "✔ $*"; }
 
 mkdir -p "$WM" "$WORK/exporter/data" "$WORK/exporter/recon/captures"
 cp -R "$SRC/." "$WM/"
+mkdir -p "$WORK/exporter/src/core" && cp "$SRC/../exporter/src/core/rounds.json" "$WORK/exporter/src/core/"  # plan.mjs reads the round hours from here (relative to windmill/)
 rm -f "$WM/.env"
 : >"$WM/.admin-password" # an empty file (e.g. someone created it but has not put the password in yet) must count as no password, not fail with an error
 PG="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
@@ -62,11 +63,13 @@ api GET /configs/get/worker__custom_fs | node -e '
 
 for name in pms_export_daily pms_export_daily_catchup foodstory_export_daily foodstory_export_daily_catchup foodstory_export_round pms_export_snapshot_0600 pms_export_snapshot_2300; do
   api GET "/w/admins/scripts/get/p/u/$WHO/$name" >"$WORK/$name.json"
-  node -e '
-    const [file, json] = process.argv.slice(1); const fs = require("fs");
-    const s = JSON.parse(fs.readFileSync(json)); const want = fs.readFileSync(file, "utf8");
-    if (s.content !== want || s.language !== "bash" || s.tag !== process.argv[3]) process.exit(1);
-  ' "$SRC/scripts/$name.sh" "$WORK/$name.json" "$([[ $name == foodstory_* ]] && echo chromium-foodstory || echo chromium)" && pass "script u/$WHO/$name: content matches the file in the repo, bash, the tag of its Site" || fail "script $name is wrong"
+  node --input-type=module -e '
+    import fs from "node:fs";
+    const [file, json, tag, plan] = process.argv.slice(1);
+    const { renderScript } = await import(plan);
+    const s = JSON.parse(fs.readFileSync(json)); const want = renderScript(fs.readFileSync(file, "utf8"));
+    if (s.content !== want || s.language !== "bash" || s.tag !== tag) process.exit(1);
+  ' "$SRC/scripts/$name.sh" "$WORK/$name.json" "$([[ $name == foodstory_* ]] && echo chromium-foodstory || echo chromium)" "$SRC/plan.mjs" && pass "script u/$WHO/$name: content matches the file in the repo, bash, the tag of its Site" || fail "script $name is wrong"
 done
 # exporter-foodstory-scheduled-daily ticket 04: the FoodStory job's time cap is set on the script itself (not relying on Windmill's default) — Windmill must really store it
 for name in foodstory_export_daily foodstory_export_daily_catchup foodstory_export_round; do

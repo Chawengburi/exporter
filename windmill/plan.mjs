@@ -5,10 +5,16 @@
  * pipeline follows every round. The old schedules (HotelTime noon / 15:00 / 18:00 / the 06:00 and 23:00 snapshot slots and their pipeline schedules, FoodStory noon / 15:00 / 18:00) are **retired**:
  * they stay in the lists below only so `setup.mjs` switches off a copy that already exists on a machine (it never deletes), and they are never created or enabled. To pause a round, disable its schedule in the Windmill UI.
  */
-export const ROUND_HOURS = ['04', '08', '12', '16', '20', '23'];
+import { readFileSync } from 'node:fs';
+
+// The round hours live in ONE file shared with the exporter (exporter/src/core/rounds.json) — nothing here repeats them; the round scripts get them from `renderScript` below
+const ROUNDS = JSON.parse(readFileSync(new URL('../exporter/src/core/rounds.json', import.meta.url), 'utf8'));
+export const ROUND_HOURS = ROUNDS.hoteltime;
 // 04:00 is a trial round since 2026-12-17 (owner's decision; 4h-rounds ticket 11 still lacks a night-audit result) — to switch it off, disable its schedules in the Windmill UI
-// FoodStory rounds (ADR-0017): fixed in the code, no switch in .env — a test keeps them equal to FOODSTORY_ROUNDS in exporter/src/core/run-planner.ts
-export const FOODSTORY_ROUND_HOURS = ['08', '12', '16', '20', '23'];
+export const FOODSTORY_ROUND_HOURS = ROUNDS.foodstory;
+
+/** The Windmill script as deployed: the repo file with the round-hour placeholders filled in from rounds.json (so the shell loops cannot drift from the code) */
+export const renderScript = (content) => content.replaceAll('@HOTELTIME_ROUND_HOURS@', ROUND_HOURS.join(' ')).replaceAll('@FOODSTORY_ROUND_HOURS@', FOODSTORY_ROUND_HOURS.join(' '));
 
 // Crons of the RETIRED schedules (ADR-0017) — kept only so setup.mjs can find and switch off a copy that already exists on a machine
 const DAILY_CRON = '0 0 12 * * *';

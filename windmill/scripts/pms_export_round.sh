@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 # HotelTime extraction round (ADR-0014): snapshot reports + today's per-day reports (+ yesterday's re-take at 08/12, + catch-up) in ONE browser session.
-# Windmill runs this at 04, 08, 12, 16, 20 and 23 Thai time, and again 30 minutes later as the retry (the retry finds nothing to do — no login — when the first run took everything).
+# Windmill runs this at each HotelTime round hour (exporter/src/core/rounds.json) in Thai time, and again 30 minutes later as the retry (the retry finds nothing to do — no login — when the first run took everything).
 # The round is worked out from the Thai clock (the latest round hour that has started), so a run that Windmill starts late (queue) still belongs to its own round.
 # The round hours are fixed in the code (ADR-0017, no switch in exporter/.env): a run outside the round's time window exits at once without logging in.
 # Only the 12:00 round runs the upload step (yesterday's per-day files, and only the 23:00 snapshot of yesterday) — see core/raw-manifest.ts `upload` flags.
@@ -11,7 +11,7 @@ trap 'chown -R --reference=/workspace/exporter/data /workspace/exporter/data /wo
 cd /workspace/exporter
 HH=$(TZ=Asia/Bangkok date +%H)
 ROUND=23 # 00:00–03:59 can only be a late run of the 23:00 round (its window has closed, so the export exits at once)
-for r in 04 08 12 16 20 23; do
+for r in @HOTELTIME_ROUND_HOURS@; do # filled in by setup.mjs from exporter/src/core/rounds.json (the one place the round hours are written)
   if [ "$((10#$HH))" -ge "$((10#$r))" ]; then ROUND=$r; fi
 done
 # a failed report (exit 1/2) must not skip uploading the files that were taken: keep the exit code, upload, then end with it
