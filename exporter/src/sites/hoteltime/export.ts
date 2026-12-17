@@ -771,14 +771,15 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
   return finish(opts, many, total, [], outcomes, { outDirs }, warnings);
 }
 
+// re-exported for the tests (the planner moved to core/run-planner.ts so both Sites share it)
+export { roundItems };
+
 /**
  * **รอบดึง** (ADR-0014): `export --report all --round HH` — ทำตาม `planRound`: snapshot ครบชุด + per-day ของวันนี้ทุกรอบ, รอบ 08/12 ดึงซ้ำของเมื่อวาน, เก็บตกวันที่ขาด ·
  * ผลของแต่ละรอบบันทึกใต้ id `<รายงาน>@round-<HH>` (เก็บตกใช้ id ปกติ) · per-day ของวัน D ลงโฟลเดอร์ D เสมอ (ADR-0005) snapshot ลงโฟลเดอร์ของวันนี้ ·
  * ไบต์ต่างแทนชื่อเดิม = ฉบับเก่าไป `_superseded/` · ไบต์เหมือนเดิมไม่สร้างงานซ้ำ (ticket 01) · `daily/latest` ขยับทุกรอบที่เขียนไฟล์ลงโฟลเดอร์วันนี้
- * · ออกทันทีโดยไม่ login ถ้ารอบไม่ได้เปิดใน `HOTELTIME_ROUNDS` หรือนอกหน้าต่างเวลา หรือไม่มีงาน
+ * · ออกทันทีโดยไม่ login ถ้านอกหน้าต่างเวลา หรือไม่มีงาน
  */
-export { roundItems };
-
 async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promise<number> {
   const round = opts.round!;
   if (!isRoundHour(round)) throw new ConfigError(`--round must be one of ${ROUND_HOURS.join(', ')} — got ${JSON.stringify(round)}`);

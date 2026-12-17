@@ -84,7 +84,7 @@ export type StatusSetup = {
   readonly webhookUpload: boolean;
   /** FoodStory รันตามเวลาบน Windmill (เครื่องมีคีย์ 2captcha) · false = พนักงานกด */
   readonly foodstoryScheduled: boolean;
-  /** รอบดึงของ HotelTime ที่เปิดอยู่ (`HOTELTIME_ROUNDS`) — ไม่ใส่ = ไม่ตรวจว่ารอบไหนไม่มีผล */
+  /** รอบดึงของ HotelTime (ตายตัวในโค้ด — `DEFAULT_ROUNDS`; ADR-0017) — ไม่ใส่ = ไม่ตรวจว่ารอบไหนไม่มีผล (ใช้ในเทสต์) */
   readonly rounds?: readonly RoundHour[];
 };
 
@@ -329,7 +329,7 @@ export function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Cl
     return untried ? { level: 'info', note: `the next press takes it (possible until ${c.retryUntil})`, waitsForPress: true } : { level: 'problem', note: `press again until ${c.retryUntil}; after that it is lost for good` };
   }
   if (firstCloseRound !== undefined) {
-    // extraction rounds (ADR-0014): the first enabled round after 04 is the first that plans a period-close · every later round retries it
+    // extraction rounds (ADR-0014): the first round after 04 is the first that plans a period-close · every later round retries it
     if (now.today === addDaysISO(c.periodEnd, 1) && untried && now.minutes < ROUND_WINDOW[firstCloseRound].to * 60) return { level: 'wait', note: `waiting for the ${firstCloseRound}:00 round` };
     return { level: 'problem', note: `the extraction rounds retry it by themselves (every round after the first one) until ${c.retryUntil}; after that it is lost for good — if it still fails, see that day's _summary.txt` };
   }

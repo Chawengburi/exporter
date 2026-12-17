@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { DISCORD_COLOR, snapshotSlotAlert } from '../src/core/discord.ts';
+import { DISCORD_COLOR, wholeRoundFailedAlert } from '../src/core/discord.ts';
 import { dailyFolder } from '../src/core/placement.ts';
 import { roundId } from '../src/core/run-planner.ts';
 import { loginFailureReason, recordRun, type ReportOutcome } from '../src/core/run-record.ts';
@@ -26,13 +26,12 @@ async function dataDirWith(...outcomes: ReportOutcome[]): Promise<string> {
 }
 const run = (dataDir: string, slot: string) => notifyRound({ slot, now: NOW, dataDir, envFile: path.join(dataDir, 'none.env'), dryRun: true });
 
-test('alert ของรอบดึง: key/หัวข้อแยกจาก snapshot round เดิม', () => {
+test('alert ของรอบดึง: หัวข้อและ key ระบุ Site รอบ และวัน', () => {
   const failedAll = [{ report: 'arrivals', error: loginFailureReason('wrong password') }];
-  const a = snapshotSlotAlert({ slot: '12', day: '2026-11-18', at: '2026-11-18 12:10', total: 1, failed: failedAll, kind: 'round' })!;
+  const a = wholeRoundFailedAlert({ slot: '12', day: '2026-11-18', at: '2026-11-18 12:10', total: 1, failed: failedAll })!;
   assert.match(a.content, /### HotelTime extraction round 12:00 failed/);
   assert.deepEqual(a.keys, ['round-failed@hoteltime@12@2026-11-18']);
   assert.equal(a.accentColor, DISCORD_COLOR.problem);
-  assert.deepEqual(snapshotSlotAlert({ slot: '12', day: '2026-11-18', at: 'x', total: 1, failed: failedAll })!.keys, ['slot-failed@hoteltime@12@2026-11-18']);
 });
 
 test('notifyRound: ทุกรายงานของรอบล้ม → เตือน 1 ข้อความ · ล้มบางรายงาน/รอบอื่นล้ม → ไม่เตือน', async () => {

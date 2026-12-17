@@ -436,22 +436,20 @@ export function discordMessages(report: StatusReport, opts: { readonly summary: 
 }
 
 /**
- * Alert of an extra snapshot round (ADR-0013): sent only when **every** report of the round failed (login, password changed, browser broken) — a partly failed extra round is not an
- * alert (the earlier snapshots of the day are still the latest good state), same rule as the 18:00 re-take in ADR-0011. null when the round is not wholly failed.
- * Key = once per slot per day (a retry that fails again does not post twice).
+ * Alert of an extraction round (ADR-0014/0017): sent only when **every** report of the round failed (login, password changed, browser broken) — a partly failed round is not an
+ * alert (the earlier snapshots of the day are still the latest good state). null when the round is not wholly failed.
+ * Key = once per round per Site per day (a retry that fails again does not post twice).
  */
-export function snapshotSlotAlert(input: {
+export function wholeRoundFailedAlert(input: {
+  /** the round hour, e.g. `12` */
   readonly slot: string;
   readonly day: string;
   readonly at: string;
   readonly total: number;
   readonly failed: readonly { readonly report: string; readonly error: string }[];
-  /** `round` = รอบดึง (ADR-0014, `export --round`) · ไม่ใส่ = snapshot round เดิม (ADR-0013) — คนละ key ไม่ชนกัน */
-  readonly kind?: 'slot' | 'round';
   /** ไม่ใส่ = HotelTime (key เดิมไม่เปลี่ยน) */
   readonly site?: 'hoteltime' | 'foodstory';
 }): DiscordMessage | null {
-  const kind = input.kind ?? 'slot';
   const site = input.site ?? 'hoteltime';
   if (input.total === 0 || input.failed.length !== input.total) return null;
   const login = input.failed.find((f) => isLoginFailureReason(f.error));
@@ -459,12 +457,12 @@ export function snapshotSlotAlert(input: {
   const names = input.failed.slice(0, 3).map((f) => f.report).join(', ');
   const more = input.failed.length > 3 ? ` and ${input.failed.length - 3} more` : '';
   const content = [
-    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} ${kind === 'round' ? 'extraction round' : 'snapshot round'} ${input.slot}:00 failed`,
+    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} extraction round ${input.slot}:00 failed`,
     subtext(input.at, undefined, [`all ${input.total} reports failed`]),
     `• ${reason}`,
     `• ${names}${more}`,
   ].join('\n');
-  return { keys: [`${kind}-failed@${site}@${input.slot}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
+  return { keys: [`round-failed@${site}@${input.slot}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
 }
 
 // ── ticket 05 ของ exporter-upload-to-uploader: ข้อความ Discord ของขาอัปโหลด ──

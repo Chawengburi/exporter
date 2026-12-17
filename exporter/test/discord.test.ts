@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { DISCORD_COLOR, discordMessages, postDiscord, SECTION_BREAK, snapshotSlotAlert } from '../src/core/discord.ts';
+import { DISCORD_COLOR, discordMessages, postDiscord, SECTION_BREAK, wholeRoundFailedAlert } from '../src/core/discord.ts';
 import type { PlannedReport } from '../src/core/run-planner.ts';
 import { loginFailureReason, type RunRecord } from '../src/core/run-record.ts';
 import { buildStatus, type Folder, type StatusSetup, type StoreSnapshot } from '../src/core/status.ts';
@@ -431,20 +431,20 @@ test('an extra round failing for some reports: the summary names the round ("23:
   assert.doesNotMatch(all, /refresh-23/);
 });
 
-test('snapshotSlotAlert: only when every report of the round failed · login failure is told in one line · once per slot per day', () => {
+test('wholeRoundFailedAlert: only when every report of the round failed · login failure is told in one line · once per round per day', () => {
   const failed = [{ report: 'arrivals', error: 'Timeout' }, { report: 'departures', error: 'Timeout' }];
   const AT = '2026-10-14 23:05';
-  assert.equal(snapshotSlotAlert({ slot: '23', day: '2026-10-14', at: AT, total: 3, failed }), null); // partly failed = no alert
-  assert.equal(snapshotSlotAlert({ slot: '23', day: '2026-10-14', at: AT, total: 0, failed: [] }), null);
-  const all = snapshotSlotAlert({ slot: '23', day: '2026-10-14', at: AT, total: 2, failed })!;
-  assert.match(all.content, /### HotelTime snapshot round 23:00 failed/);
+  assert.equal(wholeRoundFailedAlert({ slot: '23', day: '2026-10-14', at: AT, total: 3, failed }), null); // partly failed = no alert
+  assert.equal(wholeRoundFailedAlert({ slot: '23', day: '2026-10-14', at: AT, total: 0, failed: [] }), null);
+  const all = wholeRoundFailedAlert({ slot: '23', day: '2026-10-14', at: AT, total: 2, failed })!;
+  assert.match(all.content, /### HotelTime extraction round 23:00 failed/);
   assert.match(all.content, /all 2 reports failed/);
   assert.match(all.content, /arrivals, departures/);
-  assert.deepEqual(all.keys, ['slot-failed@hoteltime@23@2026-10-14']);
+  assert.deepEqual(all.keys, ['round-failed@hoteltime@23@2026-10-14']);
   assert.equal(all.accentColor, DISCORD_COLOR.problem);
-  const login = snapshotSlotAlert({ slot: '06', day: '2026-10-15', at: '2026-10-15 06:02', total: 1, failed: [{ report: 'arrivals', error: loginFailureReason('wrong password') }] })!;
+  const login = wholeRoundFailedAlert({ slot: '06', day: '2026-10-15', at: '2026-10-15 06:02', total: 1, failed: [{ report: 'arrivals', error: loginFailureReason('wrong password') }] })!;
   assert.match(login.content, /login failed — wrong password/);
-  assert.deepEqual(login.keys, ['slot-failed@hoteltime@06@2026-10-15']);
+  assert.deepEqual(login.keys, ['round-failed@hoteltime@06@2026-10-15']);
 });
 
 // ADR-0014 / 4h-rounds ticket 08: the extraction rounds 04–20 failing for some reports are told in the summary like the other re-takes (no alert)
@@ -507,10 +507,10 @@ test('alert: failures caused by DNS are one alert per day and cause, with a coun
   assert.deepEqual(keysOf(discordMessages(r, { summary: false, alreadySent: new Set(ms[0]!.keys) })), []); // sent once
 });
 
-test('snapshotSlotAlert ของ FoodStory (ADR-0017): หัวข้อและ key ระบุ Site · ไม่ชนกับของ HotelTime ที่รอบเดียวกัน · ไม่ใส่ site = HotelTime เหมือนเดิม', () => {
+test('wholeRoundFailedAlert ของ FoodStory (ADR-0017): หัวข้อและ key ระบุ Site · ไม่ชนกับของ HotelTime ที่รอบเดียวกัน · ไม่ใส่ site = HotelTime เหมือนเดิม', () => {
   const failed = [{ report: 'salebybill', error: 'x' }];
-  const fs = snapshotSlotAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed, kind: 'round', site: 'foodstory' })!;
-  const ht = snapshotSlotAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed, kind: 'round' })!;
+  const fs = wholeRoundFailedAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed, site: 'foodstory' })!;
+  const ht = wholeRoundFailedAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed })!;
   assert.match(fs.content, /### FoodStory extraction round 12:00 failed/);
   assert.deepEqual(fs.keys, ['round-failed@foodstory@12@2026-10-14']);
   assert.deepEqual(ht.keys, ['round-failed@hoteltime@12@2026-10-14']);

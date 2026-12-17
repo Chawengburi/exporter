@@ -84,10 +84,8 @@ export function refreshId(report: string): string {
 }
 
 /**
- * Extra snapshot rounds at fixed hours (ADR-0013, supersedes the "one re-take at 18:00" part of ADR-0011): each slot is a separate command
- * run (`export --snapshot-slot <HH>`) that takes the snapshot reports again and nothing else (no per-day reports, no back-fill, no period-close).
- * A slot records its results under its own id `<report>@refresh-<HH>` — one status per id per folder in `_run.json`, the same reason as
- * `@refresh` — while the 18:00 re-take keeps the plain `@refresh` id (no migration).
+ * RETIRED (ADR-0017): the extra snapshot rounds of ADR-0013 no longer run — nothing writes `<report>@refresh-<HH>` any more. The slots stay only so
+ * status and the readers still understand those ids in folders written before (`@refresh` = the old 18:00 re-take, `@refresh-<HH>` = an old slot).
  */
 export const SNAPSHOT_SLOTS = ['06', '23'] as const;
 export type SnapshotSlot = (typeof SNAPSHOT_SLOTS)[number];
@@ -109,9 +107,9 @@ export function parseRefreshId(id: string): { readonly base: string; readonly sl
  */
 export const ROUND_HOURS = ['04', '08', '12', '16', '20', '23'] as const;
 export type RoundHour = (typeof ROUND_HOURS)[number];
-/** รอบของ HotelTime — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-17 (ตั๋ว 11 ของ 4h-rounds ยังค้างผล night audit) ถ้า 04:00 ล้ม/ช้าผิดปกติ ปิดเฉพาะ schedule 04:00 ที่ Windmill UI */
 /** รอบของ FoodStory — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · ไม่มี 04 จนกว่าผลทดลอง 04:00 ของ HotelTime (ตั๋ว 11 ของ 4h-rounds) ชัด */
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ['08', '12', '16', '20', '23'];
+/** รอบของ HotelTime — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-17 (ตั๋ว 11 ของ 4h-rounds ยังค้างผล night audit) ถ้า 04:00 ล้ม/ช้าผิดปกติ ปิดเฉพาะ schedule 04:00 ที่ Windmill UI */
 export const DEFAULT_ROUNDS: readonly RoundHour[] = ['04', '08', '12', '16', '20', '23'];
 
 /** ชั่วโมงเวลาไทย [from, to) ที่รอบรันได้ — เผื่อ retry +30 นาที · รอบ 23 ต้องจบก่อนเที่ยงคืน (ไม่ข้ามไปโฟลเดอร์วันถัดไป) · หน้าต่างไม่ทับกัน */

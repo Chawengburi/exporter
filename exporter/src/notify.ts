@@ -4,7 +4,7 @@ import {
   discordMessages,
   postDiscord,
   readNotifyLog,
-  snapshotSlotAlert,
+  wholeRoundFailedAlert,
   uploadDiscordMessages,
   webhookRedactor,
   writeNotifyLog,
@@ -141,12 +141,10 @@ export async function notifyDiscord(opts: {
 }
 
 /**
- * Alert after an extra snapshot round (ADR-0013, `export --snapshot-slot`): **no summary and no status evaluation** — extra rounds must not repeat the day's other alerts
- * (the status-based alerts belong to the noon/catch-up rounds). It only reads today's `_run.json`, and posts one alert when every report of this slot failed
+ * Alert after an extraction round: **no summary and no status evaluation** — it only reads today's `_run.json` of the Site and posts one alert when every report of this round failed
  * (login/browser trouble); a partly failed round is not an alert. Never throws and never changes the round's exit code, like `notifyDiscord`.
  */
 async function notifyWholeRoundFailed(opts: {
-  readonly kind: 'slot' | 'round';
   /** which Site's `_run.json` to read (extraction rounds, ADR-0017) — default HotelTime */
   readonly site?: 'hoteltime' | 'foodstory';
   readonly slot: string;
@@ -172,7 +170,7 @@ async function notifyWholeRoundFailed(opts: {
     const failed = mine.flatMap(({ base, o }) => (o.status === 'failed' ? [{ report: base, error: o.error }] : []));
     const c = thaiClock(now);
     const p = (n: number) => String(n).padStart(2, '0');
-    const alert = snapshotSlotAlert({ slot: opts.slot, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, kind: opts.kind, site });
+    const alert = wholeRoundFailedAlert({ slot: opts.slot, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, site });
     if (alert === null) return { status: 'sent', messages: 0 };
     const log = await readNotifyLog(dataDir);
     const messages = alert.keys.every((k) => k in log.sent) ? [] : [alert];
@@ -188,10 +186,10 @@ async function notifyWholeRoundFailed(opts: {
  * Alert after an extraction round (ADR-0014, `export --round HH`): one alert when every report of this round failed (login/browser trouble), once per round per day;
  * a partly failed round is not an alert. Reads only today's `_run.json` (`@round-HH` ids) — no status evaluation, never throws, never changes the exit code.
  */
-export const notifyRound = async (opts: Omit<Parameters<typeof notifyWholeRoundFailed>[0], 'kind' | 'baseOf'>): Promise<NotifyResult> =>
+export const notifyRound = async (opts: Omit<Parameters<typeof notifyWholeRoundFailed>[0], 'baseOf'>): Promise<NotifyResult> =>
   !isRoundHour(opts.slot)
     ? { status: 'skipped', reason: `unknown round ${JSON.stringify(opts.slot)} — no Discord alert` } // the export itself already refused it (exit 1); never a silent "nothing to report"
-    : notifyWholeRoundFailed({ ...opts, kind: 'round', baseOf: (id) => (parseRoundId(id)?.round === opts.slot ? parseRoundId(id)!.base : null) });
+    : notifyWholeRoundFailed({ ...opts, baseOf: (id) => (parseRoundId(id)?.round === opts.slot ? parseRoundId(id)!.base : null) });
 
 /**
  * แจ้งผลของ `exporter upload` หนึ่งรอบ (ticket 05 ของ `exporter-upload-to-uploader`) — เรียกทุกครั้งหลัง

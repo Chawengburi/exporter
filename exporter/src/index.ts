@@ -157,6 +157,8 @@ program
         const line = describeNotify(await notifyRound({ slot: opts.round, site: 'foodstory' }));
         if (opts.json) console.error(line);
         else console.log(line);
+        // every FoodStory round that really logged in spent a 2captcha solve — check the balance after each one (the warning itself is once a day)
+        if (fsRoundResult !== null) await warnLowCaptchaBalance(opts.json);
         if (fsRoundResult !== null && shouldSendRoundSummary({ round: opts.round, ...(fsRoundResult as { firstRun: boolean; total: number; failed: number }) })) {
           await notifyAfterDaily('foodstory-round', opts.json, `FoodStory round ${opts.round}:00`);
         }
@@ -189,15 +191,14 @@ program
     });
     // --date (สั่งเองวันเดียว) ไม่แจ้ง — คนสั่งเห็นผลบนจออยู่แล้ว
     if (opts.daily && opts.date === undefined) await notifyAfterDaily('hoteltime-daily', opts.json);
-    // extra snapshot round: alert only when every report of the round failed — no summary, no status evaluation (ADR-0013)
-    // extraction round (ADR-0014): same rule — one alert only when every report of the round failed
+    // extraction round (ADR-0014): one alert only when every report of the round failed — no status evaluation
     // เฉพาะรอบเต็ม (`--report all`): การสั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015) ไม่เพิ่มการแจ้งใหม่ — คนสั่งเห็นผลบนจออยู่แล้ว และ "ทุกรายงานล้ม" ของใบเดียวไม่ใช่รอบล้มทั้งชุด
     if (opts.round !== undefined && opts.report === 'all') {
       const { describeNotify, notifyRound } = await import('./notify.ts');
       const line = describeNotify(await notifyRound({ slot: opts.round }));
       if (opts.json) console.error(line);
       else console.log(line);
-      // the daily summary comes from rounds 12 and 23 only, and only when the round really did work (not switched off / out of window / nothing left — e.g. the :30 retry)
+      // the daily summary comes from rounds 12 and 23 only, and only when the round really did work (not out of window / nothing left — e.g. the :30 retry)
       if (roundResult !== null && shouldSendRoundSummary({ round: opts.round, ...(roundResult as { firstRun: boolean; total: number; failed: number }) })) await notifyAfterDaily('hoteltime-round', opts.json, `HotelTime round ${opts.round}:00`);
     }
   });
@@ -206,21 +207,26 @@ program
  * แจ้งผลผ่าน Discord หลังรอบรายวัน (ใบ 08) · ระยะเวลาในข้อความ = เวลาตั้งแต่โปรเซสเริ่ม (หนึ่งโปรเซสต่อหนึ่งรอบ) — ไม่เปลี่ยน exit code ของรอบไม่ว่าส่งได้หรือไม่ · โหมด --json พิมพ์ลง stderr (stdout เป็น JSON ของรอบ)
  */
 async function notifyAfterDaily(trigger: 'hoteltime-daily' | 'hoteltime-round' | 'foodstory-daily' | 'foodstory-round', json: boolean, label?: string): Promise<void> {
-  const { describeNotify, notifyCaptchaBalance, notifyDiscord } = await import('./notify.ts');
+  const { describeNotify, notifyDiscord } = await import('./notify.ts');
   const line = describeNotify(await notifyDiscord({ trigger, durationMs: Math.round(performance.now()), ...(label !== undefined ? { label } : {}) }));
   if (json) console.error(line);
   else console.log(line);
-  if (trigger === 'foodstory-daily') {
-    // ยอดเงิน 2captcha ต่ำ → เตือนวันละครั้ง (ADR-0010) · ไม่มีคีย์ = ไม่เช็ค · ไม่เปลี่ยน exit code
-    const { loadConfig } = await import('./sites/foodstory/config.ts');
-    const { captchaSolverFromConfig } = await import('./sites/foodstory/two-captcha.ts');
-    const solver = captchaSolverFromConfig(loadConfig());
-    const balance = await notifyCaptchaBalance({ getBalance: solver?.balance?.bind(solver) });
-    // พิมพ์เฉพาะตอนมีเรื่อง (เตือนแล้ว/ส่งไม่ได้) — ยอดพอหรือไม่มีคีย์ไม่ต้องรก log ซ้ำกับบรรทัดสรุปข้างบน
-    if (balance.status === 'failed' || (balance.status === 'sent' && balance.messages > 0)) {
-      if (json) console.error(describeNotify(balance));
-      else console.log(describeNotify(balance));
-    }
+  if (trigger === 'foodstory-daily') await warnLowCaptchaBalance(json);
+}
+
+/**
+ * ยอดเงิน 2captcha ต่ำ → เตือนเข้า channel export (ADR-0010) · เตือนอย่างมากวันละครั้ง (key ต่อวัน) จึงเรียกได้ทุกรอบ FoodStory ที่ทำงานจริง (แต่ละรอบเสียเงินหนึ่งครั้ง) ·
+ * ไม่มีคีย์ = ไม่เช็ค · ไม่เปลี่ยน exit code · พิมพ์เฉพาะตอนมีเรื่อง (เตือนแล้ว/ส่งไม่ได้) — ยอดพอหรือไม่มีคีย์ไม่ต้องรก log
+ */
+async function warnLowCaptchaBalance(json: boolean): Promise<void> {
+  const { describeNotify, notifyCaptchaBalance } = await import('./notify.ts');
+  const { loadConfig } = await import('./sites/foodstory/config.ts');
+  const { captchaSolverFromConfig } = await import('./sites/foodstory/two-captcha.ts');
+  const solver = captchaSolverFromConfig(loadConfig());
+  const balance = await notifyCaptchaBalance({ getBalance: solver?.balance?.bind(solver) });
+  if (balance.status === 'failed' || (balance.status === 'sent' && balance.messages > 0)) {
+    if (json) console.error(describeNotify(balance));
+    else console.log(describeNotify(balance));
   }
 }
 
