@@ -10,7 +10,7 @@ export const ROUND_HOURS = ['04', '08', '12', '16', '20', '23'];
 // FoodStory rounds (ADR-0017): fixed in the code, no switch in .env — a test keeps them equal to FOODSTORY_ROUNDS in exporter/src/core/run-planner.ts
 export const FOODSTORY_ROUND_HOURS = ['08', '12', '16', '20', '23'];
 
-// Both Sites use the same times for the legacy runs — status/Discord use a single set of time rules (core/status.ts: deadline 15:00 / the last run is evaluated at 18:30)
+// Crons of the RETIRED schedules (ADR-0017) — kept only so setup.mjs can find and switch off a copy that already exists on a machine
 const DAILY_CRON = '0 0 12 * * *';
 const CATCHUP_CRON = '0 0 15,18 * * *';
 // Time cap of the FoodStory job (seconds), set on the script itself rather than relying on Windmill's default · 1200 (20 min), decided 2026-12-17: measured runs take 3–5 minutes

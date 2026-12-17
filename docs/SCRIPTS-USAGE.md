@@ -306,7 +306,7 @@ Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 - **Pipeline exit codes** (`run_daily.py`): `0` pass; `1` pass with warnings (the job still succeeds, warnings go to Discord); `2` a step failed; `3` another run is active. Codes 2 and 3 fail the job.
 - **Pipeline scripts are registered only when `pipeline/.env` exists.** After installing the pipeline bundle, re-run `windmill/setup.mjs`.
 - **File ownership.** Jobs run as root inside the container; each script restores ownership of `data/` on exit so that operators can overwrite the files later.
-- **Pausing a round.** Disable its schedule in the Windmill UI. There is no switch in `exporter/.env`; re-running `node windmill/setup.mjs` re-enables schedules that the plan says must run.
+- **Pausing a round.** Disable its schedule in the Windmill UI. There is no switch in `exporter/.env`; re-running `node windmill/setup.mjs` leaves a schedule that a person switched off as it is and lists it ("Left switched off as found"); `node windmill/setup.mjs --enable-all` switches every schedule that should run back on. Retired schedules are always switched off.
 - **Round number.** It comes from the Thai clock when the script starts. If Windmill's queue delays a run past the round's window, that run and its retry do nothing and no alert is sent.
 - **One worker per Site.** Each Site has its own Chromium worker, so a slow FoodStory job never holds a HotelTime round; jobs of one Site run one after another.
 
@@ -323,6 +323,7 @@ Provisions Windmill after `docker compose up -d`. It is idempotent: when nothing
 ```bash
 node windmill/setup.mjs
 node windmill/setup.mjs --base http://127.0.0.1:18000
+node windmill/setup.mjs --enable-all   # also switch ON every schedule that should run but was left off
 ```
 
 | Option / variable | Description |

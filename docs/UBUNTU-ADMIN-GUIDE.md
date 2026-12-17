@@ -216,8 +216,7 @@ nano ~/chawengburi-exporter/exporter/.env
 
 ### หยุด FoodStory รอบอัตโนมัติชั่วคราว
 
-เข้า http://localhost:8000/schedules → ปิดสวิตช์ schedule ของ `foodstory_export_round` (รอบที่ต้องการ หรือทั้งหมด) · 🔴 การรันตัวติดตั้ง
-(อัปเดตโปรแกรม) หรือ `node windmill/setup.mjs` ครั้งถัดไป **เปิดคืนให้เอง** (ตั้งใจ — ซ่อม schedule ที่ถูกปิดโดยไม่ตั้งใจ) ถ้าจะหยุดยาวให้แจ้งผู้พัฒนา
+เข้า http://localhost:8000/schedules → ปิดสวิตช์ schedule ของ `foodstory_export_round` (รอบที่ต้องการ หรือทั้งหมด) · การอัปเดตโปรแกรมหรือ `node windmill/setup.mjs` ครั้งถัดไป **ไม่เปิดคืน** schedule ที่คุณปิดไว้ (ตั้งแต่ 2026-12-17) แต่จะพิมพ์บรรทัด "Left switched off as found" ระบุว่าตัวไหนยังปิดอยู่ · จะเปิดคืนทั้งหมดใช้ `node windmill/setup.mjs --enable-all` · ถ้าลืมเปิดคืน `exporter status` จะขึ้นว่ารอบนั้นไม่มีผล (ปัญหา)
 
 > schedule เก่า (`foodstory_export_daily*`, `pms_export_daily*`, `pms_export_snapshot_*`) เลิกใช้แล้ว — `setup.mjs` ปิดตัวที่ค้างอยู่ให้เองและไม่สร้างใหม่ ถ้าเห็นในหน้า schedules ให้ปล่อยปิดไว้
 

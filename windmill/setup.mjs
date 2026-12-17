@@ -5,14 +5,15 @@
  *
  *   node windmill/setup.mjs                 <- after `docker compose up -d` · safe to re-run (nothing changed = nothing touched)
  *   node windmill/setup.mjs --base http://127.0.0.1:18000
+ *   node windmill/setup.mjs --enable-all   (also switches ON every schedule that should run but was left off)
  *
  * Does 4 things through the REST API (tested against Windmill CE 1.815.0, pinned in .env.example):
  *  1. Changes the admin@windmill.dev password from the default `changeme` to a random one, kept in windmill/.admin-password (600, not in git) —
  *     the file is written first and the password changed afterwards (changed but file not written = locked out) · if the file exists but the password is still changeme, use the password in the file
- *  2. the worker group "custom" listens on the tag `chromium` (the worker that has Chromium + the exporter/ mount)
- *  3. the scripts `u/<who set it up>/pms_export_daily`, `foodstory_export_daily` and the `..._catchup` ones for each Site — content from windmill/scripts/*.sh
+ *  2. one worker group per Site: "custom" listens on the tag `chromium` (HotelTime + its pipeline), "custom_fs" on `chromium-foodstory` (FoodStory + its pipeline) — each has Chromium + the exporter/ mount
+ *  3. the scripts `u/<who set it up>/pms_export_round`, `foodstory_export_round`, the pipeline jobs and the retired ones (stubs) — content from windmill/scripts/*.sh
  *     (edit the file in the repo and re-run = a new version is deployed)
- *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for both Sites; the old schedules are only switched off) — the same times for both Sites (there is a single chromium worker, so jobs queue one after another) — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
+ *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for both Sites; the old schedules are only switched off) — jobs of one Site queue one after another on that Site's worker — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
  *     was deleted the schedule fails silently — re-running fixes it)
  *
  * Never prints tokens/passwords to the screen
@@ -150,7 +151,7 @@ async function ensureScript(token, scriptPath, job, report) {
   report(`Deployed a new version of the script ${scriptPath} (the content or summary in the repo changed)`);
 }
 
-async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, who, enabled, create, report) {
+async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, who, enabled, create, report, { enableAll, leftOff }) {
   const exists = await json('GET', `/w/${WORKSPACE}/schedules/exists/${schedulePath}`, { token });
   if (!exists) {
     if (!create) return; // off and never registered: nothing to do
@@ -166,11 +167,15 @@ async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, wh
     await call('POST', `/w/${WORKSPACE}/schedules/update/${schedulePath}`, { token, body: { schedule: cron, timezone: TIMEZONE, args: {}, summary } });
     report(`Updated the schedule of ${schedulePath}: ${cron} (${TIMEZONE}) · bound to user ${who}`);
   }
-  // the desired state wins in both directions: a schedule that must run is re-enabled (as before), one that belongs to the other regime / a round that is off is switched off
-  if (Boolean(current.enabled) !== enabled) {
-    await call('POST', `/w/${WORKSPACE}/schedules/setenabled/${schedulePath}`, { token, body: { enabled } });
-    report(`${enabled ? 'Enabled' : 'Switched off'} the schedule of ${schedulePath}`);
+  // A schedule that must NOT run (retired) is switched off. One that should run but was switched off by a person is LEFT off (ADR-0017: "pause in the Windmill UI" must survive an update)
+  // and listed at the end so it is never silent — `--enable-all` turns every schedule that should run back on.
+  if (Boolean(current.enabled) === enabled) return;
+  if (enabled && !enableAll) {
+    leftOff.push(schedulePath);
+    return;
   }
+  await call('POST', `/w/${WORKSPACE}/schedules/setenabled/${schedulePath}`, { token, body: { enabled } });
+  report(`${enabled ? 'Enabled' : 'Switched off'} the schedule of ${schedulePath}`);
 }
 
 async function main() {
@@ -189,18 +194,24 @@ async function main() {
   const fsPipelineInstalled = existsSync(FS_PIPELINE_ENV);
   if (!fsPipelineInstalled) console.log('   - skipping the FoodStory pipeline job (fs-pipeline/.env not found: install the FoodStory pipeline bundle, then run this command again)');
   const wanted = desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
+  const enableAll = process.argv.includes('--enable-all');
+  const leftOff = [];
   for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
     const scriptPath = `u/${who}/${job.name}`;
     await ensureScript(token, scriptPath, job, report);
     // the first schedule of a job keeps the script's own path; the others get `<script path>_<suffix>`
     for (const d of wanted.filter((x) => x.job === job)) {
-      await ensureSchedule(token, d.suffix === undefined ? scriptPath : `${scriptPath}_${d.suffix}`, scriptPath, d.cron, d.summary, who, d.enabled, d.create, report);
+      await ensureSchedule(token, d.suffix === undefined ? scriptPath : `${scriptPath}_${d.suffix}`, scriptPath, d.cron, d.summary, who, d.enabled, d.create, report, { enableAll, leftOff });
     }
   }
   console.log(changes.length === 0 ? '   ✔ Nothing changed — everything is already set up' : `   Changed ${changes.length} thing(s)`);
   console.log(`   see the run history at ${BASE}/runs (log in as ${ADMIN_EMAIL})`);
   console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
-  console.log('   To pause a round, disable its schedule in the Windmill UI (there is no switch in exporter/.env any more)');
+  console.log('   To pause a round, disable its schedule in the Windmill UI (there is no switch in exporter/.env) — setup leaves a schedule that a person switched off as it is');
+  if (leftOff.length > 0) {
+    console.log(`   ⚠ Left switched off as found (${leftOff.length}): ${leftOff.join(', ')}`);
+    console.log('     These do NOT run. If that is not what you want: node windmill/setup.mjs --enable-all');
+  }
 }
 
 try {

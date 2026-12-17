@@ -117,15 +117,21 @@ api GET /w/admins/scripts/get/p/u/$WHO/pms_export_round | node -e '
   const s = JSON.parse(require("fs").readFileSync(0)); if (!s.content.endsWith("# changed\n")) process.exit(1)
 ' && pass "the script edited in the repo is deployed as a new version" || fail "no new version was deployed"
 
-echo "== Self-repair: a schedule was disabled + the administrator added another tag to the worker -> a re-run must re-enable the schedule and not remove the added tag"
+echo "== A schedule a person switched off stays off after an update (ADR-0017) and is listed, --enable-all turns it back on · the tag the administrator added to the worker is kept"
 api POST "/w/admins/schedules/setenabled/u/$WHO/pms_export_round_r12" '{"enabled":false}' >/dev/null
 api POST /configs/update/worker__custom '{"worker_tags":["chromium","extra-tag"]}' >/dev/null
-node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "repair setup run exit $?"
-api GET "/w/admins/schedules/get/u/$WHO/pms_export_round_r12" | node -e 'if (JSON.parse(require("fs").readFileSync(0)).enabled !== true) process.exit(1)' \
-  && pass "the disabled schedule was re-enabled" || fail "the schedule is still disabled"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/leftoff.out" >/dev/null || fail "setup run with a paused schedule exit $?"
+api GET "/w/admins/schedules/get/u/$WHO/pms_export_round_r12" | node -e 'if (JSON.parse(require("fs").readFileSync(0)).enabled !== false) process.exit(1)' \
+  && pass "the schedule that a person switched off was left off" || fail "setup switched a paused schedule back on"
+grep -q "Left switched off as found (1): u/$WHO/pms_export_round_r12" "$WORK/leftoff.out" && grep -q "enable-all" "$WORK/leftoff.out" \
+  && pass "setup lists the schedule it left off and says how to turn it on" || fail "the paused schedule was not listed"
 api GET /configs/get/worker__custom | node -e '
   const t = JSON.parse(require("fs").readFileSync(0)).worker_tags; if (!(t.includes("chromium") && t.includes("extra-tag"))) process.exit(1)
 ' && pass "the tag the administrator added is still there" || fail "the added tag is gone"
+node "$WM/setup.mjs" --base "$BASE" --enable-all >/dev/null || fail "setup --enable-all exit $?"
+api GET "/w/admins/schedules/get/u/$WHO/pms_export_round_r12" | node -e 'if (JSON.parse(require("fs").readFileSync(0)).enabled !== true) process.exit(1)' \
+  && pass "--enable-all switched the paused schedule back on" || fail "--enable-all did not switch it on"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/after-enable.out" >/dev/null; ! grep -q "Left switched off" "$WORK/after-enable.out" && pass "nothing is listed as left off afterwards" || fail "still listed as left off"
 
 echo "== Retired schedules that already exist on a machine (created by an older setup) are switched off, not deleted, and not re-created"
 api POST /w/admins/schedules/create "{\"path\":\"u/$WHO/pms_export_daily\",\"schedule\":\"0 0 12 * * *\",\"timezone\":\"Asia/Bangkok\",\"script_path\":\"u/$WHO/pms_export_daily\",\"is_flow\":false,\"args\":{},\"enabled\":true,\"summary\":\"[Exporter] HotelTime (12.00) Daily\"}" >/dev/null
