@@ -24,8 +24,8 @@ import { loginFailureReason } from '../../core/failure-kind.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { EMPTY_RANGES_CAP, exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type SkippedReport } from '../../core/run-record.ts';
 import {
-  PlanError, type RoundHour, type RoundPlan, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, SNAPSHOT_SLOTS, SLOT_WINDOW, daysToRead, isSnapshotSlot, periodCloseId, failingCloseWarning, planBaselineRun, planDailyRun, planSnapshotSlot, refreshId, planDateRun, planWarnings,
-  slotRefreshId, storeStateFrom, withLookahead, type WorkPlan,
+  PlanError, type RoundHour, type RoundPlan, gateRound, isRoundHour, parseRoundId, planRound, redoId, roundId, ROUND_HOURS, ROUND_WINDOW, daysToRead, periodCloseId, failingCloseWarning, planBaselineRun, planDailyRun, refreshId, planDateRun, planWarnings,
+  storeStateFrom, withLookahead, roundItems, DEFAULT_ROUNDS, type WorkPlan,
 } from '../../core/run-planner.ts';
 import { createRedactor, redactError, type Redactor } from '../../core/redact.ts';
 import { verifyMerged, type ChunkVerdict } from '../../core/verify.ts';
@@ -68,11 +68,6 @@ export type ExportOptions = {
   /** หน่วงทุก action (ms) ให้คนดูทันตอน --headful · undefined = ใช้ค่าจาก .env */
   readonly slowMoMs: number | undefined;
   readonly json: boolean;
-  /**
-   * `--snapshot-slot 06|23`: an extra snapshot-only round (ADR-0013) — takes the snapshot reports again and nothing else (no per-day reports, no back-fill,
-   * no period-close); cannot be combined with any other mode. Optional so existing callers need not set it.
-   */
-  readonly snapshotSlot?: string | undefined;
   /** `--round HH`: one extraction round (ADR-0014) — snapshot set + today's per-day + redo of yesterday at 08/12 + capped catch-up · cannot be combined with other modes */
   readonly round?: string | undefined;
   /** `--round`: เรียกเมื่อรอบนี้ได้ทำงานจริง (ไม่ใช่ออกเพราะปิด/นอกหน้าต่าง/ไม่มีงาน) — ผู้เรียกใช้ตัดสินว่าจะส่งสรุป Discord ไหม */
@@ -777,103 +772,12 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
 }
 
 /**
- * Extra snapshot round (ADR-0013): `export --snapshot-slot 06|23`. Takes the snapshot reports again into today's folder and records each result under its own id
- * `<report>@refresh-<HH>`; never plans per-day reports, back-fill or period-close, never moves `daily/latest`, and never touches the normal snapshot's status — so the
- * noon round and the 18:30 deadline logic see exactly what they saw before. Does nothing (no browser, no credentials) when the slot is switched off in
- * `HOTELTIME_SNAPSHOT_SLOTS`, when it is outside the slot's Thai-time window, or when every report of the slot is already done (that is what the second cron 30 minutes later hits).
- */
-async function runSnapshotSlot(opts: ExportOptions, cfg: Config, requested: readonly Report[], many: boolean): Promise<number> {
-  const slot = opts.snapshotSlot!;
-  if (!isSnapshotSlot(slot)) {
-    throw new ConfigError(`--snapshot-slot must be one of ${SNAPSHOT_SLOTS.join(', ')} — got ${JSON.stringify(slot)}`);
-  }
-  if (!many) {
-    const report = requested[0]!;
-    if (toPlanned(report).family !== 'picture') throw new ConfigError(`--snapshot-slot takes snapshot reports only — "${report.id}" is a per-day report`);
-  }
-  const nothing = (code: string, text: string): number => {
-    if (opts.json) {
-      console.log(JSON.stringify({ ok: true, code, text, warnings: [], reports: [], failed: [], skipped: [], totalRows: 0, outDirs: [] }, null, 2));
-    } else {
-      console.log(`${chalk.green('✔')} ${text}`);
-    }
-    return 0;
-  };
-  if (!cfg.snapshotSlots.includes(slot)) {
-    return nothing('slot_disabled', `snapshot slot ${slot} is switched off — add ${slot} to HOTELTIME_SNAPSHOT_SLOTS in exporter/.env to enable it`);
-  }
-  const now = new Date();
-  const today = formatISO(thaiToday(now));
-  const date = parseISODate(today)!;
-  const outDir = dailyFolder(cfg.dataDir, 'hoteltime', { from: date, to: date });
-  const warnings: string[] = [];
-  const catalog = plannedOutsideRounds();
-  let state = storeStateFrom([], catalog);
-  try {
-    const record = await readRunRecord(outDir);
-    if (record !== null) state = storeStateFrom([{ day: today, record }], catalog);
-  } catch (err) {
-    // an unreadable _run.json must not stop the round — the files already there stay (ADR-0005) and this round simply plans every report again
-    warnings.push(`could not read the _run.json of ${today} (${(err as Error).message.split('\n')[0]}) — treating the slot as not taken yet`);
-  }
-  if (!opts.json) for (const w of warnings) console.error(chalk.yellow(`⚠ ${w}`));
-  const plan = planSnapshotSlot({
-    now,
-    reports: plannedOutsideRounds(requested),
-    state,
-    slot,
-    ...(cfg.snapshotSlotReports !== null ? { only: cfg.snapshotSlotReports } : {}),
-  });
-  if (!plan.inWindow) {
-    const w = SLOT_WINDOW[slot];
-    return nothing('slot_window_passed', `snapshot slot ${slot} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done`);
-  }
-  if (plan.items.length === 0) {
-    return nothing('nothing_to_do', `snapshot slot ${slot} of ${today}: nothing left to take — every report is done`);
-  }
-
-  const unreachable = await unreachableDetail(cfg);
-  if (unreachable !== null) {
-    const { result, outcomes, outDirs } = await recordUnreachable({
-      folderOf: () => outDir, days: [{ day: today, recordIds: plan.items.map((i) => slotRefreshId(i.report, slot)) }], detail: unreachable, warnings,
-    });
-    return finish(opts, plan.items.length > 1, result, [], outcomes, { outDirs }, warnings);
-  }
-
-  const ctx = runContext(opts, cfg);
-  const startedAt = new Date();
-  if (!opts.json) console.log(`${chalk.dim('Result of this round')}  ${path.relative(cfg.projectRoot, outDir)}/  ${chalk.dim(`(snapshot slot ${slot}, ${plan.items.length} reports)`)}\n`);
-  const result = await runReports(
-    ctx, outDir,
-    plan.items.map((i) => ({ report: REPORT_BY_ID.get(i.report)!, job: oneDayJob(date, 'daily'), recordId: slotRefreshId(i.report, slot) })),
-    plan.items.length > 1,
-    { first: 0, total: plan.items.length },
-  );
-  const outcomes = outcomesOf(result);
-  // no `latest`: a slot-only folder must not become `daily/latest` (at 06:00 it would hold no normal snapshot yet)
-  await recordRun(outDir, { site: 'hoteltime', kind: 'daily', dataThrough: today, startedAt, finishedAt: new Date(), outcomes });
-  return finish(opts, plan.items.length > 1, result, [], outcomes, { outDirs: [outDir] }, warnings);
-}
-
-/**
  * **รอบดึง** (ADR-0014): `export --report all --round HH` — ทำตาม `planRound`: snapshot ครบชุด + per-day ของวันนี้ทุกรอบ, รอบ 08/12 ดึงซ้ำของเมื่อวาน, เก็บตกวันที่ขาด ·
  * ผลของแต่ละรอบบันทึกใต้ id `<รายงาน>@round-<HH>` (เก็บตกใช้ id ปกติ) · per-day ของวัน D ลงโฟลเดอร์ D เสมอ (ADR-0005) snapshot ลงโฟลเดอร์ของวันนี้ ·
  * ไบต์ต่างแทนชื่อเดิม = ฉบับเก่าไป `_superseded/` · ไบต์เหมือนเดิมไม่สร้างงานซ้ำ (ticket 01) · `daily/latest` ขยับทุกรอบที่เขียนไฟล์ลงโฟลเดอร์วันนี้
  * · ออกทันทีโดยไม่ login ถ้ารอบไม่ได้เปิดใน `HOTELTIME_ROUNDS` หรือนอกหน้าต่างเวลา หรือไม่มีงาน
  */
-/**
- * The jobs of one extraction round, in the order they run (period-close first: it cannot be redone later, today's snapshots are taken again by the next round) — each with the id its result is recorded under. A period-close item records under
- * `<report>@period-close` and carries the `periodClose` flag (the job then asks for the last day of the closed period and the file is named for it).
- */
-export function roundItems(plan: RoundPlan, round: RoundHour): { report: string; day: string; recordId: string; periodClose?: true }[] {
-  return [
-    ...plan.periodCloses.map((i) => ({ ...i, recordId: periodCloseId(i.report), periodClose: true as const })),
-    ...plan.catchUp.map((i) => ({ ...i, recordId: i.report })),
-    ...plan.redoYesterday.map((i) => ({ ...i, recordId: redoId(i.report, round) })),
-    ...plan.today.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
-    ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
-  ];
-}
+export { roundItems };
 
 async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promise<number> {
   const round = opts.round!;
@@ -893,8 +797,8 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
     return 0;
   };
   const now = new Date();
-  const gate = manual === undefined ? gateRound({ now, round, enabled: cfg.rounds }) : { run: true, reason: null };
-  if (gate.reason === 'disabled') return nothing('round_disabled', `round ${round} is switched off — add ${round} to HOTELTIME_ROUNDS in exporter/.env to enable it`);
+  const gate = manual === undefined ? gateRound({ now, round, enabled: DEFAULT_ROUNDS }) : { run: true, reason: null };
+  if (gate.reason === 'disabled') return nothing('round_disabled', `round ${round} is is not a HotelTime round`);
   if (gate.reason === 'outside_window') {
     const w = ROUND_WINDOW[round];
     return nothing('round_window_passed', `round ${round} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done`);
@@ -915,7 +819,7 @@ async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promis
   }
   // ครั้งแรกของรอบนี้ในวันนี้ = ยังไม่มีผลต่อรอบ (`@round-<HH>`) ในโฟลเดอร์ของวันนี้ก่อนรอบนี้ — retry :30 ไม่ใช่ครั้งแรก (ใช้ตัดสินว่าจะส่งสรุป Discord ซ้ำไหม)
   const firstRun = !Object.keys(folders.find((f) => f.day === today)?.record.reports ?? {}).some((id) => parseRoundId(id)?.round === round);
-  const plan = manual === undefined ? planRound({ now, round, enabled: cfg.rounds, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive }) : null;
+  const plan = manual === undefined ? planRound({ now, round, enabled: DEFAULT_ROUNDS, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive }) : null;
   if (plan !== null) warnings.push(...plan.failingCloses.map(failingCloseWarning));
   if (!opts.json) for (const w of warnings) console.error(chalk.yellow(`⚠ ${w}`));
   const items = plan === null ? [{ report: manual!.id, day: today, recordId: roundId(manual!.id, round) }] : roundItems(plan, round);
@@ -1102,23 +1006,16 @@ export async function runExport(opts: ExportOptions): Promise<number> {
 
     // รายงานสั่งมือเท่านั้น (ไม่อยู่ใน REPORTS) — ใช้ได้แค่ --from/--to/--last-days · โหมดอื่นจะไปค้นหารายงานในทะเบียนแล้วพัง จึงปฏิเสธตรงนี้พร้อมเหตุผล
     if (!many && isManualOnlyReport(opts.reportId)
-      && (opts.round !== undefined || opts.snapshotSlot !== undefined || opts.date !== undefined || opts.daily || opts.baseline || opts.baselineIntervalDays !== undefined)) {
-      throw new ConfigError(`"${opts.reportId}" is a manual-only report — use it with --from/--to (or --last-days) only, not --daily/--round/--snapshot-slot/--date/--baseline`);
+      && (opts.round !== undefined || opts.date !== undefined || opts.daily || opts.baseline || opts.baselineIntervalDays !== undefined)) {
+      throw new ConfigError(`"${opts.reportId}" is a manual-only report — use it with --from/--to (or --last-days) only, not --daily/--round/--date/--baseline`);
     }
 
     if (opts.round !== undefined) {
-      if (opts.snapshotSlot !== undefined || opts.daily || opts.baseline || opts.date !== undefined || opts.from !== undefined || opts.to !== undefined
+      if (opts.daily || opts.baseline || opts.date !== undefined || opts.from !== undefined || opts.to !== undefined
         || opts.lastDays !== undefined || opts.baselineIntervalDays !== undefined) {
-        throw new ConfigError('--round cannot be combined with --snapshot-slot/--daily/--date/--from/--to/--last-days/--baseline — it is its own extraction round');
+        throw new ConfigError('--round cannot be combined with --daily/--date/--from/--to/--last-days/--baseline — it is its own extraction round');
       }
       return await runRound(opts, cfg, many);
-    }
-    if (opts.snapshotSlot !== undefined) {
-      if (opts.daily || opts.baseline || opts.date !== undefined || opts.from !== undefined || opts.to !== undefined || opts.lastDays !== undefined
-        || opts.baselineIntervalDays !== undefined) {
-        throw new ConfigError('--snapshot-slot cannot be combined with --daily/--date/--from/--to/--last-days/--baseline — it is its own snapshot-only round');
-      }
-      return await runSnapshotSlot(opts, cfg, many ? REPORTS : [requireReport(opts.reportId)], many);
     }
     if (opts.date !== undefined) {
       if (opts.daily || opts.baseline || opts.from !== undefined || opts.to !== undefined || opts.lastDays !== undefined

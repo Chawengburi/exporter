@@ -301,7 +301,8 @@ export async function triggerReservationExcelDownloadAndCapture(
     .locator('.reservation-report__download-dropdown li, .reservation-report__download-dropdown .el-dropdown-menu__item')
     .filter({ hasText: 'Excel' })
     .first();
-  const emptyToast = page.locator('.el-message', { hasText: EMPTY_TOAST_TEXT });
+  // `.first()`: the site can stack the same toast twice (a repeated click, or an earlier toast still fading) — a locator that matches two elements makes waitFor throw a strict-mode violation (2026-12-17)
+  const emptyToast = page.locator('.el-message', { hasText: EMPTY_TOAST_TEXT }).first();
 
   const [outcome] = await Promise.all([
     Promise.race([

@@ -66,12 +66,8 @@ program
     false,
   )
   .option(
-    '--snapshot-slot <HH>',
-    'hoteltime: extra snapshot-only round at 06 or 23 Thai time (ADR-0013) — takes the snapshot reports again, no per-day reports, no back-fill · needs the slot in HOTELTIME_SNAPSHOT_SLOTS (exporter/.env), otherwise it does nothing · cannot be combined with other modes',
-  )
-  .option(
     '--round <HH>',
-    'hoteltime: one extraction round (ADR-0014) at 04, 08, 12, 16, 20 or 23 Thai time — snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all and the round in HOTELTIME_ROUNDS (exporter/.env, default 08,12,16,20,23), otherwise it does nothing · cannot be combined with other modes',
+    'one extraction round (ADR-0014/0017) — hoteltime: 04, 08, 12, 16, 20 or 23 · foodstory: 08, 12, 16, 20 or 23 (Thai time) — snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
   )
   .option(
     '--date <YYYY-MM-DD>',
@@ -96,7 +92,7 @@ program
   .option('--json', 'print the result as JSON', false)
   .action(async (opts: {
     site: string; report: string; from?: string; to?: string; lastDays?: string;
-    daily: boolean; snapshotSlot?: string; round?: string; date?: string; overlapDays?: string; retryFailed?: boolean; baseline: boolean; baselineIntervalDays?: string;
+    daily: boolean; round?: string; date?: string; overlapDays?: string; retryFailed?: boolean; baseline: boolean; baselineIntervalDays?: string;
     format?: string; headful: boolean; slowMo?: string; json: boolean;
   }) => {
     if (opts.format !== undefined) {
@@ -124,13 +120,8 @@ program
     if (opts.site === 'foodstory') {
       // FoodStory มีรอบรายเดือน (ค่าเริ่มต้น / --from --to) กับรอบรายวัน --daily (ใบ 06: เมื่อวาน + รอบเก็บตก + รายงาน snapshot) — ไม่มี baseline/format/
       // เก็บตก · ปฏิเสธตรง ๆ แทนที่จะเงียบ ๆ เพิกเฉย flag ที่ผู้ใช้ตั้งใจส่งมา
-      if (opts.round !== undefined) {
-        console.error('--round is HotelTime only (FoodStory has no extraction rounds yet)');
-        process.exitCode = 1;
-        return;
-      }
-      if (opts.snapshotSlot !== undefined) {
-        console.error('--snapshot-slot is HotelTime only (FoodStory has no extra snapshot rounds)');
+      if (opts.round !== undefined && (opts.daily || opts.from !== undefined || opts.to !== undefined || opts.report !== 'all')) {
+        console.error('--round of foodstory is the whole extraction round: use `--report all --round HH` alone (not with --daily, --from/--to or a single report)');
         process.exitCode = 1;
         return;
       }
@@ -148,6 +139,7 @@ program
         process.exitCode = 1;
         return;
       }
+      let fsRoundResult: { firstRun: boolean; total: number; failed: number } | null = null;
       process.exitCode = await runFoodStoryExport({
         reportId: opts.report,
         from: opts.from,
@@ -156,8 +148,19 @@ program
         slowMoMs: slowMo,
         json: opts.json,
         daily: opts.daily,
+        ...(opts.round !== undefined ? { round: opts.round, onRoundDone: (r: { firstRun: boolean; total: number; failed: number }) => { fsRoundResult = r; } } : {}),
       });
       if (opts.daily) await notifyAfterDaily('foodstory-daily', opts.json);
+      // extraction round (ADR-0017): same Discord rules as HotelTime — one alert when every report of the round failed, the daily summary only from rounds 12 and 23 and only when the round really worked
+      if (opts.round !== undefined) {
+        const { describeNotify, notifyRound } = await import('./notify.ts');
+        const line = describeNotify(await notifyRound({ slot: opts.round, site: 'foodstory' }));
+        if (opts.json) console.error(line);
+        else console.log(line);
+        if (fsRoundResult !== null && shouldSendRoundSummary({ round: opts.round, ...(fsRoundResult as { firstRun: boolean; total: number; failed: number }) })) {
+          await notifyAfterDaily('foodstory-round', opts.json, `FoodStory round ${opts.round}:00`);
+        }
+      }
       return;
     }
 
@@ -174,7 +177,6 @@ program
       lastDays,
       daily: opts.daily,
       date: opts.date,
-      snapshotSlot: opts.snapshotSlot,
       round: opts.round,
       onRoundDone: (r) => {
         roundResult = r;
@@ -186,7 +188,7 @@ program
       json: opts.json,
     });
     // --date (สั่งเองวันเดียว) ไม่แจ้ง — คนสั่งเห็นผลบนจออยู่แล้ว
-    if (opts.daily && opts.date === undefined && opts.snapshotSlot === undefined) await notifyAfterDaily('hoteltime-daily', opts.json);
+    if (opts.daily && opts.date === undefined) await notifyAfterDaily('hoteltime-daily', opts.json);
     // extra snapshot round: alert only when every report of the round failed — no summary, no status evaluation (ADR-0013)
     // extraction round (ADR-0014): same rule — one alert only when every report of the round failed
     // เฉพาะรอบเต็ม (`--report all`): การสั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015) ไม่เพิ่มการแจ้งใหม่ — คนสั่งเห็นผลบนจออยู่แล้ว และ "ทุกรายงานล้ม" ของใบเดียวไม่ใช่รอบล้มทั้งชุด
@@ -198,18 +200,12 @@ program
       // the daily summary comes from rounds 12 and 23 only, and only when the round really did work (not switched off / out of window / nothing left — e.g. the :30 retry)
       if (roundResult !== null && shouldSendRoundSummary({ round: opts.round, ...(roundResult as { firstRun: boolean; total: number; failed: number }) })) await notifyAfterDaily('hoteltime-round', opts.json, `HotelTime round ${opts.round}:00`);
     }
-    if (opts.snapshotSlot !== undefined) {
-      const { describeNotify, notifySnapshotSlot } = await import('./notify.ts');
-      const line = describeNotify(await notifySnapshotSlot({ slot: opts.snapshotSlot }));
-      if (opts.json) console.error(line);
-      else console.log(line);
-    }
   });
 
 /**
  * แจ้งผลผ่าน Discord หลังรอบรายวัน (ใบ 08) · ระยะเวลาในข้อความ = เวลาตั้งแต่โปรเซสเริ่ม (หนึ่งโปรเซสต่อหนึ่งรอบ) — ไม่เปลี่ยน exit code ของรอบไม่ว่าส่งได้หรือไม่ · โหมด --json พิมพ์ลง stderr (stdout เป็น JSON ของรอบ)
  */
-async function notifyAfterDaily(trigger: 'hoteltime-daily' | 'hoteltime-round' | 'foodstory-daily', json: boolean, label?: string): Promise<void> {
+async function notifyAfterDaily(trigger: 'hoteltime-daily' | 'hoteltime-round' | 'foodstory-daily' | 'foodstory-round', json: boolean, label?: string): Promise<void> {
   const { describeNotify, notifyCaptchaBalance, notifyDiscord } = await import('./notify.ts');
   const line = describeNotify(await notifyDiscord({ trigger, durationMs: Math.round(performance.now()), ...(label !== undefined ? { label } : {}) }));
   if (json) console.error(line);

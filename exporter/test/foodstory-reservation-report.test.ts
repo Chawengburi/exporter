@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clickLinkEvenIfCovered, endDayPanel, monthDiff, SIDEBAR_LINK_SELECTOR, startDayPanel } from '../src/sites/foodstory/reservation-report.ts';
+import { clickLinkEvenIfCovered, endDayPanel, monthDiff, SIDEBAR_LINK_SELECTOR, startDayPanel, triggerReservationExcelDownloadAndCapture } from '../src/sites/foodstory/reservation-report.ts';
 
 test('เดือน/ปีเดียวกัน = 0', () => {
   assert.equal(monthDiff({ year: 2026, month: 9 }, { year: 2026, month: 9 }), 0);
@@ -76,4 +76,31 @@ test('🔴 SIDEBAR_LINK_SELECTOR picks the report link, not the promo item that 
     assert.equal(await found.count(), 1);
     assert.equal((await found.first().textContent())?.trim(), 'การจองโต๊ะ');
   } finally { await browser.close(); }
+});
+
+// 2026-12-17: an empty reservation report showed the "nothing to export" toast TWICE; the toast locator matched two elements and waitFor threw a strict-mode violation (the report failed instead of reading as empty)
+function fakePageWithToasts(toastCount: number) {
+  const click = async () => {};
+  const toast = {
+    count: toastCount,
+    first() { return { waitFor: async () => {} }; },
+    waitFor: async () => { if (toastCount > 1) throw new Error("locator.waitFor: Error: strict mode violation: locator('.el-message') resolved to 2 elements"); },
+  };
+  const item = { filter: () => ({ first: () => ({ click }) }) };
+  const page = {
+    locator: (sel: string) => (sel.startsWith('.el-message') ? toast : sel.includes('download-btn') ? { click } : item),
+    waitForTimeout: async () => {},
+    waitForEvent: () => new Promise(() => {}), // no download ever comes when there is no data
+  };
+  return page;
+}
+
+test('🔴 empty report with the toast shown twice reads as empty, not as a failure', async () => {
+  const r = await triggerReservationExcelDownloadAndCapture(fakePageWithToasts(2) as never, '/tmp', 'x.xlsx');
+  assert.deepEqual(r, { status: 'empty' });
+});
+
+test('empty report with a single toast still reads as empty', async () => {
+  const r = await triggerReservationExcelDownloadAndCapture(fakePageWithToasts(1) as never, '/tmp', 'x.xlsx');
+  assert.deepEqual(r, { status: 'empty' });
 });

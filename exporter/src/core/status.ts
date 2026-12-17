@@ -6,7 +6,7 @@ import { parse as parseDotenv } from 'dotenv';
 import { addDaysISO, formatISO, utcDate } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import {
-  CATCH_UP_CAP_DAYS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, parseRounds, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
+  CATCH_UP_CAP_DAYS, DEFAULT_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
 import { reasonLine } from './redact.ts';
@@ -23,15 +23,17 @@ import type { UploadBacklogView } from './uploader.ts';
  * (สถานะเดียวกับที่ตัววางแผนใช้ตัดสินว่าต้องดึงอะไร — `storeStateFrom`) · รายงาน snapshot ที่ถ่ายในวันนั้น · snapshot ปิดงวดแยกเป็นเรื่องของงวด
  *
  * กติกา:
- * - Site ที่รันเองตามเวลา (Windmill 12:00 + เก็บตก 15:00/18:00 — HotelTime เสมอ, FoodStory เมื่อเครื่องมีคีย์ 2captcha): เมื่อวานยังไม่ได้ดึงหลัง
- *   15:00 / ล้มหลัง 18:30 = ปัญหา (ก่อนนั้น = รอ) · วันก่อนหน้าที่ขาด/ล้ม = ปัญหา (รอบไหนก็เติมเองได้ — ยังขาดแปลว่ารอบไม่ได้รันหรือล้มซ้ำ) ·
- *   รายงาน snapshot ของวันนี้เหมือนเมื่อวาน
- * - FoodStory คนกด (เครื่องที่ไม่มีคีย์ 2captcha): ยังไม่ได้ดึง / รายงาน snapshot ของวันนี้ยังไม่ได้ถ่าย = สิ่งที่ต้องทำบรรทัดเดียว "กด" (บอกว่าไม่ได้กด
+ * - Site ที่รันเองตามเวลา (Windmill รอบดึง — HotelTime เสมอ, FoodStory เมื่อเครื่องมีคีย์ 2captcha; ADR-0017): กำหนดตัดสินตาม **รอบ** ไม่ใช่นาฬิกา —
+*   รายการเลยกำหนดเมื่อรอบที่รับผิดชอบจบ (เริ่มรอบ + 50 นาที = รอบ + รอบลองซ้ำ :30) · เมื่อวานยังไม่ได้ดึงหลัง 08:50 = ปัญหา (ก่อนนั้น = รอรอบ 08) ·
+*   ล้มบางใบ = ข้อมูลเฉย ๆ (รอบ 12 ลองซ้ำ) จนถึง 12:50 แล้วเป็นปัญหา · วันก่อนหน้าที่ขาด/ล้ม = ปัญหา (รอบถัดไปเติมเอง) ·
+*   snapshot ของวันนี้: ขาด/ล้มรอบเดียว = ข้อมูลเฉย ๆ ตราบที่ยังมีรอบเหลือ · สองรอบที่จบแล้วติดกัน = ปัญหา · หลังรอบสุดท้ายจบ (23:50) = หายถาวร ·
+*   รอบ 04:00 ของ HotelTime (รอบทดลอง) ไม่นับเป็นรอบที่ "รับผิดชอบ" รายการใดจนกว่าเจ้าของจะตัดสิน
+* - FoodStory คนกด (เครื่องที่ไม่มีคีย์ 2captcha): ยังไม่ได้ดึง / รายงาน snapshot ของวันนี้ยังไม่ได้ถ่าย = สิ่งที่ต้องทำบรรทัดเดียว "กด" (บอกว่าไม่ได้กด
  *   มากี่วัน) · ล้ม = ปัญหา
  * - รายงาน snapshot ของวันที่ผ่านไปแล้วที่หาย = บอกว่าหายถาวร เติมไม่ได้ (ไม่ใช่ปัญหา — ไม่มีอะไรให้ทำ · user story 30)
  * - วันก่อน **วันเริ่มใช้งาน** (หรือก่อนวันแรกที่มีผลแบบใหม่ ถ้ายังไม่ได้ตั้ง) ไม่นับว่าขาด · โฟลเดอร์ของรอบรูปแบบเดิมแสดงเป็นประวัติ
  * - วันขาดเกินที่รอบเดียวเติมได้ / ยังไม่ตั้ง (หรือตั้งผิด) วันเริ่มใช้งาน / ยังไม่ตั้ง URL ของ webhook = สิ่งที่ต้องทำ · `_run.json` อ่านไม่ได้ = ปัญหาเสมอ
- * - snapshot ปิดงวด: แบบเดียวกับรายงานตามวัน (HotelTime รอถึง 18:30 ของวันแรกของงวดถัดไป) · พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" (เจ้าของเลือก 2026-10-14)
+ * - snapshot ปิดงวด: ตามรอบ (รอรอบแรกหลัง 04 ของวันแรกของงวดถัดไป ถ้ายังไม่มีรอบไหนลอง) · พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" (เจ้าของเลือก 2026-10-14)
  * - FoodStory รายเดือนของเดือนที่แล้ว: ยังไม่มีหลังวันที่ 5 = สิ่งที่ต้องทำ · มีใบที่ไม่เคยผ่านเลย = ปัญหา
  *
  * `--json` = `StatusReport` ทั้งก้อน — `sites` (ทุกวัน/ทุกงวดมี `level` + `note` ตามกติกาข้างบน) คือโครงสร้างที่ใบ 08 ใช้สร้างข้อความ Discord
@@ -52,7 +54,6 @@ const WEBHOOK_ENV: Readonly<Record<WebhookChannel, string>> = { export: WEBHOOK_
  * ไม่มี = พนักงานกด (exporter-foodstory-scheduled-daily ใบ 01) · ความลับ: status ดูแค่ว่ามีหรือไม่ ไม่เคยอ่านค่าออกมาใช้
  */
 export const TWOCAPTCHA_KEY_ENV = 'TWOCAPTCHA_API_KEY';
-export const ROUNDS_ENV = 'HOTELTIME_ROUNDS';
 
 export type FailedReport = { readonly report: string; readonly error: string; readonly errorKind?: ErrorKind };
 /** `running` = มีโฟลเดอร์แต่ยังไม่มี `_run.json` (กำลังรัน หรือรอบนั้นตายกลางทาง) · `unreadable` = `_run.json` เสีย/ผิดรูป */
@@ -115,6 +116,8 @@ export type PictureView = {
   readonly roundsMissed?: readonly RoundHour[];
   /** ids (base, no round suffix) of the failed snapshots known to be re-pullable (see {@link RE_PULLABLE_SNAPSHOTS}) — a later pull can still produce those figures (the picture of that moment is what is lost) */
   readonly rePullableFailed?: readonly string[];
+  /** today, rounds mode: the most rounds in a row (counted back from the latest settled round) in which one snapshot report failed or was not taken — 2 or more = a problem */
+  readonly staleRounds?: number;
 };
 /** หนึ่งวันในช่วงที่ดู · `perDay` null = ยังไม่ถึงกำหนด / ก่อนวันเริ่ม · `legacy` = มีแต่ผลของรอบรูปแบบเดิม (ประวัติ) */
 export type DayView = Judged & {
@@ -188,15 +191,19 @@ export type StatusReport = {
 };
 
 const WINDMILL_RUNS = 'http://localhost:8000/runs';
-// เวลาของ Site ที่รันเองตามเวลา (HotelTime เสมอ, FoodStory เมื่อมีคีย์ — schedule เดียวกันใน windmill/setup.mjs)
-const SCHEDULED_NOON_DEADLINE_MIN = 15 * 60; // รอบเที่ยงใช้ไม่ถึง 15 นาที (เพดาน 3 วัน) — 15:00 แล้วยังไม่มี = รอบเที่ยงไม่ได้รัน
-/** รอบเก็บตกสุดท้าย 18:00 — หลัง 18:30 ยังล้ม = ปัญหา · การแจ้ง Discord ของรอบที่จบหลัง 18:00 ประเมินที่เวลานี้ (notify.ts) */
-export const SCHEDULED_CATCHUP_DONE_MIN = 18 * 60 + 30;
-const SCHEDULE = '12:00 · catch-up 15:00/18:00';
-const SCHEDULED_TITLE = `(runs by itself every day ${SCHEDULE})`;
-/** HotelTime title: in rounds mode (ADR-0014) it runs in the enabled rounds, not once a day at noon — the noon schedule is only the legacy regime (`HOTELTIME_ROUNDS=off`) */
-const hoteltimeTitle = (rounds: readonly RoundHour[] | undefined): string =>
-  rounds !== undefined && rounds.length > 0 ? `(runs by itself in rounds ${rounds.join(' · ')})` : SCHEDULED_TITLE;
+/**
+ * Deadlines follow the ROUNDS, not the clock (ADR-0017): something is overdue when the round that should have taken it has finished — its start plus this many minutes
+ * (the run itself, then the :30 retry in windmill/plan.mjs).
+ */
+export const ROUND_SETTLED_AFTER_MIN = 50;
+export const roundSettledMin = (h: RoundHour): number => ROUND_WINDOW[h].from * 60 + ROUND_SETTLED_AFTER_MIN;
+/** The first round that must have fetched yesterday's per-day reports (both Sites: 08:00; 12:00 is the confirming one) */
+const FIRST_DUE_ROUND: RoundHour = '08';
+const CONFIRMING_ROUND: RoundHour = '12';
+/** The 04:00 round of HotelTime is a trial (4h-rounds ticket 11, night audit): no result is ever judged late because of it — until the owner decides */
+const responsibleRounds = (rounds: readonly RoundHour[] | undefined): readonly RoundHour[] => (rounds ?? DEFAULT_ROUNDS).filter((h) => h !== '04');
+/** Title: both Sites run in rounds */
+const hoteltimeTitle = (rounds: readonly RoundHour[]): string => `(runs by itself in rounds ${rounds.join(' · ')})`;
 const RETRY_BY_HAND = 'double-click again; if it still fails, tell the administrator';
 const MONTHLY_DUE_DAY = 5;
 const NAMES_SHOWN = 6;
@@ -222,20 +229,7 @@ export type Mode = 'auto' | 'manual';
 
 // ── ระดับของแต่ละเรื่อง (กติกาที่หัวไฟล์) ──
 
-/**
- * Wording only (levels and their time limits stay as they are): in the rounds regime (ADR-0014) the next thing to wait for is the next enabled round that is yet to
- * START — one whose start hour is still ahead; a round that has started has already run (or is running) and is not "next" — not "the noon round" / "the catch-up
- * rounds 15:00/18:00" of the legacy regime. `rounds` is undefined for the legacy regime and for FoodStory. With no round left today the note says so, it never
- * falls back to the legacy text.
- */
-const nextRound = (rounds: readonly RoundHour[], minutes: number): RoundHour | undefined => rounds.find((h) => ROUND_WINDOW[h].from * 60 > minutes);
-const waitingNote = (rounds: readonly RoundHour[] | undefined, now: Clock, legacy: string): string => {
-  if (rounds === undefined) return legacy;
-  const h = nextRound(rounds, now.minutes);
-  return h === undefined ? 'no more rounds today — the next ones run tomorrow' : `waiting for the ${h}:00 round`;
-};
-
-function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock, rounds?: readonly RoundHour[]): Judged {
+function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock): Judged {
   if (v.failed.length === 0 && v.notFetched.length === 0) return { level: 'ok', note: '' };
   if (mode === 'manual') {
     return v.failed.length > 0
@@ -243,14 +237,14 @@ function perDayLevel(v: PerDayView, day: string, mode: Mode, now: Clock, rounds?
       : { level: 'info', note: 'the next press fills it in' };
   }
   if (day === now.due) {
-    if (v.notFetched.length > 0) {
-      return now.minutes < SCHEDULED_NOON_DEADLINE_MIN
-        ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the noon round (12:00)') }
-        : { level: 'problem', note: rounds === undefined ? `the noon round did not fetch it — see Windmill at ${WINDMILL_RUNS}` : `still not fetched — see Windmill at ${WINDMILL_RUNS}` };
-    }
-    return now.minutes < SCHEDULED_CATCHUP_DONE_MIN
-      ? { level: 'wait', note: waitingNote(rounds, now, 'waiting for the catch-up rounds 15:00/18:00') }
-      : { level: 'problem', note: rounds === undefined ? "still failing after the catch-up rounds — see that day's _summary.txt" : "still failing — see that day's _summary.txt" };
+    // yesterday is due from the 08:00 round (12:00 confirms it) · a due day older than yesterday (HotelTime before 07:00) had both of those rounds long ago
+    const firstOver = day < addDaysISO(now.today, -1) || now.minutes >= roundSettledMin(FIRST_DUE_ROUND);
+    if (!firstOver) return { level: 'wait', note: `waiting for the ${FIRST_DUE_ROUND}:00 round` };
+    if (v.notFetched.length > 0) return { level: 'problem', note: `still not fetched after the ${FIRST_DUE_ROUND}:00 round — see Windmill at ${WINDMILL_RUNS}` };
+    const confirmOver = day < addDaysISO(now.today, -1) || now.minutes >= roundSettledMin(CONFIRMING_ROUND);
+    return confirmOver
+      ? { level: 'problem', note: "still failing after the confirming round — see that day's _summary.txt" }
+      : { level: 'info', note: `the ${CONFIRMING_ROUND}:00 round tries again` };
   }
   return v.notFetched.length > 0
     ? { level: 'problem', note: `the next round fills it in by itself (up to ${CATCH_UP_CAP_DAYS} days per round) — if it is still missing, see Windmill at ${WINDMILL_RUNS}` }
@@ -281,9 +275,15 @@ function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock, round
   if (mode === 'manual') {
     return v.failed.length > 0 ? { level: 'problem', note: "double-click again — today's snapshot reports can be taken until the end of the day" } : { level: 'info', note: '' };
   }
-  if (v.missing.length > 0 && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: waitingNote(rounds, now, 'waiting for the noon round (12:00)') };
-  if (v.missing.length === 0 && now.minutes < SCHEDULED_CATCHUP_DONE_MIN) return { level: 'wait', note: waitingNote(rounds, now, 'waiting for the catch-up rounds 15:00/18:00') };
-  return { level: 'problem', note: `lost for good if not taken today — see Windmill at ${WINDMILL_RUNS}` };
+  // today's snapshot reports are taken in every round, so one failed or missing round is not a problem while rounds remain (ADR-0017)
+  const rs = responsibleRounds(rounds);
+  const settled = rs.filter((h) => now.minutes >= roundSettledMin(h));
+  if (settled.length === 0) return { level: 'wait', note: `waiting for the ${rs[0]}:00 round` };
+  if (now.minutes >= roundSettledMin(rs[rs.length - 1]!)) return { level: 'problem', note: `lost for good if not taken today — see Windmill at ${WINDMILL_RUNS}` };
+  const streak = v.staleRounds ?? 0;
+  return streak >= 2
+    ? { level: 'problem', note: `${streak} rounds in a row did not take it — see Windmill at ${WINDMILL_RUNS}` }
+    : { level: 'info', note: 'the next round takes it' };
 }
 
 /**
@@ -293,7 +293,7 @@ function pictureLevel(v: PictureView, day: string, mode: Mode, now: Clock, round
 function missedRoundsLevel(day: string, now: Clock): Judged {
   // ชื่อรอบอยู่ในบรรทัดของวันแล้ว (picturePart) — note บอกแค่ความหมายและทางไปต่อ ไม่เบิ้ลรายชื่อ
   return day >= addDaysISO(now.today, -1)
-    ? { level: 'problem', note: `a round that should have run left no result (it did not run, or died before recording) — see Windmill at ${WINDMILL_RUNS} and HOTELTIME_ROUNDS` }
+    ? { level: 'problem', note: `a round that should have run left no result (it did not run, or died before recording) — see Windmill at ${WINDMILL_RUNS}` }
     : { level: 'info', note: 'a round that left no result cannot be taken again' };
 }
 
@@ -306,7 +306,7 @@ function dayLevel(d: Omit<DayView, keyof Judged>, mode: Mode, now: Clock, rounds
     return { level: 'problem', note: `the round did not finish (no result recorded) — ${mode === 'auto' ? `see Windmill at ${WINDMILL_RUNS}` : 'double-click again'}` };
   }
   const parts = [
-    ...(d.perDay !== null ? [perDayLevel(d.perDay, d.day, mode, now, rounds)] : []),
+    ...(d.perDay !== null ? [perDayLevel(d.perDay, d.day, mode, now)] : []),
     ...(d.pictures !== null ? [pictureLevel(d.pictures, d.day, mode, now, rounds)] : []),
   ];
   const missed = d.pictures?.roundsMissed ?? [];
@@ -333,18 +333,14 @@ export function closeLevel(c: Omit<CloseView, keyof Judged>, mode: Mode, now: Cl
     if (now.today === addDaysISO(c.periodEnd, 1) && untried && now.minutes < ROUND_WINDOW[firstCloseRound].to * 60) return { level: 'wait', note: `waiting for the ${firstCloseRound}:00 round` };
     return { level: 'problem', note: `the extraction rounds retry it by themselves (every round after the first one) until ${c.retryUntil}; after that it is lost for good — if it still fails, see that day's _summary.txt` };
   }
-  if (now.today === addDaysISO(c.periodEnd, 1)) {
-    if (untried && now.minutes < SCHEDULED_NOON_DEADLINE_MIN) return { level: 'wait', note: 'waiting for the noon round (12:00)' };
-    if (now.minutes < SCHEDULED_CATCHUP_DONE_MIN) return { level: 'wait', note: 'waiting for the catch-up rounds 15:00/18:00' };
-  }
-  return { level: 'problem', note: `the daily round retries by itself until ${c.retryUntil}; after that it is lost for good — if it still fails, see that day's _summary.txt` };
+  return { level: 'problem', note: `the rounds retry it by themselves until ${c.retryUntil}; after that it is lost for good — if it still fails, see that day's _summary.txt` };
 }
 
 // ── มุมมองต่อ Site (ข้อมูลล้วน + ระดับ — ใช้ทั้งสรุปบนจอและ JSON ของใบ 08) ──
 
 function siteView(
   site: SiteView['site'], mode: Mode, folders: readonly Folder[], catalog: readonly PlannedReport[], at: Date, now: Clock, windowDays: number,
-  goLive: string | null, rounds?: readonly RoundHour[],
+  goLive: string | null, rounds?: readonly RoundHour[], dueHour?: number,
 ): SiteView {
   const activeRounds = rounds !== undefined && rounds.length > 0 ? [...rounds].sort() : undefined;
   const readable = folders.flatMap((f) => (typeof f.record === 'object' ? [{ day: f.day, record: f.record }] : []));
@@ -435,7 +431,21 @@ function siteView(
         }
         const failedAll = [...s.failed, ...wholeFailed];
         const rePullableFailed = failedAll.map((f) => baseSnapshotId(f.report)).filter((id) => RE_PULLABLE_SNAPSHOTS.has(id));
-        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: failedAll, missing: s.notDone, refreshFailed: partlyFailed, ...(rePullableFailed.length > 0 ? { rePullableFailed } : {}), ...(roundInfo ?? {}) };
+        // today only: for each snapshot report that failed or is missing, how many settled rounds in a row (latest backwards) did not take it · the 04:00 trial round never counts
+        let staleRounds = 0;
+        if (mode === 'auto' && day === now.today) {
+          const settled = responsibleRounds(activeRounds).filter((h) => now.minutes >= roundSettledMin(h));
+          for (const id of new Set([...failedAll.map((f) => baseSnapshotId(f.report)), ...s.notDone])) {
+            let n = 0;
+            for (const h of [...settled].reverse()) {
+              const st = rawState.get(stateKey(roundId(id, h), day));
+              if (st !== undefined && st !== 'failed') break;
+              n++;
+            }
+            staleRounds = Math.max(staleRounds, n);
+          }
+        }
+        pictures = { total: pictureIds.length, taken: s.data + s.empty.length, empty: s.empty, failed: failedAll, missing: s.notDone, refreshFailed: partlyFailed, ...(rePullableFailed.length > 0 ? { rePullableFailed } : {}), ...(staleRounds > 0 ? { staleRounds } : {}), ...(roundInfo ?? {}) };
       }
       const record = recordOf.get(day);
       const legacy = perDay === null && day <= now.due && record !== undefined && Object.keys(record.reports).some((id) => perDayIds.includes(id));
@@ -444,8 +454,8 @@ function siteView(
     if (view !== null) days.push({ ...view, ...dayLevel(view, mode, now, activeRounds) });
   }
 
-  const firstCloseRound = rounds?.filter((h) => h !== '04').sort()[0];
-  const plan = planDailyRun({ now: at, reports: catalog, state: rawState, goLive });
+  const firstCloseRound = mode === 'auto' ? responsibleRounds(activeRounds).slice().sort()[0] : undefined;
+  const plan = planDailyRun({ now: at, reports: catalog, state: rawState, goLive, ...(dueHour !== undefined ? { dueHour } : {}) });
   // an extra snapshot round (ADR-0013) records only `@refresh-<HH>` ids — it must not make a day look like "the noon round ran"
   const slotOnly = (r: { readonly reports: readonly string[] }) => r.reports.length > 0 && r.reports.every((id) => parseRefreshId(id)?.slot != null);
   const lastRunDay = readable.flatMap((f) => f.record.runs.filter((r) => !slotOnly(r)).map((r) => thaiDateOf(r.startedAt) ?? '')).sort().at(-1) || null;
@@ -716,7 +726,7 @@ function scheduledSiteSection(view: SiteView, now: Clock, out: SectionBuilder): 
   if (view.backlogDays > 0) {
     // FoodStory ไม่มี --date (ดึงวันเดียวแยก) — บอกทางเร่งเฉพาะ HotelTime
     out.add('action', `${name} is ${view.backlogDays} days of data behind, more than one round can fill in (${CATCH_UP_CAP_DAYS}) — the next Windmill rounds keep filling it in ` +
-      `(3 rounds a day)${view.site === 'hoteltime' ? '; to go faster, run --date one day at a time' : ''}`,
+      `(${view.site === 'foodstory' ? FOODSTORY_ROUNDS.length : 'every'} rounds a day)${view.site === 'hoteltime' ? '; to go faster, run --date one day at a time' : ''}`,
       `${name} is ${view.backlogDays} days behind, more than one run can catch up (${CATCH_UP_CAP_DAYS}) — the next Windmill runs keep filling it`);
   }
 }
@@ -729,8 +739,8 @@ function loginFailureLine(view: SiteView, out: SectionBuilder): void {
   const detail = f.detail.split('\n')[0] ?? '';
   // คำอังกฤษไป Discord — ไม่ใส่ลิงก์ localhost ของ Windmill (เปิดจากนอกเครื่องไม่ได้ เหมือนคำอังกฤษบรรทัดอื่น)
   const [local, discord] = view.mode === 'auto'
-    ? [`the next round (${SCHEDULE}) retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
-      'the next run (12:00 · catch-up 15:00/18:00) retries by itself — if it keeps failing check Windmill and the 2captcha balance']
+    ? [`the next round retries by itself — if it keeps failing, see Windmill at ${WINDMILL_RUNS} and the 2captcha balance`,
+      'the next round retries by itself — if it keeps failing check Windmill and the 2captcha balance']
     : [RETRY_BY_HAND, 'double-click again — if it keeps failing tell the admin'];
   out.add(f.level, `${name} login failed — ${detail} — ${local}`, `${name} login failed — ${detail} — ${discord}`);
 }
@@ -847,7 +857,10 @@ export function buildStatus(
   const now: Clock = { clock, today: formatISO(thaiToday(at)), due: lastDueDay(at), minutes: clock.hour * 60 + clock.minute };
   const { foodstoryScheduled } = setup;
   const hoteltime = siteView('hoteltime', 'auto', snapshot.hoteltime, setup.catalog.hoteltime, at, now, windowDays, setup.goLive, setup.rounds);
-  const foodstory = siteView('foodstory', foodstoryScheduled ? 'auto' : 'manual', snapshot.foodstoryDaily, setup.catalog.foodstory, at, now, windowDays, setup.goLive);
+  // FoodStory that runs by itself uses the same rounds as HotelTime (ADR-0017) with its own day cut (midnight, so yesterday is due from 00:00) · a machine without the 2captcha key is pressed by hand: no rounds
+  const foodstoryRounds = foodstoryScheduled ? FOODSTORY_ROUNDS : undefined;
+  const foodstoryNow: Clock = foodstoryScheduled ? { ...now, due: lastDueDay(at, FOODSTORY_DUE_HOUR) } : now;
+  const foodstory = siteView('foodstory', foodstoryScheduled ? 'auto' : 'manual', snapshot.foodstoryDaily, setup.catalog.foodstory, at, foodstoryNow, windowDays, setup.goLive, foodstoryRounds, foodstoryScheduled ? FOODSTORY_DUE_HOUR : undefined);
   const problems: string[] = [];
   const actions: string[] = [];
   const notes = { problems: [] as string[], actions: [] as string[] };
@@ -857,8 +870,8 @@ export function buildStatus(
     return { title, lines: out.lines };
   };
   const sections = [
-    section(`HotelTime ${hoteltimeTitle(setup.rounds)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
-    section(`FoodStory daily ${foodstoryScheduled ? SCHEDULED_TITLE : '(pressed by hand)'} — per data day`, (out) => foodstoryDailySection(foodstory, now, out)),
+    section(`HotelTime ${hoteltimeTitle(setup.rounds ?? DEFAULT_ROUNDS)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
+    section(`FoodStory daily ${foodstoryScheduled ? hoteltimeTitle(FOODSTORY_ROUNDS) : '(pressed by hand)'} — per data day`, (out) => foodstoryDailySection(foodstory, foodstoryNow, out)),
     section('FoodStory monthly', (out) => foodstoryMonthlySection(snapshot.foodstoryMonthly, now, out, foodstoryScheduled)),
     section('Settings of this machine', (out) => setupSection(setup, now, out)),
     // ticket 06 ของ exporter-upload-to-uploader — ไม่ใส่ `opts.uploadBacklog` = ไม่มี section นี้เลย (เผื่อผู้เรียกเดิม
@@ -915,8 +928,8 @@ export function readSetupValues(
     webhookExport: has(WEBHOOK_ENV.export),
     webhookUpload: has(WEBHOOK_ENV.upload),
     foodstoryScheduled: has(TWOCAPTCHA_KEY_ENV),
-    // ค่าผิดรูปแบบ = ไม่ตรวจ (รอบ export เองจะโวยเรื่องนี้อยู่แล้ว) · ไม่ตั้ง = ค่าเริ่ม 08,12,16,20,23
-    ...(() => { const r = parseRounds(pick(ROUNDS_ENV)); return 'rounds' in r ? { rounds: r.rounds } : {}; })(),
+    // รอบของ HotelTime ตายตัวในโค้ด (ADR-0017) — ไม่อ่านจาก .env แล้ว
+    rounds: DEFAULT_ROUNDS,
   };
 }
 

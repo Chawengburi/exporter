@@ -3,11 +3,12 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { formatISO, parseISODate, type DateRange } from '../../core/order.ts';
 import { dailyFolder, dataFileName, latestPointer, pictureFileName } from '../../core/placement.ts';
-import { publishRawFiles, recordPublished, type RawFileEntry } from '../../core/raw-manifest.ts';
+import { applyUploadPolicy, publishRawFiles, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
 import { createRedactor, redactError, type Redactor } from '../../core/redact.ts';
 import { isTransientOnSamePage, withBrowserRetry } from '../../core/retry.ts';
 import {
-  daysToRead, periodCloseId, planDailyRun, planWarnings, storeStateFrom, type PlannedReport,
+  FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, ROUND_WINDOW, daysToRead, gateRound, isRoundHour, parseRoundId, periodCloseId, planDailyRun, planRound, planWarnings, roundItems, roundLoginRetryBlocked,
+  storeStateFrom, type PlannedReport, type RoundHour, type WorkPlan,
 } from '../../core/run-planner.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
@@ -37,6 +38,10 @@ const SESSION_FILTER_NOTE = 'FoodStory filters every report by the session date 
 /** ผลของรายงานหนึ่งตัวในวันหนึ่ง พร้อมว่าไปลงโฟลเดอร์ไหน */
 type Done = { readonly step: ReportStep; readonly result: FoodStoryReportResult; readonly fetchedAt: Date };
 
+/** Round mode: where a step's result is recorded (`<report>@round-HH`, `@redo-HH`, `@period-close` or the plain id) — the same ids as HotelTime so the planner and status read both Sites alike */
+type RoundCtx = { readonly round: RoundHour; readonly recordIdOf: (step: ReportStep) => string };
+const stepKey = (step: ReportStep) => `${step.kind === 'reservation' ? RESERVATION_ID : step.report}|${step.day}|${step.kind === 'report' && step.periodClose ? 'close' : 'open'}`;
+
 export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<number> {
   let redact: Redactor = createRedactor([]);
   try {
@@ -64,16 +69,52 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
         warnings.push(`could not read the _run.json of ${day} (${(err as Error).message.split('\n')[0]}) — treating that day as not fetched yet`);
       }
     }
-    const plan = planDailyRun({ now, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive });
-    warnings.push(...planWarnings(plan, cfg.goLive, { dateOption: false }));
-    const steps = foodstoryDailySteps(plan);
+    const nothing = (code: string, text: string): number => {
+      if (opts.json) console.log(JSON.stringify({ ok: true, code, text, warnings, reports: [], outDirs: [] }, null, 2));
+      else console.log(`✔ ${text}`);
+      return 0;
+    };
+    // ── extraction round (ADR-0014/0017): the same planner and the same result ids as HotelTime; fixed round hours, the day closes at midnight ──
+    let roundCtx: RoundCtx | undefined;
+    let workPlan: WorkPlan;
+    let firstRun = true;
+    if (opts.round !== undefined) {
+      if (!isRoundHour(opts.round)) {
+        console.error(`--round must be one of ${FOODSTORY_ROUNDS.join(', ')} — got ${JSON.stringify(opts.round)}`);
+        return 1;
+      }
+      const round = opts.round;
+      const gate = gateRound({ now, round, enabled: FOODSTORY_ROUNDS });
+      if (gate.reason === 'disabled') return nothing('round_disabled', `round ${round} is not a FoodStory round (${FOODSTORY_ROUNDS.join(', ')}) — nothing done`);
+      if (gate.reason === 'outside_window') {
+        const w = ROUND_WINDOW[round];
+        return nothing('round_window_passed', `round ${round} only runs between ${String(w.from).padStart(2, '0')}:00 and ${String(w.to).padStart(2, '0')}:00 Thai time — nothing done`);
+      }
+      const todayRecord = folders.find((f) => f.day === today)?.record;
+      const ofThisRound = Object.entries(todayRecord?.reports ?? {}).filter(([id]) => parseRoundId(id)?.round === round);
+      firstRun = ofThisRound.length === 0;
+      // login failed earlier in this round for a reason a second login cannot fix (captcha, account, the 429 limit — each login costs a captcha solve and the limit grows with every try):
+      // the next round is the retry (ADR-0017) · a network cause (dns/network) is retried by the :30 run
+      if (roundLoginRetryBlocked(todayRecord?.reports ?? {}, round)) {
+        return nothing('login_not_retried', `round ${round}: login already failed in this round for a reason a second try cannot fix (captcha / account / login limit) — the next round tries again; run --daily by hand to force`);
+      }
+      const rp = planRound({ now, round, enabled: FOODSTORY_ROUNDS, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive, dueHour: FOODSTORY_DUE_HOUR });
+      warnings.push(...rp.failingCloses.map((r) => `the period-close snapshot of ${r} keeps failing`));
+      const ids = new Map(roundItems(rp, round).map((i) => [`${i.report}|${i.day}|${'periodClose' in i ? 'close' : 'open'}`, i.recordId]));
+      roundCtx = { round, recordIdOf: (step) => ids.get(stepKey(step)) ?? (step.kind === 'reservation' ? RESERVATION_ID : step.report) };
+      workPlan = { perDay: [...rp.catchUp, ...rp.redoYesterday, ...rp.today], pictures: rp.pictures, refreshes: [], periodCloses: rp.periodCloses };
+    } else {
+      const dp = planDailyRun({ now, reports: planned, state: storeStateFrom(folders, planned), goLive: cfg.goLive });
+      warnings.push(...planWarnings(dp, cfg.goLive, { dateOption: false }));
+      workPlan = dp;
+    }
+    const steps = foodstoryDailySteps(workPlan);
     if (!opts.json) for (const w of warnings) console.log(`⚠ ${w}`);
 
     if (steps.length === 0) {
-      const text = "nothing left to do — the reports of the days that are due and today's snapshot reports are complete; no login needed";
-      if (opts.json) console.log(JSON.stringify({ ok: true, code: 'nothing_to_do', text, warnings, outDirs: [] }, null, 2));
-      else console.log(`✔ ${text}`);
-      return 0;
+      return nothing('nothing_to_do', roundCtx === undefined
+        ? "nothing left to do — the reports of the days that are due and today's snapshot reports are complete; no login needed"
+        : `round ${roundCtx.round} of ${today}: nothing left to take — every report of this round is done; no login needed`);
     }
 
     const failed = (step: Done['step'], note: string): FoodStoryReportResult => {
@@ -88,7 +129,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
       const unreachable: Done[] = [];
       for (const f of loginFailedSteps(steps, probe.detail)) unreachable.push({ step: f.step, result: failed(f.step, f.error), fetchedAt: new Date() });
       if (!opts.json) console.error(`✘ ${probe.detail} — ${unreachable.length} jobs recorded as failed (the next round tries again by itself)`);
-      return await finish(opts, cfg, unreachable, folderOf, today, warnings, now, 'login_failed');
+      return await finish(opts, cfg, unreachable, folderOf, today, warnings, now, 'login_failed', roundCtx, firstRun);
     }
 
     const creds = loadCredentials();
@@ -115,7 +156,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
       await closeSessionWithTimeout(session);
       for (const f of loginFailedSteps(steps, loginError)) done.push({ step: f.step, result: failed(f.step, f.error), fetchedAt: new Date() });
       if (!opts.json) console.error(`✘ login failed — ${done.length} jobs recorded as failed (the next round tries again by itself)`);
-      return await finish(opts, cfg, done, folderOf, today, warnings, now, 'login_failed');
+      return await finish(opts, cfg, done, folderOf, today, warnings, now, 'login_failed', roundCtx, firstRun);
     }
 
     try {
@@ -166,7 +207,7 @@ export async function runFoodStoryDaily(opts: FoodStoryExportOptions): Promise<n
       await closeSessionWithTimeout(session);
     }
 
-    return await finish(opts, cfg, done, folderOf, today, warnings, now);
+    return await finish(opts, cfg, done, folderOf, today, warnings, now, 'exported_all', roundCtx, firstRun);
   } catch (err) {
     const text = redactError(err, redact);
     if (opts.json) console.log(JSON.stringify({ ok: false, code: 'export_failed', text }, null, 2));
@@ -233,6 +274,8 @@ async function finish(
   warnings: readonly string[],
   startedAt: Date,
   code: 'exported_all' | 'login_failed' = 'exported_all',
+  roundCtx?: RoundCtx,
+  firstRun = true,
 ): Promise<number> {
   const days = [...new Set(done.map((d) => d.step.day))].sort();
   const outcomes: ReportOutcome[] = [];
@@ -242,7 +285,7 @@ async function finish(
     outDirs.push(outDir);
     const folderOutcomes: ReportOutcome[] = [];
     for (const d of done.filter((x) => x.step.day === day)) {
-      const recordId = d.step.kind === 'report' && d.step.periodClose ? periodCloseId(d.result.id) : d.result.id;
+      const recordId = roundCtx !== undefined ? roundCtx.recordIdOf(d.step) : d.step.kind === 'report' && d.step.periodClose ? periodCloseId(d.result.id) : d.result.id;
       const attempts = d.result.attempts ?? 1;
       const { status } = d.result;
       if (status === 'failed' || status === 'truncated') {
@@ -251,7 +294,9 @@ async function finish(
       }
       const placed = await Promise.all(d.result.files.map(async (f, i) => {
         const name = rawName(d, f, i, d.result.files.length);
-        return { staged: f, entry: await entryOf(d, f, name, cfg) };
+        const entry = await entryOf(d, f, name, cfg);
+        // round mode: dayComplete + the upload policy are set when the file is placed, so a round that dies half-way leaves no unflagged file for the upload leg (same as HotelTime)
+        return { staged: f, entry: roundCtx === undefined ? entry : stampUploadPolicy(entry, today, roundCtx.round) };
       }));
       // ว่างแบบไม่มีไฟล์ (reservation-report 0 แถวไม่มีอะไรให้ดาวน์โหลด) — ไม่มีอะไรให้วาง และโฟลเดอร์อาจยังไม่มีถ้ารายงานอื่นของวันนั้นล้มหมด
       // (รันจริงใบ 06: readdir ENOENT ล้มทั้งรอบ) · `recordRun` สร้างโฟลเดอร์เอง
@@ -259,6 +304,8 @@ async function finish(
         const movedAt = new Date();
         const moved = await publishRawFiles(outDir, placed, movedAt);
         await recordPublished(outDir, placed.map((p) => p.entry), moved, new Set(await readdir(outDir)), thaiIsoString(movedAt));
+        // identical bytes keep the old manifest entry: refresh its flags (a yesterday re-take at 08/12 turns dayComplete true and releases the upload hold)
+        if (roundCtx !== undefined) await applyUploadPolicy(outDir, placed.map((p) => p.entry.file), today, roundCtx.round);
       }
       folderOutcomes.push({
         report: recordId,
@@ -280,6 +327,7 @@ async function finish(
   }
 
   const failedCount = outcomes.filter((o) => o.status === 'failed').length;
+  if (roundCtx !== undefined) opts.onRoundDone?.({ firstRun, total: outcomes.length, failed: failedCount });
   if (opts.json) {
     console.log(JSON.stringify({ ok: failedCount === 0, code, reports: outcomes, warnings, outDirs }, null, 2));
   } else {

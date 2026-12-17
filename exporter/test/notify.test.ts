@@ -101,9 +101,9 @@ test('🔴 รอบ HotelTime ที่จบหลัง 18:00 = รอบส�
   }
 });
 
-test('🔴 FoodStory รันตามเวลา (มีคีย์ 2captcha): รอบ FoodStory ที่จบหลัง 18:00 = รอบสุดท้ายของวัน ประเมินเหมือน 18:30 เหมือน HotelTime', async () => {
+test('🔴 รอบ FoodStory/HotelTime ที่เพิ่งจบ: ประเมินเหมือนรอบจบสนิทแล้ว (เวลาเริ่มรอบ + 50 นาที) · การสั่งมือใช้เวลาจริง', async () => {
   const s = await fakeStore();
-  // FoodStory วันที่ 13: รายงานตามวันของแคตตาล็อกจริงครบ ยกเว้น salebybill ล้ม — โหมดรันตามเวลา: ก่อน 18:30 = รอรอบเก็บตก · หลังจากนั้น = ปัญหา
+  // FoodStory วันที่ 13: รายงานตามวันของแคตตาล็อกจริงครบ ยกเว้น salebybill ล้ม — เมื่อวานล้ม 1 ใบ: ก่อน 12:50 = รอบ 12 ลองซ้ำ (ไม่แจ้ง) · หลังจากนั้น = ปัญหา
   const ids = plannedReports().filter((r) => r.family === 'per-day').map((r) => r.id);
   const reports = Object.fromEntries(ids.map((id) => [id, id === 'salebybill'
     ? { report: id, status: 'failed', error: 'login ok แต่ export ไม่ผ่าน', attempts: 3, finishedAt: '2026-10-14T05:10:00.000Z' }
@@ -115,24 +115,24 @@ test('🔴 FoodStory รันตามเวลา (มีคีย์ 2captcha
     runs: [{ startedAt: '2026-10-14T05:00:00.000Z', finishedAt: '2026-10-14T05:10:00.000Z', reports: ids }], reports,
   }));
   const envFile = await s.envFile('http://127.0.0.1:9/api/webhooks/1/x'); // dry run — ไม่ส่งจริง
-  const alertKeys = async (trigger: 'manual' | 'foodstory-daily', key: boolean) => {
+  const alertKeys = async (trigger: 'manual' | 'foodstory-round', key: boolean) => {
     await writeFile(envFile, `EXPORTER_GO_LIVE=2026-10-13\nDISCORD_WEBHOOK_URL_EXPORT=http://127.0.0.1:9/api/webhooks/1/x\n${key ? 'TWOCAPTCHA_API_KEY=k\n' : ''}`);
-    const r = await notifyDiscord({ trigger, summary: false, dryRun: true, now: thai('2026-10-14T18:10'), dataDir: s.dataDir, envFile });
+    const r = await notifyDiscord({ trigger, summary: false, dryRun: true, now: thai('2026-10-14T12:10'), dataDir: s.dataDir, envFile });
     assert.equal(r.status, 'dry-run');
     return r.status === 'dry-run' ? r.messages.flatMap((m) => m.keys) : [];
   };
   const failedKey = 'failed@foodstory@2026-10-13@salebybill@2026-10-14';
-  assert.ok((await alertKeys('foodstory-daily', true)).includes(failedKey)); // รอบสุดท้ายของวัน → ประเมิน 18:30 → ปัญหา
-  assert.ok(!(await alertKeys('manual', true)).includes(failedKey)); // สั่งเองตอน 18:10 ไม่ถูกเลื่อน → ยังรอรอบเก็บตก
+  assert.ok((await alertKeys('foodstory-round', true)).includes(failedKey)); // รอบ 12 เพิ่งจบ → ประเมิน 12:50 → ปัญหา
+  assert.ok(!(await alertKeys('manual', true)).includes(failedKey)); // สั่งเองตอน 12:10 ไม่ถูกเลื่อน → รอบ 12 ยังลองซ้ำ
 });
 
-test('รอบเที่ยง (ยังมีรอบเก็บตก): ส่งสรุปของรอบ (ทุกรอบมีสรุป) แต่รายงานที่ล้มยังเป็น "รอ" — ไม่แจ้งเตือน ไม่ขึ้นสีปัญหา', async () => {
+test('สั่งมือตอน 07:30 (รอบ 08 ยังไม่จบ): ส่งสรุป แต่รายงานที่ยังไม่ได้ดึง/ล้มยังเป็น "รอ" ไม่ใช่ปัญหา — ไม่แจ้งเตือน ไม่ขึ้นสีปัญหา', async () => {
   const s = await fakeStore();
   const discord = await fakeDiscord();
   try {
-    await notifyDiscord({ trigger: 'hoteltime-daily', now: thai('2026-10-14T12:10'), dataDir: s.dataDir, envFile: await s.envFile(discord.url) });
+    await notifyDiscord({ trigger: 'hoteltime-daily', now: thai('2026-10-14T07:30'), dataDir: s.dataDir, envFile: await s.envFile(discord.url) });
     const all = discord.bodies.map((b) => b.content).join('\n');
-    assert.match(all, /### Export done · action needed · 12:10/);
+    assert.match(all, /### Export done · action needed · 07:30/);
     assert.doesNotMatch(all, /finished with problems|postings failed/); // postings ยังเป็น "รอ" ไม่ใช่ alert (บรรทัดใน section Failed ของสรุปไม่ใช่ alert)
   } finally {
     await discord.close();

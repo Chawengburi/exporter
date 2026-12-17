@@ -1,28 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // @ts-ignore — plain ESM without types (windmill/plan.mjs is data for setup.mjs, tested here without a Windmill)
-import { desiredSchedules, FS_PIPELINE_JOBS, JOBS, PIPELINE_JOBS, parseRoundsRaw, ROUND_HOURS } from '../../windmill/plan.mjs';
-import { DEFAULT_ROUNDS, parseRounds, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, ROUND_HOURS } from '../../windmill/plan.mjs';
+import { DEFAULT_ROUNDS, FOODSTORY_ROUNDS, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 10: what Windmill runs, as plain data */
 
 type Sched = { job: { name: string }; suffix?: string; cron: string; summary: string; enabled: boolean; create: boolean };
-const plan = (rounds: string[], slots: string[] = [], pipelineInstalled = true, fsPipelineInstalled = true): Sched[] => desiredSchedules({ rounds, slots, pipelineInstalled, fsPipelineInstalled });
+const plan = (pipelineInstalled = true, fsPipelineInstalled = true): Sched[] => desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
 const find = (s: Sched[], name: string, suffix?: string) => s.find((x) => x.job.name === name && x.suffix === suffix);
-const ALL = [...DEFAULT_ROUNDS] as string[];
 
-test('ตาราง HOTELTIME_ROUNDS ของ setup ตรงกับของ exporter ทุกกรณี (ไม่ตั้ง/ว่าง/off/รายการ/เลขหลักเดียว/พิมพ์ผิด) และชั่วโมงรอบตรงกัน', () => {
+test('ชั่วโมงรอบของ HotelTime ใน setup ตรงกับของ exporter · รอบ HotelTime ตายตัวในโค้ด ไม่มี HOTELTIME_ROUNDS แล้ว', () => {
   assert.deepEqual([...ROUND_HOURS], [...EXPORTER_ROUND_HOURS]);
-  for (const raw of [undefined, '', '  ', 'off', 'NONE', '08,12', '04, 23', '8,12', '23,08,08', '09', '08;12', 'xx', '06,23']) {
-    const a = parseRoundsRaw(raw) as { rounds?: string[]; error?: string };
-    const b = parseRounds(raw) as { rounds?: string[]; error?: string };
-    assert.equal('error' in a, 'error' in b, `${raw}`);
-    if (a.rounds) assert.deepEqual(a.rounds, [...(b.rounds ?? [])], `${raw}`);
-  }
+  assert.deepEqual([...DEFAULT_ROUNDS], [...EXPORTER_ROUND_HOURS]);
 });
 
-test('รอบเปิด: 6 รอบ + retry ลงทะเบียนและเปิดเสมอ · pipeline ตามหลังรอบที่เปิดเท่านั้น (+20 นาที) · ของเก่า (เที่ยง/15:00/18:00/slot) ปิด', () => {
-  const s = plan(ALL, ['23']);
+test('รอบ HotelTime: 6 รอบ + retry เปิดเสมอ · pipeline ตามหลังทุกรอบ (+20/+50 นาที) · ของเก่า (เที่ยง/15:00/18:00/slot) ปิด', () => {
+  const s = plan();
   for (const hh of ROUND_HOURS as string[]) {
     const first = find(s, 'pms_export_round', hh === '04' ? undefined : `r${hh}`)!;
     const retry = find(s, 'pms_export_round', `r${hh}retry`)!;
@@ -31,58 +25,60 @@ test('รอบเปิด: 6 รอบ + retry ลงทะเบียนแ�
     assert.equal(first.enabled && retry.enabled, true, hh);
     const pipe = find(s, 'ht_pipeline_daily', `r${hh}`)!;
     assert.equal(pipe.cron, `0 20 ${Number(hh)} * * *`);
-    assert.equal(pipe.enabled, ALL.includes(hh), `pipeline ${hh}`);
+    assert.equal(pipe.enabled, true, `pipeline ${hh}`);
     // อีกครั้งที่ :50 หลัง retry :30 — รอบที่ login ล้มแล้ว retry สำเร็จ D1 ไม่ต้องรอรอบ pipeline ถัดไป
     const after = find(s, 'ht_pipeline_daily', `r${hh}b`)!;
     assert.equal(after.cron, `0 50 ${Number(hh)} * * *`);
-    assert.equal(after.enabled, ALL.includes(hh), `pipeline ${hh}:50`);
+    assert.equal(after.enabled, true, `pipeline ${hh}:50`);
   }
   assert.equal(find(s, 'pms_export_daily')!.enabled, false);
   assert.equal(find(s, 'pms_export_daily_catchup')!.enabled, false);
-  assert.equal(find(s, 'pms_export_snapshot_2300')!.enabled, false); // slot 23 ยังตั้งอยู่ แต่ไม่เปิดรอบเดิมซ้อนรอบใหม่
+  assert.equal(find(s, 'pms_export_snapshot_2300')!.enabled, false); // retired
   assert.equal(find(s, 'pms_export_snapshot_2300', 'retry')!.enabled, false);
   assert.equal(find(s, 'ht_pipeline_daily')!.enabled, false); // 19:00 เดิม
   assert.equal(find(s, 'ht_pipeline_daily', '1245')!.enabled, false);
   assert.equal(find(s, 'ht_pipeline_daily', '2320')!.enabled, false);
 });
 
-test('HOTELTIME_ROUNDS=off: ตารางเดิมทำงานเหมือนเดิม (slot ตาม HOTELTIME_SNAPSHOT_SLOTS) · รอบใหม่ลงทะเบียนไว้แต่ pipeline ของรอบไม่เปิด', () => {
-  const s = plan([], ['23']);
-  assert.equal(find(s, 'pms_export_daily')!.enabled, true);
-  assert.equal(find(s, 'pms_export_daily_catchup')!.enabled, true);
-  assert.equal(find(s, 'pms_export_snapshot_2300')!.enabled, true);
-  assert.equal(find(s, 'pms_export_snapshot_0600')!.enabled, true); // เหมือนเดิม: เปิดเสมอ แต่รันแล้วออกทันทีถ้า slot 06 ไม่ได้ตั้งใน HOTELTIME_SNAPSHOT_SLOTS
-  assert.equal(find(s, 'ht_pipeline_daily')!.enabled, true);
-  assert.equal(find(s, 'ht_pipeline_daily', '1245')!.enabled, true);
-  assert.equal(find(s, 'ht_pipeline_daily', '2320')!.enabled, true);
-  assert.equal(find(s, 'ht_pipeline_daily', '0620')!.enabled, false);
-  assert.equal(find(s, 'ht_pipeline_daily', '0620')!.create, false); // slot ไม่เคยเปิด = ไม่ลงทะเบียน (เหมือนเดิม)
-  assert.equal(find(s, 'pms_export_round', 'r12')!.enabled, true); // ลงทะเบียนเสมอ — รันแล้วออกทันทีเพราะ HOTELTIME_ROUNDS ไม่มีรอบนี้
-  assert.equal(find(s, 'ht_pipeline_daily', 'r12')!.enabled, false);
-  assert.equal(find(s, 'ht_pipeline_daily', 'r12')!.create, false); // ปิดและไม่เคยลงทะเบียน = ไม่สร้าง
-  assert.equal(find(s, 'ht_pipeline_daily', 'r12b')!.enabled, false);
-  assert.equal(find(s, 'ht_pipeline_daily', 'r12b')!.create, false);
+test('schedule เก่าทั้งหมด (HotelTime + FoodStory) = retired: ปิดของที่มีอยู่ ไม่สร้างใหม่', () => {
+  const s = plan();
+  for (const [name, suffix] of [['pms_export_daily'], ['pms_export_daily_catchup'], ['pms_export_snapshot_0600'], ['pms_export_snapshot_0600', 'retry'], ['pms_export_snapshot_2300'], ['pms_export_snapshot_2300', 'retry'], ['ht_pipeline_daily'], ['ht_pipeline_daily', '1245'], ['ht_pipeline_daily', '0620'], ['ht_pipeline_daily', '2320']] as [string, string?][]) {
+    const d = find(s, name, suffix)!;
+    assert.deepEqual([d.enabled, d.create], [false, false], `${name} ${suffix ?? ''}`);
+  }
 });
 
-test('FoodStory และ weekly verify ไม่เปลี่ยนตามโหมด · weekly verify (อาทิตย์ 00:30) ไม่ชนเวลาใดของรอบหรือ pipeline', () => {
-  for (const s of [plan(ALL), plan([])]) {
-    assert.equal(find(s, 'foodstory_export_daily')!.enabled, true);
-    assert.equal(find(s, 'foodstory_export_daily_catchup')!.enabled, true);
+test('FoodStory และ weekly verify ไม่เปลี่ยนตามโหมด HotelTime · schedule เก่าของ FoodStory ปิดเสมอและไม่สร้างใหม่ · weekly verify (อาทิตย์ 00:30) ไม่ชนเวลาใดของรอบหรือ pipeline', () => {
+  for (const s of [plan()]) {
+    for (const old of ['foodstory_export_daily', 'foodstory_export_daily_catchup']) {
+      assert.deepEqual([find(s, old)!.enabled, find(s, old)!.create], [false, false], old); // retired (ADR-0017): ปิดของที่มีอยู่แล้ว ไม่สร้างเพิ่ม
+    }
     assert.equal(find(s, 'ht_pipeline_weekly_verify')!.enabled, true);
   }
-  const times = plan(ALL).filter((x) => x.job.name !== 'ht_pipeline_weekly_verify' && x.job.name.startsWith('pms_export_round') || x.job.name === 'ht_pipeline_daily').map((x) => x.cron);
+  const times = plan().filter((x) => x.job.name !== 'ht_pipeline_weekly_verify' && x.job.name.startsWith('pms_export_round') || x.job.name === 'ht_pipeline_daily').map((x) => x.cron);
   assert.ok(!times.includes('0 30 0 * * *'));
   assert.ok(!times.some((c) => /^0 30 0 /.test(c)));
 });
 
+test('รอบ FoodStory (ADR-0017): ชั่วโมงใน setup ตรงกับ FOODSTORY_ROUNDS ของ exporter · 5 รอบ + retry :30 เปิดเสมอทุกโหมด HotelTime (ไม่มีสวิตช์ .env) · ไม่มี 04', () => {
+  assert.deepEqual([...FOODSTORY_ROUND_HOURS], [...FOODSTORY_ROUNDS]);
+  for (const s of [plan()]) {
+    const r = s.filter((x) => x.job.name === 'foodstory_export_round');
+    assert.equal(r.length, FOODSTORY_ROUND_HOURS.length * 2);
+    assert.ok(r.every((x) => x.enabled && x.create));
+    assert.deepEqual(r.map((x) => x.cron).sort(), FOODSTORY_ROUND_HOURS.flatMap((h: string) => [`0 0 ${Number(h)} * * *`, `0 30 ${Number(h)} * * *`]).sort());
+    assert.ok(!r.some((x) => x.cron.startsWith('0 0 4 ') || x.cron.startsWith('0 30 4 ')));
+  }
+});
+
 test('ไม่ติดตั้ง pipeline = ไม่มีงาน pipeline เลย · ชื่อ (path) ของสคริปต์เก่าไม่เปลี่ยน · ไม่มีชื่อสคริปต์/สรุปซ้ำ · summary แบบ "[Tool] System (times) What"', () => {
-  assert.equal(plan(ALL, [], false).some((x) => x.job.name.startsWith('ht_pipeline')), false);
+  assert.equal(plan(false).some((x) => x.job.name.startsWith('ht_pipeline')), false);
   const names = [...JOBS, ...PIPELINE_JOBS, ...FS_PIPELINE_JOBS].map((j: { name: string }) => j.name);
   for (const old of ['pms_export_daily', 'pms_export_daily_catchup', 'foodstory_export_daily', 'foodstory_export_daily_catchup', 'pms_export_snapshot_0600', 'pms_export_snapshot_2300', 'ht_pipeline_daily', 'ht_pipeline_weekly_verify']) {
     assert.ok(names.includes(old), old);
   }
   assert.equal(new Set(names).size, names.length);
-  const all = plan(ALL);
+  const all = plan();
   const paths = all.map((x) => `${x.job.name}_${x.suffix ?? ''}`);
   assert.equal(new Set(paths).size, paths.length); // ไม่มี schedule path ซ้ำ
   for (const x of all) assert.match(x.summary, /^\[(Exporter|Pipeline)\] (HotelTime|FoodStory) \(/, x.summary);
@@ -101,17 +97,22 @@ test('สคริปต์รอบ: ชั่วโมงรอบในลู
   assert.match(script, /\[ "\$ROUND" = "12" \]/);
 });
 
-test('FoodStory pipeline: registered only when fs-pipeline/.env exists · 12:45, 15:45, 18:45 · 1 hour · same in both HotelTime modes · no weekly job', () => {
-  for (const ht of [true, false]) assert.equal(plan(ALL, [], ht, false).some((x) => x.job.name.startsWith('fs_pipeline')), false);
-  for (const s of [plan(ALL, [], false), plan([], [], true)]) {
-    const fs = s.filter((x) => x.job.name.startsWith('fs_'));
-    assert.equal(fs.length, 1);
-    const d = fs[0] as Sched & { job: { timeout: number } };
-    assert.equal(d.job.name, 'fs_pipeline_daily');
-    assert.equal(d.suffix, undefined);
-    assert.equal(d.cron, '0 45 12,15,18 * * *');
-    assert.equal(d.job.timeout, 3600);
-    assert.equal(d.enabled && d.create, true);
-    assert.match(d.summary, /^\[Pipeline\] FoodStory \(/);
+test('FoodStory pipeline: registered only when fs-pipeline/.env exists · +20 และ +50 นาทีหลังทุกรอบ FoodStory · 1 hour · no weekly job', () => {
+  assert.equal(plan(true, false).some((x) => x.job.name.startsWith('fs_pipeline')), false);
+  for (const s of [plan(false, true), plan(true, true)]) {
+    const fs = s.filter((x) => x.job.name.startsWith('fs_')) as (Sched & { job: { timeout: number } })[];
+    assert.equal(fs.length, FOODSTORY_ROUND_HOURS.length * 2);
+    assert.ok(fs.every((d) => d.job.name === 'fs_pipeline_daily' && d.enabled && d.create && d.job.timeout === 3600 && /^\[Pipeline\] FoodStory \(/.test(d.summary)));
+    assert.equal(fs.filter((d) => d.suffix === undefined).length, 1); // ตัวแรกใช้ path ของสคริปต์
+    assert.deepEqual(fs.map((d) => d.cron).sort(), FOODSTORY_ROUND_HOURS.flatMap((h: string) => [`0 20 ${Number(h)} * * *`, `0 50 ${Number(h)} * * *`]).sort());
+  }
+});
+
+test('แต่ละ Site มี worker ของตัวเอง: งาน FoodStory (export + pipeline) ใช้ tag chromium-foodstory · งาน HotelTime ไม่ตั้ง tag = chromium', () => {
+  assert.equal(HOTELTIME_TAG, 'chromium');
+  assert.equal(FOODSTORY_TAG, 'chromium-foodstory');
+  for (const j of [...JOBS, ...FS_PIPELINE_JOBS, ...PIPELINE_JOBS] as { name: string; tag?: string }[]) {
+    const foodstory = j.name.startsWith('foodstory_') || j.name.startsWith('fs_');
+    assert.equal(j.tag ?? HOTELTIME_TAG, foodstory ? FOODSTORY_TAG : HOTELTIME_TAG, j.name);
   }
 });

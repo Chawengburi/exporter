@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
-import { GO_LIVE_ENV, parseGoLive, parseLookaheadDays, parseRounds, parseSnapshotSlots, type RoundHour, type SnapshotSlot } from '../../core/run-planner.ts';
+import { GO_LIVE_ENV, parseGoLive, parseLookaheadDays } from '../../core/run-planner.ts';
 
 /**
  * รากของโปรเจกต์ — ไฟล์นี้อยู่ที่ src/sites/hoteltime/config.ts จึงถอยขึ้นสามชั้น
@@ -46,17 +46,8 @@ export type Config = {
    * ดึงแค่เมื่อวาน ไม่เดาวันย้อนหลัง · ค่าเดียวใช้ทั้งสอง Site จึงไม่มี prefix ของ Site · ตัวติดตั้งบน Ubuntu ตั้งเป็นวันที่ติดตั้ง
    */
   readonly goLive: string | null;
-  /**
-   * Extra snapshot rounds that are switched on (`HOTELTIME_SNAPSHOT_SLOTS`, e.g. `06,23` — ADR-0013). Empty/unset = off: `export --snapshot-slot` then exits
-   * immediately without logging in, so this is the kill switch that survives `setup.mjs` re-enabling a Windmill schedule
-   */
-  readonly snapshotSlots: readonly SnapshotSlot[];
-  /** Extraction rounds that are switched on (`HOTELTIME_ROUNDS`, default `08,12,16,20,23` — ADR-0014). Independent of `snapshotSlots` (the old variable never turns a new round on) */
-  readonly rounds: readonly RoundHour[];
   /** Look-ahead report length N (`HOTELTIME_LOOKAHEAD_DAYS`, 1–60 — ADR-0015) · null = off (unset/empty): rounds then skip `arrival-ahead` entirely */
   readonly lookaheadDays: number | null;
-  /** Optional narrowing of the extra rounds to some snapshot reports (`HOTELTIME_SNAPSHOT_SLOT_REPORTS`, comma-separated ids) · null = every snapshot report */
-  readonly snapshotSlotReports: readonly string[] | null;
 };
 
 export type Credentials = {
@@ -94,28 +85,10 @@ function goLiveFromEnv(): string | null {
   return parsed.goLive;
 }
 
-function snapshotSlotsFromEnv(): readonly SnapshotSlot[] {
-  const parsed = parseSnapshotSlots(process.env.HOTELTIME_SNAPSHOT_SLOTS);
-  if ('error' in parsed) throw new ConfigError(parsed.error);
-  return parsed.slots;
-}
-
-function roundsFromEnv(): readonly RoundHour[] {
-  const parsed = parseRounds(process.env.HOTELTIME_ROUNDS);
-  if ('error' in parsed) throw new ConfigError(parsed.error);
-  return parsed.rounds;
-}
-
 function lookaheadDaysFromEnv(): number | null {
   const parsed = parseLookaheadDays(process.env.HOTELTIME_LOOKAHEAD_DAYS);
   if ('error' in parsed) throw new ConfigError(parsed.error);
   return parsed.days;
-}
-
-function snapshotSlotReportsFromEnv(): readonly string[] | null {
-  const raw = process.env.HOTELTIME_SNAPSHOT_SLOT_REPORTS;
-  if (raw === undefined || raw.trim() === '') return null;
-  return raw.split(',').map((x) => x.trim()).filter((x) => x !== '');
 }
 
 export function loadConfig(): Config {
@@ -133,10 +106,7 @@ export function loadConfig(): Config {
     dataDir: path.join(PROJECT_ROOT, 'data'),
     captureDir: path.join(PROJECT_ROOT, 'recon', 'captures'),
     goLive: goLiveFromEnv(),
-    snapshotSlots: snapshotSlotsFromEnv(),
-    rounds: roundsFromEnv(),
     lookaheadDays: lookaheadDaysFromEnv(),
-    snapshotSlotReports: snapshotSlotReportsFromEnv(),
   };
 }
 

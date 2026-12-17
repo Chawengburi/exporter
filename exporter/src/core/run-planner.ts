@@ -1,4 +1,5 @@
 import { addDaysISO, formatISO, parseISODate } from './order.ts';
+import { classifyFailure, isLoginFailureReason } from './failure-kind.ts';
 import type { ReportFamily } from './raw-manifest.ts';
 import type { RunRecord, SkippedReport } from './run-record.ts';
 import { thaiClock, thaiDateOf, thaiToday } from './thai-time.ts';
@@ -91,17 +92,7 @@ export function refreshId(report: string): string {
 export const SNAPSHOT_SLOTS = ['06', '23'] as const;
 export type SnapshotSlot = (typeof SNAPSHOT_SLOTS)[number];
 
-/**
- * Thai-time hours [from, to) in which a slot may run. Outside the window the command does nothing: a delayed or retried job must not write
- * slot 23 into the next calendar day's folder after midnight, and slot 06 must not run into the noon round (which takes the normal snapshot).
- */
-export const SLOT_WINDOW: Readonly<Record<SnapshotSlot, { readonly from: number; readonly to: number }>> = {
-  '06': { from: 6, to: 12 },
-  '23': { from: 23, to: 24 },
-};
-
-export const isSnapshotSlot = (v: string): v is SnapshotSlot => (SNAPSHOT_SLOTS as readonly string[]).includes(v);
-
+/** ผลของรอบเสริมเดิม (ADR-0013, เลิกแล้ว — ADR-0017) ยังอยู่ในข้อมูลเก่า (`@refresh-<HH>`): ตัวอ่าน/status ยังรู้จัก แต่ไม่มีคำสั่งที่เขียนผลแบบนี้อีก */
 export function slotRefreshId(report: string, slot: SnapshotSlot): string {
   return `${report}${REFRESH_SUFFIX}-${slot}`;
 }
@@ -118,8 +109,10 @@ export function parseRefreshId(id: string): { readonly base: string; readonly sl
  */
 export const ROUND_HOURS = ['04', '08', '12', '16', '20', '23'] as const;
 export type RoundHour = (typeof ROUND_HOURS)[number];
-/** ค่าเริ่มเมื่อไม่ตั้ง `HOTELTIME_ROUNDS` — 04:00 เปิดทีหลังเมื่อดูผลจริงแล้ว */
-export const DEFAULT_ROUNDS: readonly RoundHour[] = ['08', '12', '16', '20', '23'];
+/** รอบของ HotelTime — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-17 (ตั๋ว 11 ของ 4h-rounds ยังค้างผล night audit) ถ้า 04:00 ล้ม/ช้าผิดปกติ ปิดเฉพาะ schedule 04:00 ที่ Windmill UI */
+/** รอบของ FoodStory — ตายตัวในโค้ด ไม่มีสวิตช์ `.env` (ADR-0017) · ไม่มี 04 จนกว่าผลทดลอง 04:00 ของ HotelTime (ตั๋ว 11 ของ 4h-rounds) ชัด */
+export const FOODSTORY_ROUNDS: readonly RoundHour[] = ['08', '12', '16', '20', '23'];
+export const DEFAULT_ROUNDS: readonly RoundHour[] = ['04', '08', '12', '16', '20', '23'];
 
 /** ชั่วโมงเวลาไทย [from, to) ที่รอบรันได้ — เผื่อ retry +30 นาที · รอบ 23 ต้องจบก่อนเที่ยงคืน (ไม่ข้ามไปโฟลเดอร์วันถัดไป) · หน้าต่างไม่ทับกัน */
 export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; readonly to: number }>> = {
@@ -172,22 +165,6 @@ export function parseRedoId(id: string): { readonly base: string; readonly round
   return m === null || !isRoundHour(m[2]!) ? null : { base: m[1]!, round: m[2] };
 }
 
-/**
- * Parse `HOTELTIME_ROUNDS` ("08,12,16,20,23") — ไม่ตั้ง/ว่าง = {@link DEFAULT_ROUNDS} (ลืมตั้งต้องไม่ทำให้ระบบเงียบ) · `off`/`none` = ปิดทุกรอบอย่างชัดเจน ·
- * ชั่วโมงที่ไม่ใช่รอบหรือรูปแบบผิด = error (พิมพ์ผิดต้องไม่ปิดรอบเงียบ ๆ) · ไม่อ่าน `HOTELTIME_SNAPSHOT_SLOTS` เดิม จึงไม่เปิดรอบใหม่โดยไม่ตั้งใจ
- */
-export function parseRounds(raw: string | undefined): { readonly rounds: readonly RoundHour[] } | { readonly error: string } {
-  if (raw === undefined || raw.trim() === '') return { rounds: DEFAULT_ROUNDS };
-  if (['off', 'none'].includes(raw.trim().toLowerCase())) return { rounds: [] };
-  const picked = new Set<RoundHour>();
-  for (const part of raw.split(',').map((x) => x.trim()).filter((x) => x !== '')) {
-    const hh = /^\d$/.test(part) ? `0${part}` : part;
-    if (!isRoundHour(hh)) return { error: `HOTELTIME_ROUNDS has an unknown round ${JSON.stringify(part)} — allowed: ${ROUND_HOURS.join(', ')} or "off" (e.g. HOTELTIME_ROUNDS=08,12,16,20,23)` };
-    picked.add(hh);
-  }
-  return { rounds: ROUND_HOURS.filter((h) => picked.has(h)) };
-}
-
 /** ด่านแรกของรอบ: ไม่อยู่ในรายการที่เปิด หรือนอกหน้าต่างเวลาไทย → ไม่รัน (ผู้เรียกออกทันทีโดยไม่ login) */
 export function gateRound(input: {
   readonly now: Date;
@@ -198,44 +175,6 @@ export function gateRound(input: {
   const hour = thaiClock(input.now).hour;
   const w = ROUND_WINDOW[input.round];
   return hour >= w.from && hour < w.to ? { run: true, reason: null } : { run: false, reason: 'outside_window' };
-}
-
-/** Parse `HOTELTIME_SNAPSHOT_SLOTS` ("06,23") — empty/unset = no extra rounds · an unknown slot is an error (a typo must not silently turn a round off) */
-export function parseSnapshotSlots(raw: string | undefined): { readonly slots: readonly SnapshotSlot[] } | { readonly error: string } {
-  if (raw === undefined || raw.trim() === '') return { slots: [] };
-  const slots: SnapshotSlot[] = [];
-  for (const part of raw.split(',').map((x) => x.trim()).filter((x) => x !== '')) {
-    if (!isSnapshotSlot(part)) return { error: `HOTELTIME_SNAPSHOT_SLOTS has an unknown slot ${JSON.stringify(part)} — allowed: ${SNAPSHOT_SLOTS.join(', ')} (e.g. HOTELTIME_SNAPSHOT_SLOTS=06,23)` };
-    if (!slots.includes(part)) slots.push(part);
-  }
-  return { slots };
-}
-
-/**
- * Plan of an extra snapshot round: every snapshot report that can be re-taken (`refreshAtHour` set — the same set as the 18:00 re-take) whose slot result for
- * today is not done yet, optionally narrowed to `only` (a subset of report ids). Outside the slot's window the plan is empty and `inWindow` is false.
- * Pure: never plans per-day reports, back-fill, period-close or the normal snapshot.
- */
-export function planSnapshotSlot(input: {
-  readonly now: Date;
-  readonly reports: readonly PlannedReport[];
-  readonly state: StoreState;
-  readonly slot: SnapshotSlot;
-  readonly only?: readonly string[];
-}): { readonly items: readonly PlannedItem[]; readonly inWindow: boolean; readonly today: string } {
-  const today = formatISO(thaiToday(input.now));
-  const hour = thaiClock(input.now).hour;
-  const w = SLOT_WINDOW[input.slot];
-  const inWindow = hour >= w.from && hour < w.to;
-  if (!inWindow) return { items: [], inWindow, today };
-  const items = input.reports
-    .filter(
-      (r) =>
-        r.family === 'picture' && r.refreshAtHour !== undefined && (input.only === undefined || input.only.includes(r.id)) &&
-        !isDone(input.state.get(stateKey(slotRefreshId(r.id, input.slot), today))),
-    )
-    .map((r) => ({ report: r.id, day: today }));
-  return { items, inWindow, today };
 }
 
 /** สถานะล่าสุดของรายงานหนึ่งในวันหนึ่ง (CONTEXT.md: มีข้อมูล / ว่าง / ล้ม) · ไม่มีในภาพรวม = ยังไม่ได้ดึง */
@@ -301,15 +240,18 @@ export const PERIOD_CLOSE_CAP_PER_ROUND = 2;
  * เวลาไทยที่วันของข้อมูล "เมื่อวาน" จบครบทุกรายงาน — รายงานยกเลิกของ HotelTime ตัดวันตาม UTC (spec 02 §6) วันของเมื่อวานจึงจบตอน 07:00 ไทย
  * ก่อนเวลานี้รายงานตามวันยังไม่ถึงกำหนด ไม่งั้นรอบที่รันตอนเช้ามืดจะบันทึกว่าวันนั้นเสร็จทั้งที่ยังขาดรายการช่วง 00:00–06:59
  */
-const PER_DAY_DUE_HOUR = 7;
+export const PER_DAY_DUE_HOUR = 7;
+
+/** FoodStory ตัดวันที่เที่ยงคืนไทย (วัดจากเวลาบิล 15 วัน 2026-12-17) — วันของเมื่อวานครบตั้งแต่ 00:00 ไม่ต้องรอ 07:00 แบบ HotelTime (ADR-0017) */
+export const FOODSTORY_DUE_HOUR = 0;
 
 /** สำเร็จแล้ว ไม่ต้องทำซ้ำ — ว่าง (ตรวจแล้วว่าไม่มีรายการ) นับเป็นสำเร็จ */
 export const isDone = (s: DayStatus | undefined): boolean => s === 'data' || s === 'empty';
 
 /** วันของข้อมูลล่าสุดที่ถึงกำหนดแล้ว ณ `now` — เมื่อวาน ตั้งแต่ 07:00 เวลาไทย ก่อนหน้านั้นวันก่อนเมื่อวาน (`exporter status` ใช้กติกาเดียวกัน) */
-export function lastDueDay(now: Date): string {
+export function lastDueDay(now: Date, dueHour: number = PER_DAY_DUE_HOUR): string {
   const today = formatISO(thaiToday(now));
-  return addDaysISO(today, thaiClock(now).hour >= PER_DAY_DUE_HOUR ? -1 : -2);
+  return addDaysISO(today, thaiClock(now).hour >= dueHour ? -1 : -2);
 }
 
 /**
@@ -325,6 +267,8 @@ export function planDailyRun(input: {
   readonly goLive?: string | null;
   /** จำนวนวันของข้อมูลสูงสุดที่เติมในรอบเดียว — ไม่ใส่ = `CATCH_UP_CAP_DAYS` */
   readonly cap?: number;
+  /** ชั่วโมงไทยที่วันของเมื่อวานครบ — ไม่ใส่ = {@link PER_DAY_DUE_HOUR} · `exporter status` ของ FoodStory ส่ง {@link FOODSTORY_DUE_HOUR} */
+  readonly dueHour?: number;
 }): DailyPlan {
   const today = formatISO(thaiToday(input.now));
   const due = (family: ReportFamily, day: string) =>
@@ -332,7 +276,7 @@ export function planDailyRun(input: {
       .filter((r) => r.family === family && !isDone(input.state.get(stateKey(r.id, day))))
       .map((r) => ({ report: r.id, day }));
 
-  const last = lastDueDay(input.now);
+  const last = lastDueDay(input.now, input.dueHour);
   const goLive = input.goLive ?? null;
   const first = goLive ?? addDaysISO(today, -1); // ไม่มีวันเริ่มใช้งาน = ดูแค่เมื่อวาน (ก่อน 07:00 ยังไม่ถึงกำหนด ลูปจึงว่าง)
   const missing: string[] = []; // ใหม่ไปเก่า
@@ -587,6 +531,8 @@ export function planRound(input: {
   readonly state: StoreState;
   readonly goLive?: string | null;
   readonly cap?: number;
+  /** ชั่วโมงไทยที่วันของข้อมูลเมื่อวานครบ — ไม่ใส่ = {@link PER_DAY_DUE_HOUR} (HotelTime) · FoodStory ส่ง {@link FOODSTORY_DUE_HOUR} */
+  readonly dueHour?: number;
 }): RoundPlan {
   const gate = gateRound(input);
   if (!gate.run) return { run: false, reason: gate.reason, today: [], pictures: [], redoYesterday: [], catchUp: [], periodCloses: [], failingCloses: [], backlogDays: 0 };
@@ -595,7 +541,7 @@ export function planRound(input: {
   const ownPending = (r: PlannedReport, day: string) => !isDone(input.state.get(stateKey(roundId(r.id, input.round), day)));
   const perDay = input.reports.filter((r) => r.family === 'per-day');
 
-  const last = lastDueDay(input.now);
+  const last = lastDueDay(input.now, input.dueHour);
   const first = input.goLive ?? yesterday;
   const missing: string[] = []; // ใหม่ไปเก่า
   for (let day = last; day >= first; day = addDaysISO(day, -1)) {
@@ -620,4 +566,27 @@ export function planRound(input: {
     ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : capCloses(planPeriodCloses(input.reports, input.state, today, input.goLive ?? null))),
     backlogDays: missing.length - taken.length,
   };
+}
+
+/**
+ * The jobs of one extraction round, in the order they run (period-close first: it cannot be redone later, today's snapshots are taken again by the next round) — each with the id its result is recorded under. A period-close item records under
+ * `<report>@period-close` and carries the `periodClose` flag (the job then asks for the last day of the closed period and the file is named for it).
+ */
+export function roundItems(plan: RoundPlan, round: RoundHour): { report: string; day: string; recordId: string; periodClose?: true }[] {
+  return [
+    ...plan.periodCloses.map((i) => ({ ...i, recordId: periodCloseId(i.report), periodClose: true as const })),
+    ...plan.catchUp.map((i) => ({ ...i, recordId: i.report })),
+    ...plan.redoYesterday.map((i) => ({ ...i, recordId: redoId(i.report, round) })),
+    ...plan.today.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
+    ...plan.pictures.map((i) => ({ ...i, recordId: roundId(i.report, round) })),
+  ];
+}
+
+/**
+ * FoodStory: login already failed in THIS round for a reason a second login cannot fix (captcha, account, the 429 login limit) → the :30 retry must not log in again
+ * (each login costs a 2captcha solve and the limit grows with every try — ADR-0017; the next round is the retry). A network cause (`dns`/`network`) is retried at :30.
+ * `reports` = today's `_run.json` `reports` of the day folder.
+ */
+export function roundLoginRetryBlocked(reports: RunRecord['reports'], round: RoundHour): boolean {
+  return Object.entries(reports).some(([id, o]) => parseRoundId(id)?.round === round && o.status === 'failed' && isLoginFailureReason(o.error) && classifyFailure(o.error) === 'login');
 }

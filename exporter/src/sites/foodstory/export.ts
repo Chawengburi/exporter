@@ -140,6 +140,10 @@ export type FoodStoryExportOptions = {
   readonly json: boolean;
   /** รอบรายวันตามโมเดลใหม่ (daily.ts, ใบ 06) — ใช้คู่กับ from/to ไม่ได้ (CLI กันไว้) */
   readonly daily: boolean;
+  /** รอบดึง (ADR-0014/0017) `--round HH` — รอบเดียวกับ HotelTime: วันนี้ + snapshot + (08/12) เมื่อวานซ้ำ + เก็บตก ใน login เดียว · ใช้คู่กับ from/to/daily ไม่ได้ (CLI กันไว้) */
+  readonly round?: string;
+  /** เรียกเมื่อรอบจบ (เฉพาะรอบที่ทำงานจริง) — ผู้เรียกใช้ตัดสินว่าจะส่งสรุป Discord ไหน */
+  readonly onRoundDone?: (r: { readonly firstRun: boolean; readonly total: number; readonly failed: number }) => void;
 };
 
 export type FoodStoryReportResult = {
@@ -743,7 +747,7 @@ export async function runFoodStoryExport(opts: FoodStoryExportOptions): Promise<
   // loadCredentials() เองพังก่อนที่จะรู้ว่าอะไรต้อง redact (ตาม pattern เดียวกับ
   // hoteltime/export.ts::runExport)
   // รอบรายวันใช้ตัววางแผน (ADR-0008/0009, ใบ 06) — เติมวันที่ขาดใน login เดียว · รอบรายเดือนคงเดิม
-  if (opts.daily) return runFoodStoryDaily(opts);
+  if (opts.daily || opts.round !== undefined) return runFoodStoryDaily(opts);
   let redact: Redactor = createRedactor([]);
   try {
     const cfg = loadConfig();

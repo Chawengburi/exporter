@@ -10,10 +10,10 @@ import {
   writeNotifyLog,
   type DiscordMessage,
 } from './core/discord.ts';
-import { SCHEDULED_CATCHUP_DONE_MIN, buildStatus, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
+import { buildStatus, roundSettledMin, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
 import { formatISO } from './core/order.ts';
 import { dailyFolder } from './core/placement.ts';
-import { isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
+import { DEFAULT_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
 import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
 import { defaultEnvFile, statusSetup } from './status-setup.ts';
@@ -34,25 +34,27 @@ import type { UploadRunResult } from './core/uploader.ts';
  * vs `DISCORD_WEBHOOK_URL_UPLOAD` (ขา upload, `notifyUpload`)
  */
 
-export type NotifyTrigger = 'hoteltime-daily' | 'hoteltime-round' | 'foodstory-daily' | 'manual';
+export type NotifyTrigger = 'hoteltime-daily' | 'hoteltime-round' | 'foodstory-daily' | 'foodstory-round' | 'manual';
 export type NotifyResult =
   | { readonly status: 'skipped'; readonly reason: string }
   | { readonly status: 'dry-run'; readonly messages: readonly DiscordMessage[] }
   | { readonly status: 'sent'; readonly messages: number }
   | { readonly status: 'failed'; readonly sent: number; readonly error: string };
 
-const FINAL_RUN_HOUR = 18;
-const TRIGGER_LABEL: Readonly<Record<NotifyTrigger, string>> = { 'hoteltime-daily': 'HotelTime daily run', 'hoteltime-round': 'HotelTime round', 'foodstory-daily': 'FoodStory run', manual: 'manual' };
+const TRIGGER_LABEL: Readonly<Record<NotifyTrigger, string>> = { 'hoteltime-daily': 'HotelTime daily run', 'hoteltime-round': 'HotelTime round', 'foodstory-daily': 'FoodStory run', 'foodstory-round': 'FoodStory round', manual: 'manual' };
 
 /**
- * รอบรายวันของ Site ที่รันตามเวลาที่จบหลัง 18:00 = รอบสุดท้ายของวัน → ประเมินเหมือนเป็น 18:30 (ไม่ถอยเวลา ถ้าเลย 18:30 แล้ว) · FoodStory นับเฉพาะเมื่อ
- * รันตามเวลา (มีคีย์ 2captcha) — โหมดพนักงานกดไม่มี "รอบสุดท้าย" (กดซ้ำได้ทั้งวัน)
+ * รอบดึง (ADR-0014/0017) ที่เพิ่งจบ: ประเมิน status เหมือนรอบนั้น "จบสนิท" แล้ว (เวลาเริ่มรอบ + 50 นาที = รอบ + รอบลองซ้ำ :30) — ถ้าประเมินที่เวลาจริง
+ * (เช่น 16:08) ผลของรอบ 16 ที่เพิ่งล้มจะยังไม่ถูกนับว่าเลยกำหนด · ไม่ถอยเวลาถ้าเลยจุดนั้นแล้ว · การสั่งมือ (`notify`, `--daily`) ใช้เวลาจริง
  */
-function evaluationTime(now: Date, trigger: NotifyTrigger, foodstoryScheduled: boolean): Date {
+function evaluationTime(now: Date, trigger: NotifyTrigger): Date {
+  const rounds = trigger === 'hoteltime-round' ? DEFAULT_ROUNDS : trigger === 'foodstory-round' ? FOODSTORY_ROUNDS : null;
+  if (rounds === null) return now;
   const c = thaiClock(now);
-  const scheduledRun = trigger === 'hoteltime-daily' || trigger === 'hoteltime-round' || (trigger === 'foodstory-daily' && foodstoryScheduled);
-  if (!scheduledRun || c.hour < FINAL_RUN_HOUR || c.hour * 60 + c.minute >= SCHEDULED_CATCHUP_DONE_MIN) return now;
-  return new Date(now.getTime() + (SCHEDULED_CATCHUP_DONE_MIN - (c.hour * 60 + c.minute)) * 60_000 - c.second * 1000);
+  const minutes = c.hour * 60 + c.minute;
+  const started = rounds.filter((h) => ROUND_WINDOW[h].from * 60 <= minutes && minutes < ROUND_WINDOW[h].to * 60).at(-1);
+  if (started === undefined || minutes >= roundSettledMin(started)) return now;
+  return new Date(now.getTime() + (roundSettledMin(started) - minutes) * 60_000 - c.second * 1000);
 }
 
 /**
@@ -117,7 +119,7 @@ export async function notifyDiscord(opts: {
     const summary = opts.summary ?? opts.trigger !== 'manual';
     const snapshot = await readStoreSnapshot(dataDir);
     const setup = statusSetup(envFile);
-    const report = buildStatus(snapshot, evaluationTime(now, opts.trigger, setup.foodstoryScheduled), setup);
+    const report = buildStatus(snapshot, evaluationTime(now, opts.trigger), setup);
     // เผื่อ 60 วินาทีก่อนเริ่มรอบ (นาฬิกา/เวลาเริ่มโปรเซส) — เส้นแบ่งว่าไฟล์ไหนเป็นของรอบนี้
     const since = opts.durationMs !== undefined ? now.getTime() - opts.durationMs - 60_000 : undefined;
     const c = thaiClock(now);
@@ -145,6 +147,8 @@ export async function notifyDiscord(opts: {
  */
 async function notifyWholeRoundFailed(opts: {
   readonly kind: 'slot' | 'round';
+  /** which Site's `_run.json` to read (extraction rounds, ADR-0017) — default HotelTime */
+  readonly site?: 'hoteltime' | 'foodstory';
   readonly slot: string;
   /** results of this round: id → base report */
   readonly baseOf: (id: string) => string | null;
@@ -162,12 +166,13 @@ async function notifyWholeRoundFailed(opts: {
     if (url !== null) redact = webhookRedactor(url);
     if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'DISCORD_WEBHOOK_URL_EXPORT is not set in exporter/.env — Discord skipped' };
     const day = formatISO(thaiToday(now));
-    const record = await readRunRecord(dailyFolder(dataDir, 'hoteltime', { from: thaiToday(now), to: thaiToday(now) }));
+    const site = opts.site ?? 'hoteltime';
+    const record = await readRunRecord(dailyFolder(dataDir, site, { from: thaiToday(now), to: thaiToday(now) }));
     const mine = Object.entries(record?.reports ?? {}).flatMap(([id, o]) => { const base = opts.baseOf(id); return base === null ? [] : [{ base, o }]; });
     const failed = mine.flatMap(({ base, o }) => (o.status === 'failed' ? [{ report: base, error: o.error }] : []));
     const c = thaiClock(now);
     const p = (n: number) => String(n).padStart(2, '0');
-    const alert = snapshotSlotAlert({ slot: opts.slot, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, kind: opts.kind });
+    const alert = snapshotSlotAlert({ slot: opts.slot, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, kind: opts.kind, site });
     if (alert === null) return { status: 'sent', messages: 0 };
     const log = await readNotifyLog(dataDir);
     const messages = alert.keys.every((k) => k in log.sent) ? [] : [alert];
@@ -178,9 +183,6 @@ async function notifyWholeRoundFailed(opts: {
     return { status: 'failed', sent: 0, error: redact(`Discord notification failed — ${err instanceof Error ? err.message : String(err)}`) };
   }
 }
-
-export const notifySnapshotSlot = (opts: Omit<Parameters<typeof notifyWholeRoundFailed>[0], 'kind' | 'baseOf'>): Promise<NotifyResult> =>
-  notifyWholeRoundFailed({ ...opts, kind: 'slot', baseOf: (id) => (parseRefreshId(id)?.slot === opts.slot ? parseRefreshId(id)!.base : null) });
 
 /**
  * Alert after an extraction round (ADR-0014, `export --round HH`): one alert when every report of this round failed (login/browser trouble), once per round per day;

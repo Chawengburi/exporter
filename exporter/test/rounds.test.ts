@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_ROUNDS, ROUND_HOURS, gateRound, parseRefreshId, parseRoundId, parseRounds, roundId } from '../src/core/run-planner.ts';
+import { DEFAULT_ROUNDS, ROUND_HOURS, gateRound, parseRefreshId, parseRoundId, roundId } from '../src/core/run-planner.ts';
 
 /**
  * exporter-hoteltime-4h-rounds ticket 02: ตารางรอบดึง 6 รอบ + สวิตช์ HOTELTIME_ROUNDS + id ต่อรอบ (seam 1 — ตัวผังรอบ)
@@ -8,35 +8,15 @@ import { DEFAULT_ROUNDS, ROUND_HOURS, gateRound, parseRefreshId, parseRoundId, p
 
 const thai = (hhmm: string, day = '2026-11-18') => new Date(`${day}T${hhmm}:00+07:00`);
 
-test('ตารางรอบ = 04, 08, 12, 16, 20, 23 · ค่าเริ่ม = 08,12,16,20,23 (04 ยังไม่เปิดจนกว่าจะดูผลจริง)', () => {
+test('ตารางรอบ = 04, 08, 12, 16, 20, 23 · ค่าเริ่ม = ครบ 6 รอบ (04 เปิดเป็นรอบทดลอง 2026-12-17)', () => {
   assert.deepEqual([...ROUND_HOURS], ['04', '08', '12', '16', '20', '23']);
-  assert.deepEqual([...DEFAULT_ROUNDS], ['08', '12', '16', '20', '23']);
-});
-
-test('HOTELTIME_ROUNDS: ไม่ตั้ง/ว่าง = ค่าเริ่ม (ลืมตั้งต้องไม่ทำให้ระบบเงียบ) · off/none = ปิดทั้งหมดอย่างชัดเจน', () => {
-  assert.deepEqual(parseRounds(undefined), { rounds: DEFAULT_ROUNDS });
-  assert.deepEqual(parseRounds('   '), { rounds: DEFAULT_ROUNDS });
-  assert.deepEqual(parseRounds('off'), { rounds: [] });
-  assert.deepEqual(parseRounds('NONE'), { rounds: [] });
-});
-
-test('HOTELTIME_ROUNDS: รายการชั่วโมง — เว้นวรรค/ซ้ำ/เลขหลักเดียวได้ ผลเรียงตามเวลา', () => {
-  assert.deepEqual(parseRounds('04, 12'), { rounds: ['04', '12'] });
-  assert.deepEqual(parseRounds('23,08,08'), { rounds: ['08', '23'] });
-  assert.deepEqual(parseRounds('8,12'), { rounds: ['08', '12'] });
-});
-
-test('HOTELTIME_ROUNDS ผิดรูปแบบ = error (พิมพ์ผิดต้องไม่ปิดรอบเงียบ ๆ) · ชั่วโมงที่ไม่ใช่รอบ = error', () => {
-  for (const bad of ['08,xx', '24', '09', '06,23', '08;12', '4h']) {
-    const r = parseRounds(bad);
-    assert.ok('error' in r, `${bad} ต้องเป็น error`);
-  }
-  assert.match((parseRounds('09') as { error: string }).error, /HOTELTIME_ROUNDS/);
+  assert.deepEqual([...DEFAULT_ROUNDS], ['04', '08', '12', '16', '20', '23']);
 });
 
 test('รอบที่ไม่อยู่ในรายการ → ไม่มีแผน (ไม่ login) แม้อยู่ในหน้าต่าง', () => {
   assert.deepEqual(gateRound({ now: thai('08:05'), round: '08', enabled: ['12'] }), { run: false, reason: 'disabled' });
-  assert.deepEqual(gateRound({ now: thai('04:05'), round: '04', enabled: DEFAULT_ROUNDS }), { run: false, reason: 'disabled' });
+  assert.deepEqual(gateRound({ now: thai('04:05'), round: '04', enabled: ['08', '12', '16', '20', '23'] }), { run: false, reason: 'disabled' }); // 04 ปิดได้ด้วย HOTELTIME_ROUNDS
+  assert.deepEqual(gateRound({ now: thai('04:05'), round: '04', enabled: DEFAULT_ROUNDS }), { run: true, reason: null });
 });
 
 test('รอบนอกหน้าต่าง → ไม่มีแผน · รอบที่เปิดและอยู่ในหน้าต่าง → รัน', () => {
@@ -75,15 +55,4 @@ test('id ต่อรอบไม่ชนกันและไม่ชน id �
   assert.deepEqual(parseRefreshId('arrivals@refresh-23'), { base: 'arrivals', slot: '23' });
   assert.equal(parseRefreshId('arrivals@round-12'), null);
   assert.equal(parseRefreshId('trial-balance@period-close'), null);
-});
-
-test('HOTELTIME_SNAPSHOT_SLOTS เดิมไม่เปิดรอบใหม่: parseRounds ไม่อ่านตัวแปรนั้น — รอบเปิดจาก HOTELTIME_ROUNDS เท่านั้น', () => {
-  const saved = process.env.HOTELTIME_SNAPSHOT_SLOTS;
-  process.env.HOTELTIME_SNAPSHOT_SLOTS = '06,23';
-  try {
-    assert.deepEqual(parseRounds(undefined), { rounds: DEFAULT_ROUNDS });
-    assert.deepEqual(parseRounds('off'), { rounds: [] });
-  } finally {
-    if (saved === undefined) delete process.env.HOTELTIME_SNAPSHOT_SLOTS; else process.env.HOTELTIME_SNAPSHOT_SLOTS = saved;
-  }
 });

@@ -115,11 +115,11 @@ test('🔴 สรุปรอบ: รายงานที่ล้มขึ้�
   assert.doesNotMatch(summary!.content.split('Failed (')[0]!, /Timeout/);
 });
 
-test('🔴 แจ้งเตือนเมื่อรายงานยังล้มหลังรอบเก็บตกสุดท้าย — บอก Site วันของข้อมูล ชื่อรายงาน สาเหตุ · ก่อน 18:30 (ยังรอรอบเก็บตก) ไม่แจ้ง', () => {
+test('🔴 แจ้งเตือนเมื่อรายงานของเมื่อวานยังล้มหลังรอบ 12 (รอบยืนยัน) — บอก Site วันของข้อมูล ชื่อรายงาน สาเหตุ · ก่อน 12:50 (รอบ 12 ยังลองซ้ำ) ไม่แจ้ง', () => {
   const s = healthy();
   const failing = { ...s, hoteltime: [s.hoteltime[0]!, folder('2026-10-13', { postings: ['failed', 'Timeout 60000ms exceeded'], invoices: 'data', cancelled: 'empty' }, { arrivals: 'data', 'trial-balance': 'data' }), s.hoteltime[2]!] };
-  assert.deepEqual(discordMessages(buildStatus(failing, thai('2026-10-14T16:00'), SETUP), { summary: false, alreadySent: NONE }), []);
-  const ms = discordMessages(buildStatus(failing, thai('2026-10-14T18:30'), SETUP), { summary: false, alreadySent: NONE });
+  assert.deepEqual(discordMessages(buildStatus(failing, thai('2026-10-14T11:00'), SETUP), { summary: false, alreadySent: NONE }), []);
+  const ms = discordMessages(buildStatus(failing, thai('2026-10-14T13:00'), SETUP), { summary: false, alreadySent: NONE });
   assert.equal(ms.length, 1);
   assert.match(ms[0]!.content, /HotelTime[^\n]*2026-10-13[^\n]*postings failed[^\n]*Timeout/);
   assert.deepEqual(ms[0]!.keys, ['failed@hoteltime@2026-10-13@postings@2026-10-14']);
@@ -505,4 +505,13 @@ test('alert: failures caused by DNS are one alert per day and cause, with a coun
   assert.match(ms[0]!.content, /HotelTime[^\n]*2026-10-13[^\n]*3 reports failed[^\n]*DNS failure/);
   assert.deepEqual(ms[0]!.keys, ['failed@hoteltime@2026-10-13@dns@2026-10-14']);
   assert.deepEqual(keysOf(discordMessages(r, { summary: false, alreadySent: new Set(ms[0]!.keys) })), []); // sent once
+});
+
+test('snapshotSlotAlert ของ FoodStory (ADR-0017): หัวข้อและ key ระบุ Site · ไม่ชนกับของ HotelTime ที่รอบเดียวกัน · ไม่ใส่ site = HotelTime เหมือนเดิม', () => {
+  const failed = [{ report: 'salebybill', error: 'x' }];
+  const fs = snapshotSlotAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed, kind: 'round', site: 'foodstory' })!;
+  const ht = snapshotSlotAlert({ slot: '12', day: '2026-10-14', at: '2026-10-14 12:05', total: 1, failed, kind: 'round' })!;
+  assert.match(fs.content, /### FoodStory extraction round 12:00 failed/);
+  assert.deepEqual(fs.keys, ['round-failed@foodstory@12@2026-10-14']);
+  assert.deepEqual(ht.keys, ['round-failed@hoteltime@12@2026-10-14']);
 });

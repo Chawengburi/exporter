@@ -102,18 +102,21 @@ test('🔴 สี่สถานะต่อวันของข้อมูล
   assert.match(problems, /2026-10-11[^\n]*not fetched 2 \(invoices, cancelled\)/);
 });
 
-test('HotelTime เมื่อวานยังไม่ได้ดึง: ก่อน 15:00 = รอรอบเที่ยง · หลัง 15:00 = ปัญหา ชี้ไปดู Windmill · ล้มก่อน 18:30 = รอรอบเก็บตก', () => {
+test('HotelTime เมื่อวานยังไม่ได้ดึง: ก่อน 08:50 = รอรอบ 08 · หลังนั้น = ปัญหา ชี้ไปดู Windmill · ล้มบางใบ = รอบ 12 ลองซ้ำ (ข้อมูลเฉย ๆ) จน 12:50 แล้วเป็นปัญหา (ADR-0017)', () => {
   const s = healthy();
   const noYesterday = { ...s, hoteltime: replace(without(s.hoteltime, '2026-10-14'), folder('2026-10-13', { pictures: PICS_HT })) };
-  const early = buildStatus(noYesterday, thai('2026-10-14T11:00'), SETUP);
+  const early = buildStatus(noYesterday, thai('2026-10-14T08:30'), SETUP);
   assert.equal(early.verdict, 'ok', text(early));
-  assert.match(text(early), /waiting/);
-  const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), SETUP);
+  assert.match(text(early), /2026-10-13[^\n]*waiting for the 08:00 round/);
+  const late = buildStatus(noYesterday, thai('2026-10-14T09:00'), SETUP);
   assert.equal(late.verdict, 'problem');
   assert.match(late.problems.join('\n'), /2026-10-13[\s\S]*Windmill/);
   const failing = { ...s, hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: { ...ALL_HT, postings: ['failed', 'x'] }, pictures: PICS_HT })) };
-  assert.equal(buildStatus(failing, thai('2026-10-14T16:00'), SETUP).verdict, 'ok');
-  assert.match(buildStatus(failing, thai('2026-10-14T19:00'), SETUP).problems.join('\n'), /postings/);
+  assert.equal(buildStatus(failing, thai('2026-10-14T08:30'), SETUP).verdict, 'ok'); // รอรอบ 08
+  const between = buildStatus(failing, thai('2026-10-14T11:00'), SETUP);
+  assert.equal(between.verdict, 'ok'); // รอบ 08 เสร็จแล้ว รอบ 12 ลองซ้ำ — ข้อมูลเฉย ๆ
+  assert.match(text(between), /2026-10-13[^\n]*the 12:00 round tries again/);
+  assert.match(buildStatus(failing, thai('2026-10-14T13:00'), SETUP).problems.join('\n'), /postings/);
 });
 
 test('🔴 รายงาน snapshot: ของวันนี้ยังไม่ได้ถ่าย HotelTime หลัง 15:00 = ปัญหา · snapshot ของวันที่ผ่านไปแล้วหาย = บอกว่าหายถาวร เติมไม่ได้ (ไม่ใช่ปัญหาที่แก้ได้)', () => {
@@ -168,15 +171,15 @@ const STAFF_WORDING = /ดับเบิลคลิก|กด captcha|ไม�
 const STAFF_WORDING_EN = /double-click|solve the captcha|press again|Exporter - FoodStory Daily/;
 const notesOf = (r: ReturnType<typeof buildStatus>) => [...r.notes.problems, ...r.notes.actions].join('\n');
 
-test('🔴 FoodStory รันตามเวลา: เมื่อวานยังไม่ได้ดึงก่อน 15:00 = รอรอบเที่ยง · หลัง 15:00 = ปัญหาชี้ Windmill · ไม่มีคำของ "พนักงานกด" เลย', () => {
+test('🔴 FoodStory รันตามเวลา: เมื่อวานยังไม่ได้ดึงก่อน 08:50 = รอรอบ 08 · หลังนั้น = ปัญหาชี้ Windmill · ไม่มีคำของ "พนักงานกด" เลย', () => {
   const s = healthy();
   const noYesterday = { ...s, foodstoryDaily: replace(without(s.foodstoryDaily, '2026-10-14'), folder('2026-10-13', { pictures: PICS_FS })) };
-  const early = buildStatus(noYesterday, thai('2026-10-14T11:00'), SCHEDULED);
+  const early = buildStatus(noYesterday, thai('2026-10-14T08:30'), SCHEDULED);
   assert.equal(early.verdict, 'ok', text(early));
-  assert.match(text(early), /FoodStory daily \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
-  assert.match(text(early), /2026-10-13[^\n]*waiting for the noon round/);
+  assert.match(text(early), /FoodStory daily \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/); // ADR-0017: same rounds as HotelTime
+  assert.match(text(early), /2026-10-13[^\n]*waiting for the 08:00 round/);
   assert.doesNotMatch(text(early), STAFF_WORDING);
-  const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), SCHEDULED);
+  const late = buildStatus(noYesterday, thai('2026-10-14T09:30'), SCHEDULED);
   assert.equal(late.verdict, 'problem');
   assert.match(late.problems.join('\n'), /2026-10-13[\s\S]*Windmill/);
   assert.doesNotMatch(text(late), STAFF_WORDING);
@@ -184,16 +187,16 @@ test('🔴 FoodStory รันตามเวลา: เมื่อวานย
   assert.equal(late.sites[1]!.mode, 'auto');
   assert.equal(late.setup.foodstoryScheduled, true);
   // เครื่องที่ไม่มีคีย์ = พนักงานกดเหมือนเดิม
-  const manual = buildStatus(noYesterday, thai('2026-10-14T15:30'), SETUP);
+  const manual = buildStatus(noYesterday, thai('2026-10-14T09:30'), SETUP);
   assert.equal(manual.sites[1]!.mode, 'manual');
   assert.match(text(manual), /FoodStory daily \(pressed by hand\)/);
   assert.equal(manual.setup.foodstoryScheduled, false);
 });
 
-test('🔴 FoodStory รันตามเวลา: รายงานล้มก่อน 18:30 = รอรอบเก็บตก · หลังจากนั้น = ปัญหา (ไม่ให้ไปกดใหม่)', () => {
+test('🔴 FoodStory รันตามเวลา: รายงานของเมื่อวานล้มก่อน 12:50 = รอบ 12 ลองซ้ำ · หลังจากนั้น = ปัญหา (ไม่ให้ไปกดใหม่)', () => {
   const s = healthy();
   const failing = { ...s, foodstoryDaily: replace(s.foodstoryDaily, folder('2026-10-13', { perDay: { ...ALL_FS, pay: ['failed', 'x'] }, pictures: PICS_FS })) };
-  assert.equal(buildStatus(failing, thai('2026-10-14T16:00'), SCHEDULED).verdict, 'ok');
+  assert.equal(buildStatus(failing, thai('2026-10-14T11:00'), SCHEDULED).verdict, 'ok');
   const evening = buildStatus(failing, thai('2026-10-14T19:00'), SCHEDULED);
   assert.equal(evening.verdict, 'problem');
   assert.match(evening.problems.join('\n'), /2026-10-13[^\n]*pay/);
@@ -232,8 +235,8 @@ const loginFailed = (s: StoreSnapshot): StoreSnapshot => ({
   folder('2026-10-14', { pictures: { current_stock: ['failed', LOGIN], salebymonthsum: ['failed', LOGIN] } })),
 });
 
-test('🔴 FoodStory login ล้ม (รันตามเวลา): บรรทัดเดียวบอกเหตุผล · ก่อน 18:30 = รอรอบเก็บตก · หลังจากนั้น = ปัญหาชี้ Windmill · ไม่ใช่ "ให้ไปกด"', () => {
-  const noon = buildStatus(loginFailed(healthy()), thai('2026-10-14T12:30'), SCHEDULED);
+test('🔴 FoodStory login ล้ม (รันตามเวลา): บรรทัดเดียวบอกเหตุผล · ก่อนรอบ 08 จบ = รอ · หลังจากนั้น = ปัญหาชี้ Windmill · ไม่ใช่ "ให้ไปกด"', () => {
+  const noon = buildStatus(loginFailed(healthy()), thai('2026-10-14T07:30'), SCHEDULED);
   const line = noon.sections.flatMap((x) => x.lines).filter((l) => /login failed/.test(l.text));
   assert.equal(line.length, 1, text(noon));
   assert.equal(line[0]!.level, 'wait');
@@ -400,12 +403,15 @@ test('exporter status: โฟลเดอร์คลังไม่มีอย
 
 // ── จาก code review ใบ 07 ──
 
-test('🔴 --json: ทุกวันและทุกงวดมี level + note ตามกติกาเวลา — ใบ 08 ไม่ต้องคิดกติกา 15:00/18:30 ซ้ำ · บอกว่าไม่ได้กดมากี่วันเป็นตัวเลข', () => {
+test('🔴 --json: ทุกวันและทุกงวดมี level + note ตามกติกาของรอบ — ใบ 08 ไม่ต้องคิดกติกาเวลาซ้ำ · บอกว่าไม่ได้กดมากี่วันเป็นตัวเลข', () => {
   const s = healthy();
   const failing = { ...s, hoteltime: replace(s.hoteltime, folder('2026-10-13', { perDay: { ...ALL_HT, postings: ['failed', 'x'] }, pictures: PICS_HT })) };
-  const afternoon = buildStatus(failing, thai('2026-10-14T16:00'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
-  assert.equal(afternoon.level, 'wait');
-  assert.match(afternoon.note, /catch-up/);
+  const morning = buildStatus(failing, thai('2026-10-14T08:30'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
+  assert.equal(morning.level, 'wait');
+  assert.match(morning.note, /08:00 round/);
+  const midday = buildStatus(failing, thai('2026-10-14T11:00'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
+  assert.equal(midday.level, 'info');
+  assert.match(midday.note, /12:00 round tries again/);
   const evening = buildStatus(failing, thai('2026-10-14T19:00'), SETUP).sites[0]!.days.find((d) => d.day === '2026-10-13')!;
   assert.equal(evening.level, 'problem');
   const fs = buildStatus({ ...s, foodstoryDaily: s.foodstoryDaily.filter((f) => f.day <= '2026-10-10') }, EVENING_14, SETUP).sites[1]!;
@@ -432,7 +438,7 @@ test('🔴 วันเริ่มใช้งานอยู่หลังว
 test('🔴 snapshot ปิดงวดที่ถึงกำหนดแต่ยังไม่มีรอบไหนลองเลย (เครื่องดับวันที่ 1) ไม่เงียบ — HotelTime ก่อนรอบเที่ยงของวันที่ 1 = รอ · หลังจากนั้น = ปัญหา', () => {
   const s = { ...healthy(), hoteltime: [folder('2026-09-30', { perDay: ALL_HT, pictures: PICS_HT })] };
   const setup = { ...SETUP, goLive: '2026-09-01' };
-  const morning = buildStatus(s, thai('2026-10-01T10:00'), setup).sites[0]!.closes;
+  const morning = buildStatus(s, thai('2026-10-01T09:00'), setup).sites[0]!.closes;
   assert.deepEqual(morning.map((c) => [c.periodEnd, c.level, c.missing]), [['2026-09-30', 'wait', ['trial-balance']]]);
   const later = buildStatus(s, thai('2026-10-02T20:00'), setup);
   assert.match(later.problems.join('\n'), /period-close snapshot of month 2026-09[^\n]*trial-balance[^\n]*2026-10-07/);
@@ -475,11 +481,11 @@ test('🔴 คลังรอบรูปแบบเดิมจริง (ไ�
   assert.doesNotMatch(r.problems.join('\n'), /2026-10-05|retired-report/);
 });
 
-test('🔴 snapshot ปิดงวดแบบรายงานตามวัน (เจ้าของเลือก 2026-10-14): HotelTime ล้มวันที่ 1 ก่อน 18:30 = รอรอบเก็บตก หลังจากนั้น = ปัญหา · พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" (ให้คนเห็นว่าหายจริง)', () => {
+test('🔴 snapshot ปิดงวดแบบรายงานตามวัน (เจ้าของเลือก 2026-10-14): HotelTime ล้มวันที่ 1 = ปัญหา (รอบถัดไปลองซ้ำเอง) · พ้นช่วงลองซ้ำ = ปัญหา "หายถาวร" (ให้คนเห็นว่าหายจริง)', () => {
   const s = { ...healthy(), hoteltime: [folder('2026-09-30', { perDay: ALL_HT, pictures: PICS_HT, closes: { 'trial-balance': ['failed', 'Timeout'] } })] };
   const setup = { ...SETUP, goLive: '2026-09-01' };
   const close = (at: string) => buildStatus(s, thai(at), setup).sites[0]!.closes[0]!;
-  assert.equal(close('2026-10-01T16:00').level, 'wait');
+  assert.equal(close('2026-10-01T16:00').level, 'problem');
   assert.equal(close('2026-10-01T19:00').level, 'problem');
   assert.equal(close('2026-10-03T10:00').level, 'problem');
   const lost = buildStatus(s, thai('2026-10-09T10:00'), setup);
@@ -733,7 +739,7 @@ test('🔴 รอบที่เปิดอยู่แต่ไม่มีผ
   assert.deepEqual(dayOf(r, '2026-10-13').pictures?.roundsRan, ['08', '12']);
   assert.equal(dayOf(r, '2026-10-13').level, 'problem');
   assert.match(text(r), /2026-10-13[^\n]*end-of-day snapshot \(23:00 round\) missing · rounds with a result 08, 12 · 16, 20, 23 left no result/);
-  assert.match(text(r), /2026-10-13[^\n]*a round that should have run left no result[^\n]*HOTELTIME_ROUNDS/);
+  assert.match(text(r), /2026-10-13[^\n]*a round that should have run left no result[^\n]*Windmill/);
   assert.deepEqual(dayOf(r, '2026-10-12').pictures?.roundsMissed, []); // ครบ
   // วันนี้ 20:05: รอบ 16 พ้นหน้าต่าง (16–18) ไม่มีผล = ขาด · รอบ 20 ยังอยู่ในหน้าต่าง (20–22) · รอบ 23 ยังไม่ถึง
   assert.deepEqual(dayOf(r, '2026-10-14').pictures?.roundsMissed, ['16']);
@@ -757,10 +763,9 @@ test('รอบขาดของวันที่เก่ากว่าเ�
   assert.match(dayOf(r, '2026-10-13').note, /cannot be taken again/);
 });
 
-test('readSetupValues อ่าน HOTELTIME_ROUNDS: ไม่ตั้ง = ค่าเริ่ม · ตั้ง = ตามนั้น · ผิดรูปแบบ = ไม่ตรวจ (ไม่โยน)', () => {
-  assert.deepEqual(readSetupValues('/nonexistent/.env', {}).rounds, ['08', '12', '16', '20', '23']);
-  assert.deepEqual(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '12,23' }).rounds, ['12', '23']);
-  assert.equal(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '99' }).rounds, undefined);
+test('readSetupValues: รอบ HotelTime ตายตัวในโค้ด — HOTELTIME_ROUNDS ใน env ไม่มีผลแล้ว', () => {
+  assert.deepEqual(readSetupValues('/nonexistent/.env', {}).rounds, ['04', '08', '12', '16', '20', '23']);
+  assert.deepEqual(readSetupValues('/nonexistent/.env', { HOTELTIME_ROUNDS: '12,23' }).rounds, ['04', '08', '12', '16', '20', '23']);
 });
 
 // ── failures with an infrastructure cause (dns / network) read as one count, not one line per report (ticket 07 of run-record v2) ──
@@ -838,52 +843,72 @@ test('closeLevel in the rounds regime: waits for the 08:00 round on the 1st, the
   assert.match(closeLevel(untried, 'auto', at('2026-12-08', '09:00'), '08').note, /lost for good/);
 });
 
-// ── wording of the schedule: HotelTime runs in rounds (ADR-0014), only the legacy regime has "12:00 · catch-up 15:00/18:00" ──
-test('the HotelTime section title names the rounds when rounds are on, and the old noon schedule only when they are off', () => {
+// ── wording and rules of the rounds regime (ADR-0017): deadlines follow the rounds, not 15:00 / 18:30 ──
+test('the section titles name the rounds of each Site (HotelTime 04.., FoodStory 08..) — there is no noon schedule any more', () => {
   const rounded = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...ROUNDED, foodstoryScheduled: true });
   assert.match(text(rounded), /HotelTime \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/);
-  assert.doesNotMatch(text(rounded), /HotelTime \(runs by itself every day 12:00/);
-  // the FoodStory daily title keeps the 12:00 + catch-up schedule (that is what Windmill really runs for it)
-  assert.match(text(rounded), /FoodStory daily \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
-  const legacy = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...SETUP, rounds: [] } as StatusSetup);
-  assert.match(text(legacy), /HotelTime \(runs by itself every day 12:00 · catch-up 15:00\/18:00\)/);
+  assert.match(text(rounded), /FoodStory daily \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/);
+  const defaults = buildStatus(healthy(), thai('2026-10-14T11:00'), SETUP);
+  assert.match(text(defaults), /HotelTime \(runs by itself in rounds 04 · 08 · 12 · 16 · 20 · 23\)/);
+  assert.doesNotMatch(text(defaults), /every day 12:00|catch-up 15:00/);
 });
 
-// ── wording of the waiting notes in the rounds regime: the next enabled round, never "the noon round" / "the catch-up rounds 15:00/18:00" ──
-test('HotelTime waiting notes name the next enabled round when rounds are on; the legacy regime keeps the old text and the levels do not change', () => {
+test('yesterday not fetched: the note always names the 08:00 round and the problem appears 50 minutes after it starts (08:50), not at 15:00', () => {
   const s = healthy();
   const noYesterday = { ...s, hoteltime: replace(without(s.hoteltime, '2026-10-14'), folder('2026-10-13', { pictures: PICS_HT })) };
-  const legacy = buildStatus(noYesterday, thai('2026-10-14T11:00'), SETUP);
-  assert.match(text(legacy), /2026-10-13[^\n]*waiting for the noon round \(12:00\)/);
-  const rounds = buildStatus(noYesterday, thai('2026-10-14T11:00'), ROUNDED);
-  assert.match(text(rounds), /2026-10-13[^\n]*waiting for the 12:00 round/);
-  assert.doesNotMatch(text(rounds), /noon round|catch-up rounds 15:00/);
-  assert.equal(rounds.verdict, legacy.verdict);
-  // a round that has started is not "next" (it has run, or is running): at 12:30 the next one is 16:00, at 06:00 the first of the day
-  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T12:30'), ROUNDED)), /2026-10-13[^\n]*waiting for the 16:00 round/);
-  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T14:10'), ROUNDED)), /2026-10-13[^\n]*waiting for the 16:00 round/);
-  // fewer rounds enabled: at 11:00 the next is 12; with 08,12 only, at 12:30 none is left today and the note says so instead of the legacy text
-  const few = { ...SETUP, rounds: ['08', '12'] } as StatusSetup;
-  assert.match(text(buildStatus(noYesterday, thai('2026-10-14T11:00'), few)), /2026-10-13[^\n]*waiting for the 12:00 round/);
-  const none = buildStatus(noYesterday, thai('2026-10-14T12:30'), few);
-  assert.match(text(none), /2026-10-13[^\n]*no more rounds today/);
-  assert.doesNotMatch(text(none), /noon round|catch-up rounds/);
-  // after the limit it is a problem as before — wording only: the noon round is not blamed
-  const late = buildStatus(noYesterday, thai('2026-10-14T15:30'), ROUNDED);
+  for (const at of ['2026-10-14T07:10', '2026-10-14T08:49']) {
+    const r = buildStatus(noYesterday, thai(at), ROUNDED);
+    assert.equal(r.verdict, 'ok', at);
+    assert.match(text(r), /2026-10-13[^\n]*waiting for the 08:00 round/);
+  }
+  const late = buildStatus(noYesterday, thai('2026-10-14T08:50'), ROUNDED);
   assert.equal(late.verdict, 'problem');
-  assert.doesNotMatch(late.problems.join('\n'), /noon round|rounds so far/);
+  assert.doesNotMatch(late.problems.join('\n'), /noon round|catch-up|rounds so far/);
   assert.match(late.problems.join('\n'), /2026-10-13[\s\S]*Windmill/);
 });
 
-test('HotelTime snapshot wait notes (pictures branches) name the next round too; a failing snapshot after 18:30 stays a problem without legacy wording', () => {
+test("a due day older than yesterday (HotelTime before 07:00) is judged as overdue at once — both of its rounds are long gone", () => {
+  const s = healthy();
+  const noOld = { ...s, hoteltime: replace(without(without(s.hoteltime, '2026-10-14'), '2026-10-13'), folder('2026-10-12', { pictures: PICS_HT })) };
+  const r = buildStatus(noOld, thai('2026-10-14T05:30'), ROUNDED);
+  assert.match(r.problems.join('\n'), /2026-10-12/);
+});
+
+test("today's snapshot: one failed or missing round is information while rounds remain · two settled rounds in a row = problem · after the last round = lost for good", () => {
+  const roundFolder = (rounds: Record<string, 'data' | readonly ['failed', string]>): Folder => {
+    const reports: Record<string, RunRecord['reports'][string]> = {};
+    for (const [h, r] of Object.entries(rounds)) {
+      reports[`arrivals@round-${h}`] = outcome(`arrivals@round-${h}`, r, '2026-10-14', '2026-10-14');
+      reports[`trial-balance@round-${h}`] = outcome(`trial-balance@round-${h}`, 'data', '2026-10-14', '2026-10-14'); // the other snapshot report is fine in every round
+    }
+    return { day: '2026-10-14', record: { site: 'hoteltime', kind: 'daily', dataThrough: '2026-10-14', runs: [], reports, skipped: [] } };
+  };
+  const one = { ...healthy(), hoteltime: replace(healthy().hoteltime, roundFolder({ '08': 'data', '12': ['failed', 'x'] })) };
+  const at = (hhmm: string) => buildStatus(one, thai(`2026-10-14T${hhmm}`), ROUNDED).sites[0]!.days.find((d) => d.day === '2026-10-14')!;
+  assert.equal(at('13:00').level, 'info');
+  assert.equal(at('13:00').note, 'the next round takes it');
+  const two = { ...healthy(), hoteltime: replace(healthy().hoteltime, roundFolder({ '08': ['failed', 'x'], '12': ['failed', 'x'] })) };
+  const d2 = buildStatus(two, thai('2026-10-14T13:00'), ROUNDED).sites[0]!.days.find((d) => d.day === '2026-10-14')!;
+  assert.equal(d2.pictures?.staleRounds, 2);
+  assert.equal(d2.level, 'problem');
+  assert.match(d2.note, /2 rounds in a row/);
+  const late = buildStatus(one, thai('2026-10-14T23:55'), ROUNDED).sites[0]!.days.find((d) => d.day === '2026-10-14')!;
+  assert.equal(late.level, 'problem');
+  assert.match(late.note, /lost for good/);
+});
+
+test("the 04:00 trial round never counts: before the 08:00 round has settled today's missing snapshot is only waiting", () => {
   const s = healthy();
   const missing = { ...s, hoteltime: without(s.hoteltime, '2026-10-14') };
-  const early = buildStatus(missing, thai('2026-10-14T11:00'), ROUNDED);
-  assert.doesNotMatch(text(early), /noon round|catch-up rounds/);
-  const failing = { ...s, hoteltime: replace(s.hoteltime, folder('2026-10-14', { perDay: ALL_HT, pictures: { ...PICS_HT, 'trial-balance': ['failed', 'x'] } })) };
-  const mid = buildStatus(failing, thai('2026-10-14T13:00'), ROUNDED);
-  assert.match(text(mid), /2026-10-14[^\n]*waiting for the 16:00 round/);
-  assert.doesNotMatch(text(mid), /noon round|catch-up rounds/);
-  const night = buildStatus(failing, thai('2026-10-14T19:00'), ROUNDED);
-  assert.doesNotMatch(text(night), /noon round|catch-up rounds|rounds so far/);
+  const r = buildStatus(missing, thai('2026-10-14T06:00'), ROUNDED);
+  assert.equal(r.verdict, 'ok', text(r));
+}) ;
+
+test('FoodStory ตัดวันที่เที่ยงคืน (ADR-0017): 03:00 เมื่อวานของ FoodStory ถึงกำหนดแล้ว แต่ของ HotelTime ยังเป็นวันก่อนเมื่อวาน (07:00)', () => {
+  const s = healthy();
+  const noYesterdayFs = { ...s, foodstoryDaily: replace(without(s.foodstoryDaily, '2026-10-14'), folder('2026-10-12', { pictures: PICS_FS })) };
+  const r = buildStatus(noYesterdayFs, thai('2026-10-15T03:00'), SCHEDULED);
+  const fsDay = r.sites[1]!.days.find((d) => d.day === '2026-10-14');
+  assert.ok(fsDay !== undefined && (fsDay.perDay?.notFetched.length ?? 0) > 0, 'FoodStory: 2026-10-14 is due at 03:00 and missing');
+  assert.match(text(r), /2026-10-14[^\n]*waiting for the 08:00 round/);
 });

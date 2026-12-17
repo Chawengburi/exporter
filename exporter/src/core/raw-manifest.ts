@@ -65,7 +65,24 @@ export type RawFileEntry = {
    * `{ notBefore }` = ถือไว้จนถึงวันนั้น (ไฟล์ของวันนี้ยังไม่ครบ) · ไม่มี = ส่งได้ (รวมไฟล์เก่าก่อนตารางใหม่ — ส่งตามเดิม) · ตั้งโดย `applyUploadPolicy`
    */
   readonly upload?: 'skip' | { readonly notBefore: string };
+  /**
+   * **ฉบับยังไม่ครบ / ฉบับยืนยัน** (CONTEXT.md · ADR-0017 · ทั้งสอง Site) — เฉพาะ per-day: `false` = ดึงตอนวันของข้อมูลยังไม่จบ (ข้อมูลของวันนี้ ยังเปลี่ยนได้) ·
+   * `true` = ดึงหลังวันจบ · snapshot ไม่มีธง (ไม่มีวันให้ปิด) · **ไม่มีธง = ครบ** (manifest ก่อนมีธงนี้) — อ่านผ่าน `isDayComplete` ·
+   * pipeline ใช้ธงนี้ไม่ให้ cross-check ของวันที่ยังไม่นิ่งบล็อกข้อมูลสด (ดู `.scratch/exporter-foodstory-rounds/schema-contract.md`)
+   */
+  readonly dayComplete?: boolean;
 };
+
+/** ธงของไฟล์ per-day ณ วัน `today` (เวลาไทย) — วันของข้อมูลถึงวันนี้ยังไม่ครบ · picture ไม่มีธง (undefined) · เวลาตัดวันของทั้งสอง Site ตอนนี้ = เที่ยงคืนไทย (FoodStory วัดแล้ว 2026-12-17; HotelTime ใช้กติกาเดียวกับนโยบายอัปโหลดเดิม) */
+export function dayCompleteFor(entry: RawFileEntry, today: string): boolean | undefined {
+  if (entry.family !== 'per-day') return undefined;
+  return entry.range.to < today;
+}
+
+/** อ่านธง: ไม่มี = ครบ (ย้อนหลังเข้ากันได้กับ manifest เก่า) */
+export function isDayComplete(entry: Pick<RawFileEntry, 'dayComplete'>): boolean {
+  return entry.dayComplete !== false;
+}
 
 /**
  * ไฟล์ที่ถูกย้ายไป `_superseded/` เพราะผลใหม่ได้ชื่อเดียวกันแต่ไบต์ต่างกัน — ไฟล์ที่ export มาไม่ถูกลบหรือทับเลย (ADR-0005)
@@ -186,7 +203,9 @@ export function uploadPolicyFor(entry: RawFileEntry, today: string, round: strin
 /** ใส่นโยบายอัปโหลดลงรายการตั้งแต่ตอนวางไฟล์ (ก่อน `recordPublished`) — รอบที่ตายกลางโฟลเดอร์ไม่ทิ้งไฟล์ที่ไม่มีธงให้ขาอัปโหลดส่งผิด (ไม่มีธง = ส่งได้) */
 export function stampUploadPolicy(entry: RawFileEntry, today: string, round: string): RawFileEntry {
   const policy = uploadPolicyFor(entry, today, round);
-  return policy === undefined ? entry : { ...entry, upload: policy };
+  const complete = dayCompleteFor(entry, today);
+  const withFlag = complete === undefined ? entry : { ...entry, dayComplete: complete };
+  return policy === undefined ? withFlag : { ...withFlag, upload: policy };
 }
 
 /**
@@ -203,9 +222,12 @@ export async function applyUploadPolicy(folder: string, touched: readonly string
     if (!set.has(e.file) || e.uploaded !== undefined) return e;
     const { upload: old, ...rest } = e;
     const policy = uploadPolicyFor(e, today, round);
-    if (JSON.stringify(old) === JSON.stringify(policy)) return e; // ไม่เปลี่ยน
+    const complete = dayCompleteFor(e, today);
+    if (JSON.stringify(old) === JSON.stringify(policy) && (e.dayComplete === complete || (e.dayComplete === undefined && complete !== false))) return e; // ไม่เปลี่ยน (ไม่มีธง = ครบ จึงไม่ต้องเขียนธง true ลงรายการเก่า)
     changed = true;
-    return policy === undefined ? rest : { ...rest, upload: policy };
+    const { dayComplete: _oldFlag, ...rest2 } = rest;
+    const withFlag = complete === undefined ? rest2 : { ...rest2, dayComplete: complete };
+    return policy === undefined ? withFlag : { ...withFlag, upload: policy };
   });
   // ไม่เขียนซ้ำเมื่อไม่มีอะไรเปลี่ยน — ลดช่วงอ่านแก้เขียนที่ทับ `uploaded` ที่ขาอัปโหลดเพิ่งบันทึก
   if (changed) await writeRawManifest(folder, { ...manifest, files });
