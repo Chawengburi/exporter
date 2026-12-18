@@ -28,8 +28,8 @@ python3 -I pipeline/run_daily.py \
   --env "$PIPE/.env" --notify \
   --json "$STATE/last-run.json" || rc=$?
 
-# run_daily exit codes: 0 pass | 1 pass with warnings (oracle / completeness; already sent to Discord) | 2 a step failed | 3 another run is active.
+# run_daily exit codes: 0 pass | 1 pass with warnings (oracle / completeness; already sent to Discord) | 2 a step failed. A run that finds the lock taken leaves a `.rerun` flag and exits 0 (the run that holds the lock repeats once).
 # Warnings must not turn the job red (otherwise it is red every day while the exporter still has days it cannot back-fill),
-# so 0/1 = job succeeds, 2/3 = job fails.
+# so 0/1 = job succeeds, 2 = job fails.
 if [ "$rc" -le 1 ]; then exit 0; fi
 exit "$rc"
