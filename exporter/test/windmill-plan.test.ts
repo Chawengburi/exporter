@@ -60,14 +60,14 @@ test('FoodStory และ weekly verify ไม่เปลี่ยนตาม�
   assert.ok(!times.some((c) => /^0 30 0 /.test(c)));
 });
 
-test('รอบ FoodStory (ADR-0017): ชั่วโมงใน setup ตรงกับ FOODSTORY_ROUNDS ของ exporter · 5 รอบ + retry :30 เปิดเสมอทุกโหมด HotelTime (ไม่มีสวิตช์ .env) · ไม่มี 04', () => {
+test('รอบ FoodStory (ADR-0017): ชั่วโมงใน setup ตรงกับ FOODSTORY_ROUNDS ของ exporter · 6 รอบ (รวม 04 ทดลอง) + retry :30 เปิดเสมอ (ไม่มีสวิตช์ .env)', () => {
   assert.deepEqual([...FOODSTORY_ROUND_HOURS], [...FOODSTORY_ROUNDS]);
   for (const s of [plan()]) {
     const r = s.filter((x) => x.job.name === 'foodstory_export_round');
     assert.equal(r.length, FOODSTORY_ROUND_HOURS.length * 2);
     assert.ok(r.every((x) => x.enabled && x.create));
     assert.deepEqual(r.map((x) => x.cron).sort(), FOODSTORY_ROUND_HOURS.flatMap((h: string) => [`0 0 ${Number(h)} * * *`, `0 30 ${Number(h)} * * *`]).sort());
-    assert.ok(!r.some((x) => x.cron.startsWith('0 0 4 ') || x.cron.startsWith('0 30 4 ')));
+    assert.ok(r.some((x) => x.cron === '0 0 4 * * *') && r.some((x) => x.cron === '0 30 4 * * *'));
   }
 });
 

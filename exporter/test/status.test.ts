@@ -176,7 +176,7 @@ test('🔴 FoodStory รันตามเวลา: เมื่อวานย
   const noYesterday = { ...s, foodstoryDaily: replace(without(s.foodstoryDaily, '2026-10-14'), folder('2026-10-13', { pictures: PICS_FS })) };
   const early = buildStatus(noYesterday, thai('2026-10-14T08:30'), SCHEDULED);
   assert.equal(early.verdict, 'ok', text(early));
-  assert.match(text(early), /FoodStory daily \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/); // ADR-0017: same rounds as HotelTime
+  assert.match(text(early), /FoodStory daily \(runs by itself in rounds 04 · 08 · 12 · 16 · 20 · 23\)/); // ADR-0017: same rounds as HotelTime
   assert.match(text(early), /2026-10-13[^\n]*waiting for the 08:00 round/);
   assert.doesNotMatch(text(early), STAFF_WORDING);
   const late = buildStatus(noYesterday, thai('2026-10-14T09:30'), SCHEDULED);
@@ -844,10 +844,10 @@ test('closeLevel in the rounds regime: waits for the 08:00 round on the 1st, the
 });
 
 // ── wording and rules of the rounds regime (ADR-0017): deadlines follow the rounds, not 15:00 / 18:30 ──
-test('the section titles name the rounds of each Site (HotelTime 04.., FoodStory 08..) — there is no noon schedule any more', () => {
+test('the section titles name the rounds of each Site (04.. on both Sites) — there is no noon schedule any more', () => {
   const rounded = buildStatus(healthy(), thai('2026-10-14T11:00'), { ...ROUNDED, foodstoryScheduled: true });
   assert.match(text(rounded), /HotelTime \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/);
-  assert.match(text(rounded), /FoodStory daily \(runs by itself in rounds 08 · 12 · 16 · 20 · 23\)/);
+  assert.match(text(rounded), /FoodStory daily \(runs by itself in rounds 04 · 08 · 12 · 16 · 20 · 23\)/);
   const defaults = buildStatus(healthy(), thai('2026-10-14T11:00'), SETUP);
   assert.match(text(defaults), /HotelTime \(runs by itself in rounds 04 · 08 · 12 · 16 · 20 · 23\)/);
   assert.doesNotMatch(text(defaults), /every day 12:00|catch-up 15:00/);

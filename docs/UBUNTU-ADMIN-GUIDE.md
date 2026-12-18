@@ -66,7 +66,7 @@ bash ~/chawengburi-exporter/deploy/ubuntu/install.sh
 ตัวติดตั้งทำ 9 ขั้นเอง: เช็ค Node.js → ติดตั้ง package → ติดตั้ง Chromium (ถามรหัส sudo ครั้งแรก) → **ถามรหัส HotelTime/FoodStory**
 (รหัสผ่านไม่แสดงบนจอ · ชื่อสาขากด Enter = ใช้ค่าตั้งต้น "Chaweng Buri Resort") → **ตั้งวันเริ่มใช้งานเป็นวันนี้ และถาม URL ของ Discord
 webhook** (ไม่แสดงบนจอ · กด Enter เฉย ๆ = ข้าม) → สุ่มรหัสฐานข้อมูล Windmill → วางไอคอน FoodStory บน Desktop → เปิดและตั้งค่า Windmill
-(รหัส admin, ตารางเวลา: HotelTime รอบดึง 04 / 08 / 12 / 16 / 20 / 23 · FoodStory รอบดึง 08 / 12 / 16 / 20 / 23) → ลองล็อกอิน HotelTime
+(รหัส admin, ตารางเวลา: HotelTime รอบดึง 04 / 08 / 12 / 16 / 20 / 23 · FoodStory รอบดึง 04 / 08 / 12 / 16 / 20 / 23) → ลองล็อกอิน HotelTime
 
 - จบครบทุกขั้น: ขึ้น **✅ Installation complete** หรือ **⚠️ The program part is installed — N more thing(s) still to do** พร้อมรายการ
 - หยุดกลางทาง: ขึ้น **✘ …** พร้อมวิธีแก้ (และรายการที่ยังต้องทำ ถ้ามี)
@@ -184,7 +184,7 @@ cd ~/chawengburi-exporter/exporter && node src/index.ts export --site foodstory 
 cd ~/chawengburi-exporter && git pull && bash deploy/ubuntu/install.sh
 ```
 
-- **อย่าอัปเดตช่วงที่รอบกำลังรัน:** HotelTime ตั้งแต่ชั่วโมงเต็มของ 04 / 08 / 12 / 16 / 20 / 23 ไปถึงราว :55 (รอบ + retry :30 + pipeline ที่ตามหลัง) · FoodStory 08 / 12 / 16 / 20 / 23 เช่นกัน · หรือตอนมีคนกดไอคอนสำรองของ FoodStory อยู่
+- **อย่าอัปเดตช่วงที่รอบกำลังรัน:** HotelTime ตั้งแต่ชั่วโมงเต็มของ 04 / 08 / 12 / 16 / 20 / 23 ไปถึงราว :55 (รอบ + retry :30 + pipeline ที่ตามหลัง) · FoodStory เวลาเดียวกัน · หรือตอนมีคนกดไอคอนสำรองของ FoodStory อยู่
 - ตัวติดตั้งรันซ้ำปลอดภัย: ไม่ถามรหัสซ้ำ ไม่แตะค่าใน `.env` (เติมแค่ที่ยังไม่มี) ติดตั้ง package ใหม่เฉพาะเมื่อเปลี่ยน และ deploy สคริปต์ Windmill
   ที่เปลี่ยนให้เอง
 - 🔴 **ต้องรัน `bash deploy/ubuntu/install.sh` ทุกครั้งหลัง `git pull`** — ไม่ใช่ `git pull` เฉย ๆ แล้วไปตั้ง Windmill ต่อเลย · install.sh เป็น
@@ -195,7 +195,7 @@ cd ~/chawengburi-exporter && git pull && bash deploy/ubuntu/install.sh
 
 ## FoodStory รันเองทุกวันบน Windmill (2captcha)
 
-Windmill รัน FoodStory ด้วย **รอบดึงชุดเดียวกับ HotelTime** (ADR-0017): 08 · 12 · 16 · 20 · 23 (ไม่มี 04) แต่ละรอบ login ครั้งเดียว (job `foodstory_export_round` พร้อมรอบลองซ้ำ :30 — ตัวติดตั้งตั้งให้เอง) ·
+Windmill รัน FoodStory ด้วย **รอบดึงชุดเดียวกับ HotelTime** (ADR-0017): 04 · 08 · 12 · 16 · 20 · 23 (04 เป็นรอบทดลองของทั้งสอง Site) แต่ละรอบ login ครั้งเดียว (job `foodstory_export_round` พร้อมรอบลองซ้ำ :30 — ตัวติดตั้งตั้งให้เอง) ·
 ดึง snapshot ครบชุด + รายงานตามวันของ "วันนี้" (ฉบับยังไม่ครบ) + เติมวันที่ค้าง (08/12 ดึงของเมื่อวานซ้ำ) · **อัปโหลดเข้า uploader เฉพาะรอบ 12:00** · login ที่ล้มเพราะ captcha/บัญชี/ถูกจำกัดความถี่ (429)
 ไม่ลองซ้ำในรอบเดียวกัน (กันเสียเงิน 2captcha ซ้ำและถูกบล็อกหนักขึ้น) · FoodStory มี worker Chromium ของตัวเอง (tag `chromium-foodstory`) แยกจาก HotelTime · login แก้
 captcha (Cloudflare Turnstile ตั้งแต่ 2026-11-13) เองด้วยบริการ 2captcha (ADR-0010) จึงต้องมีคีย์ — ตัวติดตั้งถามให้ตอนติดตั้ง/อัปเดตถ้ายังไม่มี หรือใส่เอง:

@@ -30,7 +30,7 @@ test('--round ใช้ร่วมกับโหมดอื่นไม่ไ
   assert.match(gone.out, /unknown option/);
 });
 
-test('FoodStory --round (ADR-0017): ใช้ได้เฉพาะ --report all โดดเดี่ยว · ไม่ปนกับ --daily/--from/--to/รายงานเดียว · ชั่วโมงที่ไม่ใช่รอบ FoodStory (04) ไม่ login', () => {
+test('FoodStory --round (ADR-0017): ใช้ได้เฉพาะ --report all โดดเดี่ยว · ไม่ปนกับ --daily/--from/--to/รายงานเดียว · ชั่วโมงที่ไม่ใช่รอบ (99) ปฏิเสธก่อน login', () => {
   for (const extra of [['--daily'], ['--from', '01/12/2026', '--to', '02/12/2026']]) {
     const bad = run(['--site', 'foodstory', '--report', 'all', '--round', '12', ...extra]);
     assert.equal(bad.code, 1, extra.join(' '));
@@ -39,9 +39,9 @@ test('FoodStory --round (ADR-0017): ใช้ได้เฉพาะ --report a
   const single = run(['--site', 'foodstory', '--report', 'salebybill', '--round', '12']);
   assert.equal(single.code, 1);
   assert.match(single.out, /whole extraction round/);
-  const wrongHour = run(['--site', 'foodstory', '--report', 'all', '--round', '04']);
-  assert.equal(wrongHour.code, 0); // 04 ไม่ใช่รอบของ FoodStory — ออกทันทีไม่ login (ผ่านด่านรับ flag ไปแล้ว)
-  assert.match(wrongHour.out, /not a FoodStory round|round_disabled/);
+  const wrongHour = run(['--site', 'foodstory', '--report', 'all', '--round', '99']);
+  assert.equal(wrongHour.code, 1); // ไม่ใช่ชั่วโมงรอบ — ล้มก่อน login แบบเดียวกับ HotelTime (04 เป็นรอบของ FoodStory แล้ว จึงใช้ 99 ไม่ให้เทสต์ผูกกับนาฬิกา)
+  assert.match(wrongHour.out, /--round must be one of/);
 });
 
 test('--round รับเฉพาะ --report all (รอบดึงคือชุดเต็ม)', () => {

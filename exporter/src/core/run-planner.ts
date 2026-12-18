@@ -109,7 +109,7 @@ export type RoundHour = '04' | '08' | '12' | '16' | '20' | '23';
  * · แต่ละรอบมี id ผลของตัวเอง `<report>@round-<HH>` ใน `_run.json` (แยกจาก `@refresh*` เดิมที่ยังอ่านได้ในโฟลเดอร์ย้อนหลัง · `parseRefreshId` ไม่เห็น id นี้)
  */
 export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as RoundHour[];
-/** รอบของ FoodStory (ADR-0017) — ไม่มี 04 จนกว่าผลทดลอง 04:00 ของ HotelTime (ตั๋ว 11 ของ 4h-rounds) ชัด */
+/** รอบของ FoodStory (ADR-0017) — 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-18 (เจ้าของสั่งเปิดทั้งสอง Site; ตั๋ว 11 ของ 4h-rounds ยังค้าง) ถ้าไม่ต้องการ ปิด schedule 04:00 ที่ Windmill UI */
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
 /** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; FoodStory เป็นส่วนย่อย — ตรวจตอนโหลด) */
 export const ROUND_HOURS: readonly RoundHour[] = HOTELTIME_ROUNDS;

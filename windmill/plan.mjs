@@ -1,7 +1,7 @@
 /**
  * What Windmill should run, as plain data — separated from `setup.mjs` (which talks to the REST API) so it can be tested without Windmill (exporter/test/windmill-plan.test.ts)
  *
- * Since ADR-0017 there is ONE regime and no switch in `.env`: HotelTime runs the six extraction rounds (04–23), FoodStory the five (08–23), each with a retry 30 minutes later, and each Site's
+ * Since ADR-0017 there is ONE regime and no switch in `.env`: both Sites run the six extraction rounds (04–23; 04 is a trial on both), each with a retry 30 minutes later, and each Site's
  * pipeline follows every round. The old schedules (HotelTime noon / 15:00 / 18:00 / the 06:00 and 23:00 snapshot slots and their pipeline schedules, FoodStory noon / 15:00 / 18:00) are **retired**:
  * they stay in the lists below only so `setup.mjs` switches off a copy that already exists on a machine (it never deletes), and they are never created or enabled. To pause a round, disable its schedule in the Windmill UI.
  */
@@ -115,7 +115,7 @@ export const FS_PIPELINE_JOBS = [
     timeout: PIPELINE_TIMEOUT_S,
     tag: FOODSTORY_TAG,
     // +20 minutes after each FoodStory round, and again at +50 (after the :30 retry) — the same shape as the HotelTime pipeline · the first schedule keeps the script's own path
-    // (it used to be 12:45/15:45/18:45 after the old daily runs, which no longer exist) · it runs on the FoodStory worker, so it never overlaps a FoodStory round (and not itself: exit 3)
+    // (it used to be 12:45/15:45/18:45 after the old daily runs, which no longer exist) · it runs on the FoodStory worker, so it never overlaps a FoodStory round (and a run that meets another run's lock leaves a `.rerun` flag and exits 0 — the schema side repeats the run once)
     schedules: FOODSTORY_ROUND_HOURS.flatMap((hh, i) => [
       { ...(i === 0 ? {} : { suffix: `r${hh}` }), cron: cronAt(hh, 20), summary: `[Pipeline] FoodStory (${hh}.20) Bronze→Silver→Gold→D1, after the ${hh}.00 round` },
       { suffix: `r${hh}b`, cron: cronAt(hh, 50), summary: `[Pipeline] FoodStory (${hh}.50) Bronze→Silver→Gold→D1, after the ${hh}.30 retry` },

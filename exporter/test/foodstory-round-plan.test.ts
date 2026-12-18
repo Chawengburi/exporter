@@ -17,16 +17,18 @@ const days = (items: readonly { report: string; day: string }[]) => items.map((i
 const TODAY = '2026-11-18';
 const YESTERDAY = '2026-11-17';
 
-test('ตารางรอบของ FoodStory = 08, 12, 16, 20, 23 (ไม่มี 04 จนกว่าผลทดลอง HotelTime ชัด) · ตัดวันที่เที่ยงคืน ไม่ใช่ 07:00 ของ HotelTime', () => {
-  assert.deepEqual([...FOODSTORY_ROUNDS], ['08', '12', '16', '20', '23']);
+test('ตารางรอบของ FoodStory = 04, 08, 12, 16, 20, 23 (04 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-18) · ตัดวันที่เที่ยงคืน ไม่ใช่ 07:00 ของ HotelTime', () => {
+  assert.deepEqual([...FOODSTORY_ROUNDS], ['04', '08', '12', '16', '20', '23']);
   assert.equal(FOODSTORY_DUE_HOUR, 0);
   assert.equal(PER_DAY_DUE_HOUR, 7);
 });
 
-test('รอบ 04 ไม่อยู่ในตาราง FoodStory → ไม่มีแผน ไม่ login', () => {
+test('รอบ 04 (ทดลอง 2026-12-18): รันได้ — วันนี้ + snapshot · ไม่ดึงซ้ำเมื่อวาน (นั่นเป็นของรอบ 08/12)', () => {
   const p = plan('04', '04:05');
-  assert.equal(p.run, false);
-  assert.deepEqual([p.today, p.pictures, p.redoYesterday, p.catchUp], [[], [], [], []]);
+  assert.equal(p.run, true);
+  assert.ok(p.today.length > 0 && p.pictures.length > 0);
+  assert.deepEqual(p.redoYesterday, []);
+  assert.equal(plan('04', '07:00').run, false); // นอกหน้าต่าง 04:00–06:00
 });
 
 test('รอบ 08: วันนี้ + snapshot + ดึงซ้ำเมื่อวานแม้สำเร็จแล้ว', () => {

@@ -94,10 +94,10 @@ check_schedule "u/$WHO/pms_export_round" "0 0 4 * * *" "u/$WHO/pms_export_round"
   && check_schedule "u/$WHO/pms_export_round_r12" "0 0 12 * * *" "u/$WHO/pms_export_round" \
   && check_schedule "u/$WHO/pms_export_round_r23retry" "0 30 23 * * *" "u/$WHO/pms_export_round" \
   && pass "HotelTime: round schedules are enabled (04.00 keeps the script path, 12.00, 23.30 retry), permissioned_as the user who set it up" || fail "the HotelTime round schedules are wrong"
-# ADR-0017: FoodStory's old schedules are retired — never created; the rounds (08/12/16/20/23 + :30 retry) are on from the start, on the FoodStory worker
+# ADR-0017: FoodStory's old schedules are retired — never created; the rounds (04/08/12/16/20/23 + :30 retry) are on from the start, on the FoodStory worker
 ! schedule_exists foodstory_export_daily && ! schedule_exists foodstory_export_daily_catchup \
   && pass "FoodStory: the old noon and catch-up schedules are not created (retired)" || fail "a retired FoodStory schedule was created"
-check_schedule "u/$WHO/foodstory_export_round" "0 0 8 * * *" "u/$WHO/foodstory_export_round" \
+check_schedule "u/$WHO/foodstory_export_round" "0 0 4 * * *" "u/$WHO/foodstory_export_round" \
   && check_schedule "u/$WHO/foodstory_export_round_r12" "0 0 12 * * *" "u/$WHO/foodstory_export_round" \
   && check_schedule "u/$WHO/foodstory_export_round_r23retry" "0 30 23 * * *" "u/$WHO/foodstory_export_round" \
   && pass "FoodStory: round schedules are enabled (08.00 keeps the script path, 12.00, 23.30 retry)" || fail "FoodStory: the round schedules are wrong"
@@ -170,9 +170,9 @@ echo "== FoodStory pipeline job: registered only when fs-pipeline/.env exists ·
 ! schedule_exists fs_pipeline_daily && pass "no FoodStory pipeline job while fs-pipeline/.env is missing" || fail "fs_pipeline_daily exists without fs-pipeline/.env"
 mkdir -p "$WORK/fs-pipeline" && echo "FS_D1_DATABASE=dummy" >"$WORK/fs-pipeline/.env"
 node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/fs-pipeline.out" || fail "setup run with fs-pipeline/.env exit $?"
-check_schedule "u/$WHO/fs_pipeline_daily" "0 20 8 * * *" "u/$WHO/fs_pipeline_daily" \
+check_schedule "u/$WHO/fs_pipeline_daily" "0 20 4 * * *" "u/$WHO/fs_pipeline_daily" \
   && check_schedule "u/$WHO/fs_pipeline_daily_r23b" "0 50 23 * * *" "u/$WHO/fs_pipeline_daily" \
-  && pass "fs_pipeline_daily: 20 and 50 minutes after each FoodStory round (08.20 keeps the script path, 23.50)" || fail "the fs_pipeline_daily schedule is wrong or missing"
+  && pass "fs_pipeline_daily: 20 and 50 minutes after each FoodStory round (04.20 keeps the script path, 23.50)" || fail "the fs_pipeline_daily schedule is wrong or missing"
 api GET "/w/admins/scripts/get/p/u/$WHO/fs_pipeline_daily" >"$WORK/fs_pipeline_daily.json"
 node -e '
   const [file, json] = process.argv.slice(1); const fs = require("fs");

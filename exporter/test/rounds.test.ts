@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FOODSTORY_ROUNDS, HOTELTIME_ROUNDS, ROUND_HOURS, admitRound, gateRound, roundAlreadyStarted, parseRefreshId, parseRoundId, roundId } from '../src/core/run-planner.ts';
+import { HOTELTIME_ROUNDS, ROUND_HOURS, admitRound, gateRound, roundAlreadyStarted, parseRefreshId, parseRoundId, roundId } from '../src/core/run-planner.ts';
 
 /**
  * exporter-hoteltime-4h-rounds ticket 02: ตารางรอบดึง 6 รอบ + สวิตช์ HOTELTIME_ROUNDS + id ต่อรอบ (seam 1 — ตัวผังรอบ)
@@ -58,7 +58,7 @@ test('id ต่อรอบไม่ชนกันและไม่ชน id �
 });
 
 test('admitRound: ทางเข้าเดียวของทั้งสอง Site — ชั่วโมงเพี้ยน = invalid · ไม่ใช่รอบของ Site/นอกหน้าต่าง = idle พร้อมรหัสที่สคริปต์ Windmill อ่าน · skipGate ตรวจแค่ชั่วโมง', () => {
-  const base = { enabled: FOODSTORY_ROUNDS, site: 'FoodStory' };
+  const base = { enabled: ['08', '12', '16', '20', '23'] as const, site: 'FoodStory' }; // an explicit list: the helper is generic, the Sites' own tables are in rounds.json
   assert.deepEqual(admitRound({ ...base, now: thai('08:10'), round: '08' }), { admitted: true, round: '08' });
   const bad = admitRound({ ...base, now: thai('08:10'), round: '99' });
   assert.equal(bad.admitted, false);

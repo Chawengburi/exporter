@@ -1,6 +1,6 @@
 #!/bin/bash
 # RETIRED (ADR-0017): this schedule no longer runs and is never enabled by `windmill/setup.mjs` (it only switches off a copy that already exists).
-# Extraction rounds replaced it: `pms_export_round` (HotelTime 04/08/12/16/20/23, FoodStory 08/12/16/20/23, each with a retry 30 minutes later).
+# Extraction rounds replaced it: `pms_export_round` (HotelTime and FoodStory: 04/08/12/16/20/23, each with a retry 30 minutes later).
 # If someone starts this script by hand: do nothing, say why, succeed.
 echo "pms_export_daily is retired — use pms_export_round (rounds), or run the exporter by hand with --daily / --date / --from --to" >&2
 exit 0
