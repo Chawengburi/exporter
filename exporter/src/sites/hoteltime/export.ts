@@ -781,7 +781,7 @@ export { roundItems };
  * · ออกทันทีโดยไม่ login ถ้านอกหน้าต่างเวลา หรือไม่มีงาน
  */
 async function runRound(opts: ExportOptions, cfg: Config, many: boolean): Promise<number> {
-  // สั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015, rollout): `--report arrival-ahead --round HH` — ไม่ผูกกับ HOTELTIME_ROUNDS/หน้าต่างเวลา/HOTELTIME_LOOKAHEAD_DAYS
+  // สั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015, rollout): `--report arrival-ahead --round HH` — ไม่ผูกกับตารางรอบ/หน้าต่างเวลา/HOTELTIME_LOOKAHEAD_DAYS
   // (ตรวจไฟล์ก่อนเปิดจริง) · รอบเต็มยังต้อง `--report all`
   const manual = many ? undefined : requireReport(opts.reportId);
   if (manual !== undefined && manual.requestWindow === undefined) {

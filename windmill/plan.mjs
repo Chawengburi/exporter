@@ -125,7 +125,7 @@ export const FS_PIPELINE_JOBS = [
 
 /**
  * Every schedule Windmill should have, with whether it must be enabled · `create: false` = do not create it when it does not exist yet (a schedule that is off and was never registered)
- * `rounds` = hours switched on (HOTELTIME_ROUNDS) · `slots` = HOTELTIME_SNAPSHOT_SLOTS · `pipelineInstalled` / `fsPipelineInstalled` = the HotelTime / FoodStory pipeline bundle exists on this machine
+ * No `.env` switch: the round hours come from rounds.json and a person pauses a schedule in the Windmill UI · `pipelineInstalled` / `fsPipelineInstalled` = the HotelTime / FoodStory pipeline bundle exists on this machine
  */
 export function desiredSchedules({ pipelineInstalled, fsPipelineInstalled = false }) {
   const out = [];

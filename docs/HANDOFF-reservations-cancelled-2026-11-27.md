@@ -3,6 +3,7 @@
 > ขอบเขต: **exporter** (PR [#4](https://github.com/Chawengburi/exporter/pull/4), [#5](https://github.com/Chawengburi/exporter/pull/5), [#6](https://github.com/Chawengburi/exporter/pull/6) — merge เข้า `main` ทั้งหมด) และสิ่งที่ฝั่ง `hoteltime-schema` / Ubuntu ต้องทำต่อ
 > Environment: ตัวเลข D1 คือ production `chaweng-db` (อ่านโดย `hoteltime-schema` — เครื่อง dev ไม่มีสิทธิ์ production)
 > เอกสารนี้แทนฉบับ 2026-11-27: ข้อที่ฉบับนั้นเขียนว่า "ยังค้าง" ส่วนใหญ่ทำแล้ว ดูข้อ 6
+> ⚠️ **หมายเหตุ 2026-12-18:** `HOTELTIME_ROUNDS` ที่กล่าวถึงในเอกสารนี้ไม่มีเป็นสวิตช์ใน `.env` แล้ว (ADR-0017: ชั่วโมงรอบตายตัวในโค้ด `exporter/src/core/rounds.json`) ข้อความที่เหลือเป็นบันทึกประวัติ
 
 ## 1. สรุป
 

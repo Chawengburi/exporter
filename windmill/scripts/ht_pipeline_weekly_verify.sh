@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 # Weekly check of Silver against EVERY source xlsx (the daily run only checks new files). Does not touch D1 (--no-d1).
-# Exit 0/1 = job succeeds (differences are sent to Discord via --notify); 2/3 = job fails. Same mapping as ht_pipeline_daily.sh.
+# Exit 0/1 = job succeeds (differences are sent to Discord via --notify); anything higher (2 = a step failed) = job fails — the code is passed through unchanged. (ht_pipeline_daily.sh no longer sees exit 3: a lock clash exits 0 since 2026-12-18.)
 PIPE=/workspace/pipeline
 STATE=/workspace/pipeline-state
 mkdir -p "$STATE"
