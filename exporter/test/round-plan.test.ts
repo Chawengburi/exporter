@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, planRound, redoId, roundId, ROUND_HOURS, type PlannedReport, type RoundHour, type StoreState } from '../src/core/run-planner.ts';
+import { CATCH_UP_CAP_DAYS, roundItems, HOTELTIME_ROUNDS, planRound, redoId, roundId, ROUND_HOURS, type PlannedReport, type RoundHour, type StoreState } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 03: แผนต่อรอบ (seam 1 — ตัวผังรอบ) */
 
@@ -185,7 +185,6 @@ test('period-close: a failing close gets the same warning text the daily plan gi
 });
 
 test('roundItems: a period-close item records under <report>@period-close and carries the flag; the other items do not', async () => {
-  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
   const p = closePlan('12', '2026-12-01', '12:05');
   const items = roundItems(p, '12');
   const close = items.filter((i) => 'periodClose' in i);
@@ -197,13 +196,11 @@ test('roundItems: a period-close item records under <report>@period-close and ca
 });
 
 test('roundItems: no period-close items on round 04', async () => {
-  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
   assert.deepEqual(roundItems(closePlan('04', '2026-12-01', '04:05'), '04').filter((i) => 'periodClose' in i), []);
 });
 
 test('period-close: at most PERIOD_CLOSE_CAP_PER_ROUND per round (Windmill timeout), the rest wait for the next round — and they run first', async () => {
   const { PERIOD_CLOSE_CAP_PER_ROUND } = await import('../src/core/run-planner.ts');
-  const { roundItems } = await import('../src/sites/hoteltime/export.ts');
   const many: readonly PlannedReport[] = [...REPORTS, ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, family: 'picture' as const, period: 'month' as const }))];
   const p = planRound({ now: thai('08:05', '2026-12-01'), round: '08', enabled: ROUND_HOURS, reports: many, state: new Map(), goLive: null });
   assert.equal(p.periodCloses.length, PERIOD_CLOSE_CAP_PER_ROUND);

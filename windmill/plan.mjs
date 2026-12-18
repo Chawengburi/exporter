@@ -9,12 +9,12 @@ import { readFileSync } from 'node:fs';
 
 // The round hours live in ONE file shared with the exporter (exporter/src/core/rounds.json) — nothing here repeats them; the round scripts get them from `renderScript` below
 const ROUNDS = JSON.parse(readFileSync(new URL('../exporter/src/core/rounds.json', import.meta.url), 'utf8'));
-export const ROUND_HOURS = ROUNDS.hoteltime;
+export const HOTELTIME_ROUND_HOURS = ROUNDS.hoteltime;
 // 04:00 is a trial round since 2026-12-17 (owner's decision; 4h-rounds ticket 11 still lacks a night-audit result) — to switch it off, disable its schedules in the Windmill UI
 export const FOODSTORY_ROUND_HOURS = ROUNDS.foodstory;
 
 /** The Windmill script as deployed: the repo file with the round-hour placeholders filled in from rounds.json (so the shell loops cannot drift from the code) */
-export const renderScript = (content) => content.replaceAll('@HOTELTIME_ROUND_HOURS@', ROUND_HOURS.join(' ')).replaceAll('@FOODSTORY_ROUND_HOURS@', FOODSTORY_ROUND_HOURS.join(' '));
+export const renderScript = (content) => content.replaceAll('@HOTELTIME_ROUND_HOURS@', HOTELTIME_ROUND_HOURS.join(' ')).replaceAll('@FOODSTORY_ROUND_HOURS@', FOODSTORY_ROUND_HOURS.join(' '));
 
 // Crons of the RETIRED schedules (ADR-0017) — kept only so setup.mjs can find and switch off a copy that already exists on a machine
 const DAILY_CRON = '0 0 12 * * *';
@@ -75,7 +75,7 @@ export const JOBS = [
   {
     name: 'pms_export_round',
     summary: '[Exporter] HotelTime (04.00–23.00) Extraction rounds',
-    schedules: ROUND_HOURS.flatMap((hh, i) => [
+    schedules: HOTELTIME_ROUND_HOURS.flatMap((hh, i) => [
       { ...(i === 0 ? {} : { suffix: `r${hh}` }), cron: cronAt(hh, 0), summary: `[Exporter] HotelTime (${hh}.00) Extraction round` },
       { suffix: `r${hh}retry`, cron: cronAt(hh, 30), summary: `[Exporter] HotelTime (${hh}.30) Extraction round, retry` },
     ]),
@@ -98,7 +98,7 @@ export const PIPELINE_JOBS = [
       { suffix: '0620', cron: '0 20 6 * * *', retired: true, summary: '[Pipeline] HotelTime (06.20) Bronze→Silver→Gold→D1, after the 06.00 round' },
       { suffix: '2320', cron: '0 20 23 * * *', retired: true, summary: '[Pipeline] HotelTime (23.20) Bronze→Silver→Gold→D1, after the 23.00 round' },
       // +20 minutes after each round, and again at +50 (after the :30 retry): a round whose first run failed and whose retry succeeded would otherwise wait for the next round's pipeline
-      ...ROUND_HOURS.flatMap((hh) => [
+      ...HOTELTIME_ROUND_HOURS.flatMap((hh) => [
         { suffix: `r${hh}`, cron: cronAt(hh, 20), summary: `[Pipeline] HotelTime (${hh}.20) Bronze→Silver→Gold→D1, after the ${hh}.00 round` },
         { suffix: `r${hh}b`, cron: cronAt(hh, 50), summary: `[Pipeline] HotelTime (${hh}.50) Bronze→Silver→Gold→D1, after the ${hh}.30 retry` },
       ]),

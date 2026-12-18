@@ -442,7 +442,7 @@ export function discordMessages(report: StatusReport, opts: { readonly summary: 
  */
 export function wholeRoundFailedAlert(input: {
   /** the round hour, e.g. `12` */
-  readonly slot: string;
+  readonly round: string;
   readonly day: string;
   readonly at: string;
   readonly total: number;
@@ -457,12 +457,12 @@ export function wholeRoundFailedAlert(input: {
   const names = input.failed.slice(0, 3).map((f) => f.report).join(', ');
   const more = input.failed.length > 3 ? ` and ${input.failed.length - 3} more` : '';
   const content = [
-    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} extraction round ${input.slot}:00 failed`,
+    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} extraction round ${input.round}:00 failed`,
     subtext(input.at, undefined, [`all ${input.total} reports failed`]),
     `• ${reason}`,
     `• ${names}${more}`,
   ].join('\n');
-  return { keys: [`round-failed@${site}@${input.slot}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
+  return { keys: [`round-failed@${site}@${input.round}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
 }
 
 // ── ticket 05 ของ exporter-upload-to-uploader: ข้อความ Discord ของขาอัปโหลด ──

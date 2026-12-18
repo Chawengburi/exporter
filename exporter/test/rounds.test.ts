@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOTELTIME_ROUNDS, ROUND_HOURS, admitRound, gateRound, roundAlreadyStarted, parseRefreshId, parseRoundId, roundId } from '../src/core/run-planner.ts';
+import { HOTELTIME_ROUNDS, ROUND_HOURS, TRIAL_ROUNDS, admitRound, assertRoundsFile, gateRound, roundAlreadyStarted, parseRefreshId, parseRoundId, roundId } from '../src/core/run-planner.ts';
 
 /**
  * exporter-hoteltime-4h-rounds ticket 02: ตารางรอบดึง 6 รอบ + สวิตช์ HOTELTIME_ROUNDS + id ต่อรอบ (seam 1 — ตัวผังรอบ)
@@ -77,4 +77,21 @@ test('roundAlreadyStarted: มีผล @round-HH ของรอบนี้ = 
   assert.equal(roundAlreadyStarted(reports, '08'), true);
   assert.equal(roundAlreadyStarted(reports, '12'), false);
   assert.equal(roundAlreadyStarted(undefined, '08'), false);
+});
+
+test('assertRoundsFile: ไฟล์ชั่วโมงรอบที่เพี้ยนล้มตอนโหลด — ชั่วโมงที่ไม่มีหน้าต่าง · พิมพ์ผิด · ซ้ำ · FoodStory มีรอบที่ HotelTime ไม่มี', () => {
+  const ok = { hoteltime: ['04', '08'], foodstory: ['08'] };
+  assert.doesNotThrow(() => assertRoundsFile(ok));
+  assert.throws(() => assertRoundsFile({ ...ok, hoteltime: ['04', '09'] }), /not a known round hour/);
+  assert.throws(() => assertRoundsFile({ ...ok, hoteltime: ['4', '08'] }), /not a known round hour/);
+  assert.throws(() => assertRoundsFile({ ...ok, hoteltime: [4, '08'] }), /not a known round hour/);
+  assert.throws(() => assertRoundsFile({ ...ok, foodstory: ['08', '08'] }), /twice/);
+  assert.throws(() => assertRoundsFile({ hoteltime: ['08'], foodstory: ['04'] }), /not a HotelTime round/);
+  assert.throws(() => assertRoundsFile({ ...ok, trial: ['12'] }), /trial round 12/);
+  assert.doesNotThrow(() => assertRoundsFile({ ...ok, trial: ['04'] }));
+});
+
+test('TRIAL_ROUNDS = 04 (ทดลองทั้งสอง Site) · เป็นรอบที่รันจริงแต่ status ไม่นับ — ที่เดียวคือ rounds.json', () => {
+  assert.deepEqual([...TRIAL_ROUNDS], ['04']);
+  assert.ok(HOTELTIME_ROUNDS.includes('04'));
 });

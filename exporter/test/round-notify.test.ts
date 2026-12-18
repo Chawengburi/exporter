@@ -24,11 +24,11 @@ async function dataDirWith(...outcomes: ReportOutcome[]): Promise<string> {
   });
   return dataDir;
 }
-const run = (dataDir: string, slot: string) => notifyRound({ slot, now: NOW, dataDir, envFile: path.join(dataDir, 'none.env'), dryRun: true });
+const run = (dataDir: string, round: string) => notifyRound({ round, now: NOW, dataDir, envFile: path.join(dataDir, 'none.env'), dryRun: true });
 
 test('alert ของรอบดึง: หัวข้อและ key ระบุ Site รอบ และวัน', () => {
   const failedAll = [{ report: 'arrivals', error: loginFailureReason('wrong password') }];
-  const a = wholeRoundFailedAlert({ slot: '12', day: '2026-11-18', at: '2026-11-18 12:10', total: 1, failed: failedAll })!;
+  const a = wholeRoundFailedAlert({ round: '12', day: '2026-11-18', at: '2026-11-18 12:10', total: 1, failed: failedAll })!;
   assert.match(a.content, /### HotelTime extraction round 12:00 failed/);
   assert.deepEqual(a.keys, ['round-failed@hoteltime@12@2026-11-18']);
   assert.equal(a.accentColor, DISCORD_COLOR.problem);

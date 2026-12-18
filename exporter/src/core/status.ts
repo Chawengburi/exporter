@@ -6,7 +6,7 @@ import { parse as parseDotenv } from 'dotenv';
 import { addDaysISO, formatISO, utcDate } from './order.ts';
 import { SITE_LABEL } from './placement.ts';
 import {
-  CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
+  CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, TRIAL_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
 } from './run-planner.ts';
 import { reasonLine } from './redact.ts';
@@ -201,7 +201,7 @@ export const roundSettledMin = (h: RoundHour): number => ROUND_WINDOW[h].from * 
 const FIRST_DUE_ROUND: RoundHour = '08';
 const CONFIRMING_ROUND: RoundHour = '12';
 /** The 04:00 round of HotelTime is a trial (4h-rounds ticket 11, night audit): no result is ever judged late because of it — until the owner decides */
-const responsibleRounds = (rounds: readonly RoundHour[] | undefined): readonly RoundHour[] => (rounds ?? HOTELTIME_ROUNDS).filter((h) => h !== '04');
+const responsibleRounds = (rounds: readonly RoundHour[] | undefined): readonly RoundHour[] => (rounds ?? HOTELTIME_ROUNDS).filter((h) => !TRIAL_ROUNDS.includes(h));
 /** Title: both Sites run in rounds */
 const hoteltimeTitle = (rounds: readonly RoundHour[]): string => `(runs by itself in rounds ${rounds.join(' · ')})`;
 const RETRY_BY_HAND = 'double-click again; if it still fails, tell the administrator';

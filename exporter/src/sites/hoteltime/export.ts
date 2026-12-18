@@ -772,7 +772,6 @@ async function runDaily(opts: ExportOptions, cfg: Config, requested: readonly Re
 }
 
 // re-exported for the tests (the planner moved to core/run-planner.ts so both Sites share it)
-export { roundItems };
 
 /**
  * **รอบดึง** (ADR-0014): `export --report all --round HH` — ทำตาม `planRound`: snapshot ครบชุด + per-day ของวันนี้ทุกรอบ, รอบ 08/12 ดึงซ้ำของเมื่อวาน, เก็บตกวันที่ขาด ·

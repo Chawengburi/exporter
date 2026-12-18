@@ -111,6 +111,8 @@ export type RoundHour = '04' | '08' | '12' | '16' | '20' | '23';
 export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as RoundHour[];
 /** รอบของ FoodStory (ADR-0017) — 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-18 (เจ้าของสั่งเปิดทั้งสอง Site; ตั๋ว 11 ของ 4h-rounds ยังค้าง) ถ้าไม่ต้องการ ปิด schedule 04:00 ที่ Windmill UI */
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
+/** รอบทดลอง (`trial` ใน rounds.json) — รันจริงแต่ `exporter status` ยังไม่นับเป็นรอบที่ต้องมีผล (รอบทดลองล้ม ≠ ปัญหา) · ทดลองจบ = เอาออกจากรายการ */
+export const TRIAL_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.trial as RoundHour[];
 /** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; FoodStory เป็นส่วนย่อย — ตรวจตอนโหลด) */
 export const ROUND_HOURS: readonly RoundHour[] = HOTELTIME_ROUNDS;
 
@@ -123,9 +125,21 @@ export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; r
   '20': { from: 20, to: 22 },
   '23': { from: 23, to: 24 },
 };
-// rounds.json is plain data: make sure every hour in it is a known round with a window (and FoodStory ⊆ HotelTime) — a typo fails here, at load, not at 03:00 in production
-for (const h of [...HOTELTIME_ROUNDS, ...FOODSTORY_ROUNDS]) if (!(h in ROUND_WINDOW)) throw new Error(`rounds.json: ${JSON.stringify(h)} has no ROUND_WINDOW entry`);
-for (const h of FOODSTORY_ROUNDS) if (!HOTELTIME_ROUNDS.includes(h)) throw new Error(`rounds.json: FoodStory round ${h} is not a HotelTime round`);
+/**
+ * rounds.json is plain data: every hour in it must be a real round with a window, listed once, and FoodStory's rounds must be a subset of HotelTime's — a typo fails at load (here), not at 03:00 in production.
+ * Exported so a test can feed it a broken file.
+ */
+export function assertRoundsFile(file: { readonly hoteltime: readonly unknown[]; readonly foodstory: readonly unknown[]; readonly trial?: readonly unknown[] }): void {
+  for (const [site, hours] of [['hoteltime', file.hoteltime], ['foodstory', file.foodstory]] as const) {
+    for (const h of hours) {
+      if (typeof h !== 'string' || !/^(0\d|1\d|2[0-3])$/.test(h) || !(h in ROUND_WINDOW)) throw new Error(`rounds.json: ${site} has ${JSON.stringify(h)}, which is not a known round hour`);
+    }
+    if (new Set(hours).size !== hours.length) throw new Error(`rounds.json: ${site} lists an hour twice`);
+  }
+  for (const h of file.foodstory) if (!file.hoteltime.includes(h)) throw new Error(`rounds.json: FoodStory round ${String(h)} is not a HotelTime round`);
+  for (const h of file.trial ?? []) if (!file.hoteltime.includes(h) && !file.foodstory.includes(h)) throw new Error(`rounds.json: trial round ${String(h)} is not a round of either Site`);
+}
+assertRoundsFile(ROUNDS_FILE);
 
 /**
  * รอบที่ส่ง**สรุป Discord รายวัน** (ADR-0014) — 12:00: เมื่อวานครบแล้ว (per-day ฉบับยืนยัน + snapshot 23:00 ของเมื่อวาน, ขั้นอัปโหลดตามหลัง) · 23:00: snapshot ของวันนี้ครบ (ฉบับสิ้นวัน)

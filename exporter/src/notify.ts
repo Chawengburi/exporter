@@ -147,7 +147,7 @@ export async function notifyDiscord(opts: {
 async function notifyWholeRoundFailed(opts: {
   /** which Site's `_run.json` to read (extraction rounds, ADR-0017) — default HotelTime */
   readonly site?: 'hoteltime' | 'foodstory';
-  readonly slot: string;
+  readonly round: string;
   /** results of this round: id → base report */
   readonly baseOf: (id: string) => string | null;
   readonly now?: Date;
@@ -170,7 +170,7 @@ async function notifyWholeRoundFailed(opts: {
     const failed = mine.flatMap(({ base, o }) => (o.status === 'failed' ? [{ report: base, error: o.error }] : []));
     const c = thaiClock(now);
     const p = (n: number) => String(n).padStart(2, '0');
-    const alert = wholeRoundFailedAlert({ slot: opts.slot, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, site });
+    const alert = wholeRoundFailedAlert({ round: opts.round, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, site });
     if (alert === null) return { status: 'sent', messages: 0 };
     const log = await readNotifyLog(dataDir);
     const messages = alert.keys.every((k) => k in log.sent) ? [] : [alert];
@@ -187,9 +187,9 @@ async function notifyWholeRoundFailed(opts: {
  * a partly failed round is not an alert. Reads only today's `_run.json` (`@round-HH` ids) — no status evaluation, never throws, never changes the exit code.
  */
 export const notifyRound = async (opts: Omit<Parameters<typeof notifyWholeRoundFailed>[0], 'baseOf'>): Promise<NotifyResult> =>
-  !isRoundHour(opts.slot)
-    ? { status: 'skipped', reason: `unknown round ${JSON.stringify(opts.slot)} — no Discord alert` } // the export itself already refused it (exit 1); never a silent "nothing to report"
-    : notifyWholeRoundFailed({ ...opts, baseOf: (id) => (parseRoundId(id)?.round === opts.slot ? parseRoundId(id)!.base : null) });
+  !isRoundHour(opts.round)
+    ? { status: 'skipped', reason: `unknown round ${JSON.stringify(opts.round)} — no Discord alert` } // the export itself already refused it (exit 1); never a silent "nothing to report"
+    : notifyWholeRoundFailed({ ...opts, baseOf: (id) => (parseRoundId(id)?.round === opts.round ? parseRoundId(id)!.base : null) });
 
 /**
  * แจ้งผลของ `exporter upload` หนึ่งรอบ (ticket 05 ของ `exporter-upload-to-uploader`) — เรียกทุกครั้งหลัง

@@ -154,7 +154,7 @@ program
       // extraction round (ADR-0017): same Discord rules as HotelTime — one alert when every report of the round failed, the daily summary only from rounds 12 and 23 and only when the round really worked
       if (opts.round !== undefined) {
         const { describeNotify, notifyRound } = await import('./notify.ts');
-        const line = describeNotify(await notifyRound({ slot: opts.round, site: 'foodstory' }));
+        const line = describeNotify(await notifyRound({ round: opts.round, site: 'foodstory' }));
         if (opts.json) console.error(line);
         else console.log(line);
         // every FoodStory round that really logged in spent a 2captcha solve — check the balance after each one (the warning itself is once a day)
@@ -195,7 +195,7 @@ program
     // เฉพาะรอบเต็ม (`--report all`): การสั่งมือรายงานล่วงหน้าใบเดียว (ADR-0015) ไม่เพิ่มการแจ้งใหม่ — คนสั่งเห็นผลบนจออยู่แล้ว และ "ทุกรายงานล้ม" ของใบเดียวไม่ใช่รอบล้มทั้งชุด
     if (opts.round !== undefined && opts.report === 'all') {
       const { describeNotify, notifyRound } = await import('./notify.ts');
-      const line = describeNotify(await notifyRound({ slot: opts.round }));
+      const line = describeNotify(await notifyRound({ round: opts.round }));
       if (opts.json) console.error(line);
       else console.log(line);
       // the daily summary comes from rounds 12 and 23 only, and only when the round really did work (not out of window / nothing left — e.g. the :30 retry)

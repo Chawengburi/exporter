@@ -22,7 +22,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, renderScript, ROUND_HOURS, wantedJobs } from './plan.mjs';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, renderScript, HOTELTIME_ROUND_HOURS, wantedJobs } from './plan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PASSWORD_FILE = path.join(HERE, '.admin-password');
@@ -151,7 +151,8 @@ async function ensureScript(token, scriptPath, job, report) {
   report(`Deployed a new version of the script ${scriptPath} (the content or summary in the repo changed)`);
 }
 
-async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, who, enabled, create, report, { enableAll, leftOff }) {
+/** Returns 'left-off' when the schedule should run but a person switched it off and `enableAll` is not set (the caller lists those); undefined otherwise */
+async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, who, enabled, create, report, enableAll) {
   const exists = await json('GET', `/w/${WORKSPACE}/schedules/exists/${schedulePath}`, { token });
   if (!exists) {
     if (!create) return; // off and never registered: nothing to do
@@ -170,10 +171,7 @@ async function ensureSchedule(token, schedulePath, scriptPath, cron, summary, wh
   // A schedule that must NOT run (retired) is switched off. One that should run but was switched off by a person is LEFT off (ADR-0017: "pause in the Windmill UI" must survive an update)
   // and listed at the end so it is never silent — `--enable-all` turns every schedule that should run back on.
   if (Boolean(current.enabled) === enabled) return;
-  if (enabled && !enableAll) {
-    leftOff.push(schedulePath);
-    return;
-  }
+  if (enabled && !enableAll) return 'left-off';
   await call('POST', `/w/${WORKSPACE}/schedules/setenabled/${schedulePath}`, { token, body: { enabled } });
   report(`${enabled ? 'Enabled' : 'Switched off'} the schedule of ${schedulePath}`);
 }
@@ -201,12 +199,13 @@ async function main() {
     await ensureScript(token, scriptPath, job, report);
     // the first schedule of a job keeps the script's own path; the others get `<script path>_<suffix>`
     for (const d of wanted.filter((x) => x.job === job)) {
-      await ensureSchedule(token, d.suffix === undefined ? scriptPath : `${scriptPath}_${d.suffix}`, scriptPath, d.cron, d.summary, who, d.enabled, d.create, report, { enableAll, leftOff });
+      const path_ = d.suffix === undefined ? scriptPath : `${scriptPath}_${d.suffix}`;
+      if ((await ensureSchedule(token, path_, scriptPath, d.cron, d.summary, who, d.enabled, d.create, report, enableAll)) === 'left-off') leftOff.push(path_);
     }
   }
   console.log(changes.length === 0 ? '   ✔ Nothing changed — everything is already set up' : `   Changed ${changes.length} thing(s)`);
   console.log(`   see the run history at ${BASE}/runs (log in as ${ADMIN_EMAIL})`);
-  console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
+  console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${HOTELTIME_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
   console.log('   To pause a round, disable its schedule in the Windmill UI (there is no switch in exporter/.env) — setup leaves a schedule that a person switched off as it is');
   if (leftOff.length > 0) {
     console.log(`   ⚠ Left switched off as found (${leftOff.length}): ${leftOff.join(', ')}`);
