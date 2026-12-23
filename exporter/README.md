@@ -112,6 +112,7 @@ exporter export --report all --baseline --from 01/10/2026 --to 13/10/2026   # ba
 exporter export --report reservations-search --from 01/07/2026 --to 08/09/2026   # back-fill
 exporter export --site foodstory --report all --headful       # FoodStory monthly (previous month)
 exporter export --site sara --report list-of-requests --from 01/12/2026 --to 15/12/2026   # SARA requests created in that range (current year only; never sent to the uploader)
+exporter export --site sara --report all --round 12           # one SARA round: the last 7 days (round 23: from 1 January, or 60 days back if that is earlier), a new file every round
 exporter notify --dry-run --summary                           # see the Discord message that would be sent, without sending
 
 exporter export --report postings --date 2026-10-12 --headful --slow-mo 250   # watch it work live
@@ -223,6 +224,7 @@ data/                   the output store (ADR-0005) — every run folder has the
   foodstory/daily/<YYYY-MM>/<YYYY-MM-DD>/   FoodStory --daily: the folder = the data day + daily/latest
   foodstory/monthly/<YYYY-MM>[__<YYYY-MM-DD>]/  FoodStory monthly (re-pulls get a folder with the pull date) — xlsx + _manifest.json instead of CSV/_raw/
   sara/backfill/<YYYY-MM-DD_HHMMSS>/        SARA --from/--to: the CSV as downloaded, one folder per run (an empty range has no file, only _run.json)
+  sara/daily/<YYYY-MM>/<YYYY-MM-DD>/        SARA --round: every round of the day adds its own CSV + daily/latest
   foodstory/_downloads/                     staging for files during download (the final file is moved into the run folder)
   _notify/discord.json                      what has been sent to Discord / could not be sent (prevents repeats)
 downloads*/             legacy from before the new store — moved into data/ (ticket 05), awaiting deletion by the system owner (gitignored)

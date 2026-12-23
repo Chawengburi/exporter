@@ -126,12 +126,12 @@ test('รายการคำขอว่างทั้งชุดขณะ�
 test('login ไม่ผ่าน / พบ captcha: หยุด ไม่ลองซ้ำ บันทึกเป็นชนิด login', { timeout: 60_000 }, async (t) => {
   const wrong = await run(t, { login: { status: 401, result_code: 102 } });
   assert.equal(wrong.code, 1);
-  assert.match(errorOf(wrong), /^LoginError: .*wrong email or password/);
+  assert.match(errorOf(wrong), /^login failed for the whole round: LoginError: .*wrong email or password/);
   assert.equal(wrong.run!.runs[0]!.failure?.kind, 'login');
   assert.equal(wrong.hits.filter((h) => h.endsWith('/login_new')).length, 1);
 
   const captcha = await run(t, { captcha: true });
-  assert.match(errorOf(captcha), /^LoginError: .*captcha/);
+  assert.match(errorOf(captcha), /LoginError: .*captcha/);
   assert.equal(captcha.hits.filter((h) => h.endsWith('/login_new')).length, 0);
 });
 
@@ -148,7 +148,7 @@ test('คำสั่งที่ใช้กับ SARA ไม่ได้ถ�
     [{ baselineIntervalDays: '30' }, /--baseline-interval-days /],
     [{ lastDays: '7' }, /--last-days /],
     [{ date: '2026-12-13' }, /--date /],
-    [{ round: '12' }, /--round .*not available yet/],
+    [{ round: '12' }, /--round cannot be combined with --from/],
     [{ from: undefined }, /needs both --from and --to/],
     [{ from: '16/12/2026' }, /--from must not be after --to/],
     [{ to: '24/12/2026' }, /--to cannot be after today \(23\/12\/2026\)/],

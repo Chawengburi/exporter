@@ -14,7 +14,7 @@ import { reportIds as foodstoryReportIds } from './sites/foodstory/reports/index
 /**
  * `--site` เป็น flag แบบเส้นเดียวตรง ๆ ไม่ได้สร้าง multi-site dispatch abstraction (ADR-0004) — แค่ if/else ในแต่ละ command เพราะแต่ละ Site มี shape ของ
  * option ต่างกันจริง (FoodStory มีรายเดือน + `--daily` ตามโมเดลใหม่ แต่ไม่มี baseline/format/`--date` — ADR-0006, ใบ 06)
- * `sara` (exporter-sara ใบ 03) มีแค่ `export` แบบระบุช่วง — คำสั่งอื่นที่มี `--site` ต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
+ * `sara` (exporter-sara ใบ 03) มีแค่ `export` (ระบุช่วง หรือ `--round`) — คำสั่งอื่นที่มี `--site` ต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
  *
  * ใช้ Option.choices() ของ commander เอง เพื่อให้ error ของค่าที่ไม่รู้จักออกมาเป็นข้อความ CLI ปกติ (พร้อม exit code 1) ไม่ใช่ stack trace ดิบจาก throw เอง
  */
@@ -62,7 +62,7 @@ program
       `                      foodstory: ${foodstoryReportIds().join(' | ')} | salebychannel | reservation-report | ${FOODSTORY_ALL_REPORTS}\n` +
       `                      ${ALL_REPORTS} for hoteltime: --daily runs every report, other modes skip the daily-only reports (ADR-0003)\n` +
       `                      ${FOODSTORY_ALL_REPORTS} for foodstory: every report above (reservation-report runs last)\n` +
-      '                      sara: list-of-requests | all — needs --from and --to (created date); the files are never sent to the uploader',
+      '                      sara: list-of-requests | all — needs --from and --to (created date), or all with --round; the files are never sent to the uploader',
   )
   .option('--from <DD/MM/YYYY>', 'start date (default 01/01/2024) — cannot be combined with --last-days')
   .option('--to <DD/MM/YYYY>', 'end date (default today) — cannot be combined with --last-days')
@@ -75,7 +75,7 @@ program
   )
   .option(
     '--round <HH>',
-    'one extraction round (ADR-0014/0017) — hoteltime: 04, 08, 12, 16, 20 or 23 · foodstory: 08, 12, 16, 20 or 23 (Thai time) — snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
+    'one extraction round (ADR-0014/0017) — hoteltime: 04, 08, 12, 16, 20 or 23 · foodstory: 08, 12, 16, 20 or 23 · sara: 04, 08, 12, 16, 20 or 23 (Thai time; the last 7 days, round 23 from 1 January or 60 days back) — snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
   )
   .option(
     '--date <YYYY-MM-DD>',

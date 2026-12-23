@@ -104,18 +104,18 @@ node src/index.ts export --report <id|all> [mode options] [--site <id>]
 | `--date <YYYY-MM-DD>` | HotelTime only. Re-fetch per-day reports for a single data day. Snapshot reports are not taken |
 | `--baseline` | HotelTime only. Re-fetch per-day reports for previously fetched days into `baseline/<run date>/` |
 | `--baseline-interval-days <n>` | Interval covered by a baseline round (default is defined in `core/order.ts`; not yet confirmed against real data) |
-| `--round <04\|08\|12\|16\|20\|23>` | HotelTime only. One extraction round (ADR-0014); see [Rounds](#rounds) |
+| `--round <04\|08\|12\|16\|20\|23>` | One extraction round (ADR-0014); see [Rounds](#rounds) |
 
 **Mode compatibility**
 
-| Mode | HotelTime | FoodStory |
-|---|---|---|
-| Date range (`--from`/`--to`) | ✔ | ✔ (monthly) |
-| `--last-days` | ✔ | ✘ |
-| `--daily` | ✔ | ✔ (cannot be combined with `--from`/`--to`) |
-| `--date` | ✔ | ✘ |
-| `--baseline` | ✔ | ✘ |
-| `--round` | ✔ | ✘ |
+| Mode | HotelTime | FoodStory | SARA |
+|---|---|---|---|
+| Date range (`--from`/`--to`) | ✔ | ✔ (monthly) | ✔ (both required, created date) |
+| `--last-days` | ✔ | ✘ | ✘ |
+| `--daily` | ✔ | ✔ (cannot be combined with `--from`/`--to`) | ✘ |
+| `--date` | ✔ | ✘ | ✘ |
+| `--baseline` | ✔ | ✘ | ✘ |
+| `--round` | ✔ | ✔ (ADR-0017) | ✔ (last 7 days; round 23 from 1 January, or 60 days back if earlier) |
 
 Incompatible combinations are rejected with an error message and exit code 1.
 

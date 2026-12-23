@@ -110,8 +110,8 @@ test('คำสั่งของ sara ที่ยังไม่ทำ ปฏ�
     assert.match(r.out, new RegExp(`SARA: \`exporter ${args[0]}\` is not available yet`), args.join(' '));
     assert.doesNotMatch(r.out, /HOTELTIME_|HotelTime/, args.join(' '));
   }
-  // export แบบระบุช่วงทำได้แล้ว (ใบ 03) — โหมดอื่นปฏิเสธก่อน login (รายละเอียดใน sara-export.test.ts)
-  for (const flags of [['--round', '12'], ['--daily']]) {
+  // export แบบระบุช่วงทำได้แล้ว (ใบ 03) — โหมดอื่นปฏิเสธก่อน login (รายละเอียดใน sara-export.test.ts) · ห้ามเรียก --round ที่ถูกต้องที่นี่ จะไปเว็บจริง
+  for (const flags of [['--daily'], ['--baseline']]) {
     const r = cli('export', '--site', 'sara', '--report', 'all', ...flags);
     assert.equal(r.code, 1);
     assert.match(r.out, new RegExp(`${flags[0]}.*sara.*--from DD/MM/YYYY`));
