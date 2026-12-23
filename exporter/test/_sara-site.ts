@@ -33,6 +33,8 @@ export type SaraSiteOptions = {
   /** คำตอบของรายการคำขอเป็นชุดว่าง แต่การ์ดยังแสดงยอด (`cardOffset`) */
   readonly emptyList?: boolean;
   /** ตารางสรุปที่ให้ไฟล์ผิด: แถวหาย, หัวตารางเปลี่ยน, หรือตัวสลับกดแล้วไม่เปลี่ยน */
+  /** รายการคำขอไม่มีช่อง `wf_name` แล้ว */
+  readonly noWorkFamilyField?: boolean;
   readonly summaryFault?: 'missing-row' | 'other-header' | 'switch-stuck';
 };
 
@@ -170,7 +172,7 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
         : send(200, 'application/json', '{"result_code":100,"role":2}', { 'set-cookie': 'session=ok; Path=/' });
     }
     if (pathname === '/index.php/api/v2/dashboard/reportrequests') {
-      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', a_closed: r.open === true ? 'active' : '1', wf_name: r.workFamily ?? null, u_name: FAKE_STAFF }));
+      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', a_closed: r.open === true ? 'active' : '1', ...(opts.noWorkFamilyField === true ? {} : { wf_name: r.workFamily ?? null }), u_name: FAKE_STAFF }));
       return void setTimeout(() => send(200, 'application/json', JSON.stringify({ success: true, data: { requests } })), opts.dataDelayMs ?? 400);
     }
     if (/^\/app\/login\/?$/.test(pathname)) {

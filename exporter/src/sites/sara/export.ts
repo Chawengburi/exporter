@@ -109,7 +109,8 @@ async function planSaraRound(opts: SaraExportOptions, cfg: Config, reports: read
     return { report, recordId: i.recordId, range: rangeForRound(date, round, report.rangeRule) };
   });
   if (items.length === 0) return { idle: { code: 'nothing_to_do', text: `round ${round} of ${today}: nothing left to take — every report of this round is done; no login needed` } };
-  return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today } };
+  const range = { from: items.map((i) => i.range.from).reduce((a, b) => (b < a ? b : a)), to: date }; // ทุกใบจบที่วันนี้
+  return { kind: 'daily', items, range, outDir, round: { hour: round, today } };
 }
 
 const okOutcome = (report: string, range: DateRange, entry: RawFileEntry | null): ReportOutcome => ({

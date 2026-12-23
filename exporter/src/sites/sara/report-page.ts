@@ -3,8 +3,8 @@ import type { DateRange } from '../../core/order.ts';
 import { thaiDateOf } from '../../core/thai-time.ts';
 import type { Config } from './config.ts';
 import { formatSaraDate, isoRange } from './dates.ts';
-import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
-import type { SummaryTable } from './reports/summary-tables.ts';
+import { MANAGEMENT_REPORT } from './reports/management-report.ts';
+import { SUMMARY_TABLES, type SummaryTable } from './reports/summary-tables.ts';
 import { jsonOrNull } from './session.ts';
 
 export class ReportPageError extends Error {
@@ -16,8 +16,8 @@ export class SessionLostError extends Error {
 
 const REQUESTS_API = '/index.php/api/v2/dashboard/reportrequests';
 
-/** หัวของตารางสรุปที่สลับสองใบ — หาจากตัวเลือกในตัวสลับ (หน้ามี select อื่นที่ชื่อคล้ายกัน) */
-const SWITCH = 'Top 10 Work Families';
+/** ชื่อตัวเลือกที่ใช้หากล่องของตารางที่สลับสองใบ (หน้ามี select อื่นที่มีตัวเลือกคล้ายกัน) */
+const SWITCHED_BOX_TITLE = SUMMARY_TABLES.find((t) => t.switched === true)!.title;
 /** หัวของตารางสรุป: กล่องที่มีทั้งชื่อตารางนี้และปุ่ม export เป็นลูกตรง */
 const summaryBox = (page: Page, title: string): Locator =>
   page.locator('div:has(> div[title="Export to Excel"])').filter({ has: page.locator('div, option').filter({ hasText: new RegExp(`^\\s*${title}\\s*$`) }) });
@@ -29,8 +29,8 @@ const CONTROLS = {
   to: (page: Page) => page.locator('input[class*=DateInput]').nth(1),
   // ปุ่มของ List of Requests เป็น <button> ส่วนของตารางสรุปเป็น <div> — ต้องมีตัวเดียว (locator แบบ strict ล้มเองถ้าเจอมากกว่า)
   exportListOfRequests: (page: Page) => page.locator('button[title="Export to Excel"]'),
-  tableSwitch: (page: Page) => summaryBox(page, SWITCH).locator('select'),
-  exportSummary: (page: Page, table: SummaryTable) => summaryBox(page, table.switched === true ? SWITCH : table.title).locator('> div[title="Export to Excel"]'),
+  tableSwitch: (page: Page) => summaryBox(page, SWITCHED_BOX_TITLE).locator('select'),
+  exportSummary: (page: Page, table: SummaryTable) => summaryBox(page, table.switched === true ? SWITCHED_BOX_TITLE : table.title).locator('> div[title="Export to Excel"]'),
 } as const satisfies Record<string, (page: Page, table: SummaryTable) => Locator>;
 
 /** คำขอที่หน้าโหลดมา เหลือแค่สิ่งที่ใช้ตรวจยอด — ไม่เก็บชื่อคนหรือเนื้อหาใบงาน */
@@ -38,7 +38,7 @@ export type LoadedRequest = { readonly createdOn: string; readonly family: strin
 
 /** เปิดหน้า Report ใหม่และเลือก Management Report · คืนคำขอทั้งหมดที่หน้าโหลดมา (หน้ากรองวันที่จากชุดนี้ในเบราว์เซอร์) */
 export async function openManagementReport(page: Page, cfg: Config): Promise<readonly LoadedRequest[]> {
-  await page.goto(`${cfg.baseUrl}${LIST_OF_REQUESTS.path}`, { waitUntil: 'load' });
+  await page.goto(`${cfg.baseUrl}${MANAGEMENT_REPORT.path}`, { waitUntil: 'load' });
   const card = CONTROLS.managementReport(page);
   const onLoginPage = page.waitForURL(/\/app\/login\/?$/, { waitUntil: 'commit' }).then(() => true, () => false);
   if (await Promise.race([onLoginPage, card.waitFor().then(() => false)])) throw new SessionLostError('SARA sent the Report page back to the login page');
@@ -53,7 +53,9 @@ export async function openManagementReport(page: Page, cfg: Config): Promise<rea
     const seconds = Number(r.a_date);
     const createdOn = Number.isFinite(seconds) && seconds > 0 ? thaiDateOf(new Date(seconds * 1000).toISOString()) : null;
     if (createdOn === null || typeof r.af_name !== 'string') throw new ReportPageError('the request list has an entry without a creation time or a request family — the site may have changed');
-    return { createdOn, family: r.af_name, closed: r.a_closed !== 'active', withWorkFamily: typeof r.wf_name === 'string' && r.wf_name !== '' };
+    // ถ้าช่องหายไป จะแยก "ไม่มีงานแบบนั้น" ออกจาก "เว็บเปลี่ยน" ไม่ได้ (เว็บจริงส่งมาทุกใบ: ไม่มี = null)
+    if (typeof r.a_closed !== 'string' || (r.wf_name !== null && typeof r.wf_name !== 'string')) throw new ReportPageError('the request list no longer says which requests are closed or have a work family — the site may have changed');
+    return { createdOn, family: r.af_name, closed: r.a_closed !== 'active', withWorkFamily: (r.wf_name ?? '') !== '' };
   });
 }
 

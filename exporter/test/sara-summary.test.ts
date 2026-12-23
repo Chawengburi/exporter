@@ -97,3 +97,9 @@ test('ไฟล์ผิดไม่เข้าคลัง: ผลรวมไ
     assert.doesNotMatch(r.out + r.error, new RegExp(FAKE_STAFF));
   }
 });
+
+test('รายการคำขอไม่มีช่อง Work Family แล้ว = ล้ม ไม่ใช่ "ว่าง"', { timeout: 60_000 }, async (t) => {
+  const r = await one(t, 'work-families', '01/01/2026', '23/12/2026', { noWorkFamilyField: true });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.error, /no longer says which requests are closed or have a work family/);
+});

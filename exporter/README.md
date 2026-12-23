@@ -214,7 +214,7 @@ src/
     reports/                  one file per report — 52 reports, each stating its family (per-day/snapshot) and period
   sites/foodstory/            FoodStory — config.ts (prefix FOODSTORY_*) · login solves the captcha with 2captcha (or a person if there is no key) · daily.ts daily run in a single login
                               reports/ 47 reports + salebychannel.ts + reservation-report.ts = 49 reports in --report all
-  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · verify.ts checks the CSV before it is stored · status.ts the SARA section of `exporter status`
+  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · fetch-report.ts takes one report · verify.ts checks the CSV / xlsx before it is stored · status.ts the SARA section of `exporter status`
   notify.ts                   Discord notification after a daily run / exporter notify (assembles status + discord + a record of what was sent)
 recon/NOTES.md          notes on paths/filters/traps found during exploration — the source of every value in the code
 recon/menu-sweep.json   the latest sweep of the whole site (pure script, see ADR-0001)
@@ -224,8 +224,8 @@ data/                   the output store (ADR-0005) — every run folder has the
   hoteltime/backfill/<YYYY-MM-DD_HHMMSS>/   back-fill / --from/--to / --last-days, one folder per run
   foodstory/daily/<YYYY-MM>/<YYYY-MM-DD>/   FoodStory --daily: the folder = the data day + daily/latest
   foodstory/monthly/<YYYY-MM>[__<YYYY-MM-DD>]/  FoodStory monthly (re-pulls get a folder with the pull date) — xlsx + _manifest.json instead of CSV/_raw/
-  sara/backfill/<YYYY-MM-DD_HHMMSS>/        SARA --from/--to: the CSV as downloaded, one folder per run (an empty range has no file, only _run.json)
-  sara/daily/<YYYY-MM>/<YYYY-MM-DD>/        SARA --round: every round of the day adds its own CSV + daily/latest
+  sara/backfill/<YYYY-MM-DD_HHMMSS>/        SARA --from/--to: the CSV / xlsx as downloaded, one folder per run (an empty range has no file, only _run.json)
+  sara/daily/<YYYY-MM>/<YYYY-MM-DD>/        SARA --round: every round of the day adds its own files + daily/latest
   foodstory/_downloads/                     staging for files during download (the final file is moved into the run folder)
   _notify/discord.json                      what has been sent to Discord / could not be sent (prevents repeats)
 downloads*/             legacy from before the new store — moved into data/ (ticket 05), awaiting deletion by the system owner (gitignored)

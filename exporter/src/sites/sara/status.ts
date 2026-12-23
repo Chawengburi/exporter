@@ -45,14 +45,16 @@ function failureLevel(history: readonly Result[], scheduled: boolean, now: Now):
   const counted = history.filter((r) => !TRIAL_ROUNDS.includes(r.round) && (r.outcome.status === 'ok' || settled(r.day, r.round, now)));
   const failures = counted.length - 1 - counted.findLastIndex((r) => r.outcome.status === 'ok');
   const lastFailed = counted.at(-1)?.outcome.status === 'failed';
+  const next = history.every((r) => r.round === '23') ? 'the next round 23' : 'the next round';
   return lastFailed && (failures >= 2 || counted.at(-1)!.round === '23')
-    ? { level: 'problem', note: 'the next round tries again by itself; if it keeps failing, tell the administrator' }
-    : { level: 'info', note: 'the next round tries again by itself' };
+    ? { level: 'problem', note: `${next} tries again by itself; if it keeps failing, tell the administrator` }
+    : { level: 'info', note: `${next} tries again by itself` };
 }
 
 function latestLines(all: ReturnType<typeof resultsOf>, scheduled: boolean, now: Now): StatusLine[] {
-  // รายงานที่ต้องมี = ที่บันทึกไว้ในวันล่าสุดกับวันก่อนหน้า (บางใบดึงแค่รอบ 23) — ไม่ต้องรู้จักแคตตาล็อกของ Site
-  const since = addDaysISO(all.at(-1)!.result.day, -1);
+  // รายงานที่ต้องมี = ที่บันทึกไว้ใน 7 วันก่อนผลล่าสุด (บางใบดึงแค่รอบ 23 และตอนรันด้วยมืออาจเว้นวัน) — ไม่ต้องรู้จักแคตตาล็อกของ Site
+  const since = addDaysISO(all.at(-1)!.result.day, -RECENT_DAYS);
+  const lastSuccess = all.findLast((r) => r.result.outcome.status === 'ok')?.result.outcome.finishedAt ?? '';
   const reports = [...new Set(all.filter((r) => r.result.day >= since).map((r) => r.report))].sort();
   const views = reports.map((report) => {
     const history = all.filter((r) => r.report === report).map((r) => r.result);
@@ -61,6 +63,7 @@ function latestLines(all: ReturnType<typeof resultsOf>, scheduled: boolean, now:
   const success = (r: Result | undefined) => (r === undefined ? 'never succeeded yet' : `last success ${when(r)}`);
   const lines: StatusLine[] = [];
   const loginLines: StatusLine[] = [];
+  const missedByLogin: { readonly report: string; readonly last: Result }[] = [];
   for (const { report, history, last, lastOk } of views) {
     const at = `${when(last)} (round ${last.round})`;
     if (last.outcome.status === 'ok') {
@@ -70,6 +73,7 @@ function latestLines(all: ReturnType<typeof resultsOf>, scheduled: boolean, now:
     }
     const { level, note } = failureLevel(history, scheduled, now);
     const login = isLoginFailureReason(last.outcome.error);
+    if (login && last.outcome.finishedAt < lastSuccess) { missedByLogin.push({ report, last }); continue; }
     (login ? loginLines : lines).push({
       level,
       text: login
@@ -79,6 +83,13 @@ function latestLines(all: ReturnType<typeof resultsOf>, scheduled: boolean, now:
   }
   // login ล้ม = เรื่องเดียวของทุกใบ — บอกบรรทัดเดียวด้วยระดับที่หนักที่สุด
   const loginLine = loginLines.find((l) => l.level === 'problem') ?? loginLines[0];
+  // ใบที่ดึงแค่รอบ 23 พลาดเพราะ login ล้มครั้งนั้น แต่รอบหลังเข้าได้แล้ว — ไม่ใช่ปัญหา login ที่ยังอยู่
+  if (missedByLogin.length > 0) {
+    lines.push({
+      level: scheduled ? 'info' : 'action',
+      text: `${missedByLogin.map((m) => m.report).join(', ')}  not taken ${when(missedByLogin[0]!.last)} because the login failed then; it works again — ${scheduled ? 'the next round 23 takes them' : 'run round 23 again by hand'}`,
+    });
+  }
   return loginLine === undefined ? lines : [loginLine, ...lines];
 }
 

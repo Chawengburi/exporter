@@ -12,6 +12,7 @@ import type { Config } from './config.ts';
 import { isoRange } from './dates.ts';
 import { exportListOfRequests, exportSummaryTable, openManagementReport, readPageTotal, requestsInRange, setDateRange, type LoadedRequest } from './report-page.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
+import { MANAGEMENT_REPORT } from './reports/management-report.ts';
 import { SUMMARY_TABLES, type SummaryTable } from './reports/summary-tables.ts';
 import type { RangeRule } from './round-range.ts';
 import type { Session } from './session.ts';
@@ -67,11 +68,11 @@ async function store(
       takenAt: thaiIsoString(takenAt),
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
-      source: `${cfg.baseUrl}${LIST_OF_REQUESTS.path}`,
+      source: `${cfg.baseUrl}${MANAGEMENT_REPORT.path}`,
       sourceName: download.suggestedFilename(),
-      filterColumn: LIST_OF_REQUESTS.filterColumn,
-      filterNote: LIST_OF_REQUESTS.filterNote,
-      neverUpload: LIST_OF_REQUESTS.neverUpload,
+      filterColumn: MANAGEMENT_REPORT.filterColumn,
+      filterNote: MANAGEMENT_REPORT.filterNote,
+      neverUpload: MANAGEMENT_REPORT.neverUpload,
     };
     const entry = round === undefined ? measured : stampUploadPolicy(measured, round.today, round.hour);
     const moved = await publishRawFiles(outDir, [{ staged, entry }], takenAt);

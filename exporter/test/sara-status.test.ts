@@ -223,3 +223,18 @@ test('ข้อความของ HotelTime/FoodStory ไม่พูดถ�
   assert.ok(r.status === 'dry-run' && r.messages.length > 0);
   assert.doesNotMatch(JSON.stringify(r), /SARA|sara/);
 });
+
+test('ใบที่ดึงแค่รอบ 23 พลาดเพราะ login ล้ม แต่รอบหลังเข้าได้: ไม่ฟ้องว่า login ยังล้ม · เว้นวันแล้วใบที่ล้มยังเห็น', async () => {
+  const store = await newStore();
+  await ran(store, '2026-12-22T23:01', '23', (id) => failed(id, loginFailureReason('LoginError: refused')), [ID, 'owners', 'locations']);
+  await ran(store, '2026-12-23T04:01', '04', ok, [ID]);
+  await ran(store, '2026-12-23T08:01', '08', ok, [ID]);
+  const s = await section(store, '2026-12-23T09:00', '2026-12-22');
+  assert.equal(s.verdict, 'ok', s.lines.join());
+  assert.match(s.lines.join('\n'), /info\|locations, owners  not taken 2026-12-22 23:01 because the login failed then; it works again — the next round 23 takes them/);
+
+  const gap = await newStore();
+  await ran(gap, '2026-12-20T23:01', '23', failed, ['owners']);
+  await ran(gap, '2026-12-23T08:01', '08', ok, [ID]);
+  assert.match((await section(gap, '2026-12-23T09:00', OFF)).lines.join('\n'), /action\|owners  failed 2026-12-20/);
+});
