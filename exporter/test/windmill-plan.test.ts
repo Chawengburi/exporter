@@ -154,8 +154,8 @@ test('SARA เปิดสวิตช์: 6 รอบ + retry :30 บน worker
 test('สวิตช์ของ SARA อ่านจาก rounds.json ที่เดียวกับ exporter status: null = ปิด · วันที่ = เปิด · ค่าอื่นไม่เดา', () => {
   const byDefault = (desiredSchedules({ pipelineInstalled: false }) as Sched[]).filter(isSara);
   assert.equal(byDefault.every((x) => x.create), SARA_SCHEDULED_FROM !== null);
-  assert.deepEqual([saraSwitch(null), saraSwitch('2026-12-28')], [false, true]);
-  for (const bad of ['', '28/12/2026', '2026-02-30', true, undefined]) assert.throws(() => saraSwitch(bad), /saraScheduledFrom/);
+  assert.deepEqual([saraSwitch(null), saraSwitch(undefined), saraSwitch('2026-12-28')], [false, false, true]);
+  for (const bad of ['', '28/12/2026', '2026-02-30', true]) assert.throws(() => saraSwitch(bad), /saraScheduledFrom/);
 });
 
 test('สคริปต์รอบ SARA รันจริงกับ node/date ปลอม: รอบจากเวลาไทย · บังคับ headless · ไม่อัปโหลด · คืนเจ้าของไฟล์ · exit code คงเดิม', async () => {

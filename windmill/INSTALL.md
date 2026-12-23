@@ -231,27 +231,34 @@ docker compose exec -T db psql -U postgres -d windmill -c \
 4. กด **Run** script เก็บตกเองหนึ่งครั้งหลังรอบเที่ยงที่ผ่านหมด — ต้องจบเร็ว (ไม่กี่วินาที ไม่เปิดเบราว์เซอร์) และผล
    JSON เป็น `"code": "nothing_to_do"`
 
-**งานของ Site เดียวกันไม่รันซ้อนกัน แต่สอง Site รันพร้อมกันได้ (2026-12-17):** มี Chromium worker สามตัว (ตัวที่สามคือ `windmill_worker_custom_sara` ของ SARA, tag `chromium-sara` ว่างจนกว่าจะเปิด SARA) — `windmill_worker_custom` (group `custom`, tag `chromium`) รับงาน HotelTime
+**งานของ Site เดียวกันไม่รันซ้อนกัน แต่คนละ Site รันพร้อมกันได้ (2026-12-17):** มี Chromium worker สามตัว (ตัวที่สามคือ `windmill_worker_custom_sara` ของ SARA, tag `chromium-sara` ว่างจนกว่าจะเปิด SARA) — `windmill_worker_custom` (group `custom`, tag `chromium`) รับงาน HotelTime
 และ pipeline ของ HotelTime, `windmill_worker_custom_fs` (group `custom_fs`, tag `chromium-foodstory`) รับงาน FoodStory และ pipeline ของ FoodStory · ตัวละ 1 replica จึงทำทีละ job ต่อ Site
-(ไม่เขียน `_run.json` ของวันเดียวกันพร้อมกัน, pipeline ไม่ชน lock) · `node windmill/setup.mjs` ผูก tag ให้ทั้งสอง group และตั้ง tag ของสคริปต์ตาม Site
-⚠️ ห้ามเพิ่ม replica ของตัวใดตัวหนึ่งโดยไม่จำกัด concurrency ของสคริปต์ก่อน · ใช้ RAM ได้สูงสุด 2 GB ต่อตัว (เครื่อง Ubuntu มี ~24 GB ว่าง) · หลัง `git pull` ต้อง `docker compose up -d` ให้ worker ตัวที่สองขึ้น แล้วรัน `node windmill/setup.mjs`
+(ไม่เขียน `_run.json` ของวันเดียวกันพร้อมกัน, pipeline ไม่ชน lock) · `node windmill/setup.mjs` ผูก tag ให้ทุก group และตั้ง tag ของสคริปต์ตาม Site
+⚠️ ห้ามเพิ่ม replica ของตัวใดตัวหนึ่งโดยไม่จำกัด concurrency ของสคริปต์ก่อน · ใช้ RAM ได้สูงสุด 2 GB ต่อตัว (เครื่อง Ubuntu มี ~24 GB ว่าง) · หลัง `git pull` ต้อง `docker compose up -d` ให้ worker ขึ้นครบทุกตัว แล้วรัน `node windmill/setup.mjs`
 
 ### เปิดรอบอัตโนมัติของ SARA (exporter-sara)
 
 ค่าเริ่มต้นคือ**ปิด**: `docker compose up -d` เปิด worker `windmill_worker_custom_sara` ไว้เฉย ๆ และ `setup.mjs` ผูก tag `chromium-sara` ให้ แต่ไม่สร้างสคริปต์หรือ schedule ของ SARA
 
-1. ใส่ `SARA_USERNAME` และ `SARA_PASSWORD` ใน `exporter/.env` บนเครื่องนั้น (เจ้าของใส่เอง ไม่ส่งผ่านแชตหรือ git)
-2. ลองรอบด้วยมือบนเครื่องนั้นให้ผ่านก่อน (แทน `12` ด้วยรอบของเวลาปัจจุบัน) — ต้องได้ exit 0
+1. อัปเดตโปรแกรมทั้งที่สวิตช์ยังปิด: `git pull && bash deploy/ubuntu/install.sh` (เปิด worker ใหม่และรัน `setup.mjs` ให้ · worker ใช้ image เดิม ไม่ต้อง build) ·
+   เครื่องที่ไม่ใช้ตัวติดตั้ง: `git pull`, `npm ci` ใน `exporter/`, `docker compose up -d` ใน `windmill/` แล้ว `node setup.mjs`
+2. ใส่ `SARA_USERNAME` และ `SARA_PASSWORD` ใน `exporter/.env` บนเครื่องนั้น (เจ้าของใส่เอง ไม่ส่งผ่านแชตหรือ git)
+3. ลองสคริปต์รอบตัวจริง**ใน worker ของ SARA** ภายใน 2 ชั่วโมงหลังต้นรอบ (เช่น 12:00–13:59 หรือ 16:00–17:59)
 
    ```bash
-   cd exporter && node src/index.ts export --site sara --report all --round 12
+   cd windmill
+   sed 's/@SARA_ROUND_HOURS@/04 08 12 16 20 23/' scripts/sara_export_round.sh | docker compose exec -T windmill_worker_custom_sara bash; echo "exit ${PIPESTATUS[1]}"
    ```
 
-3. ผู้พัฒนาเปิดสวิตช์ใน repo เป็น commit แยก: `saraScheduledFrom` ใน `exporter/src/core/rounds.json` จาก `null` เป็นวันที่เริ่ม เช่น `"2026-12-28"` · รอบเริ่มทำงานทันทีที่รัน setup
-   (วันที่นี้บอก `exporter status` ว่านับรอบที่ขาดตั้งแต่วันไหน ไม่ได้หน่วงการเริ่ม) จึงให้ใส่วันที่จะรัน setup จริง
-4. บนเครื่อง: `git pull && bash deploy/ubuntu/install.sh` (เปิด worker ใหม่และรัน `setup.mjs` ให้) · เครื่องที่ไม่ใช้ตัวติดตั้ง: `cd windmill && docker compose up -d` แล้ว `node setup.mjs`
-5. ตรวจ: หน้า `/workers` มีกลุ่ม `custom_sara` ที่ `Tags: chromium-sara` · หน้า `/schedules` มี `sara_export_round` 12 ตัวเปิดอยู่ (6 รอบ + retry :30) และของ HotelTime / FoodStory ยังอยู่ครบ
-6. หลังรอบแรก: `node exporter/src/index.ts status` ต้องมีส่วน SARA ที่ผ่าน
+   ผ่าน = `exit 0` **และ**ผลมี `"code": "exported"` กับ `list-of-requests` ที่ `"status": "ok"` · `round_window_passed` หรือ `nothing_to_do` ก็ได้ exit 0 แต่แปลว่า**ยังไม่ได้ดึง** ·
+   ไฟล์ใหม่ใน `exporter/data/sara/` ต้องเป็นของผู้ใช้เครื่อง ไม่ใช่ root
+4. ผู้พัฒนาเปิดสวิตช์ใน repo เป็น commit แยก: `saraScheduledFrom` ใน `exporter/src/core/rounds.json` จาก `null` เป็น**วันถัดจากวันที่จะทำข้อ 5** เช่นทำวันที่ 27 ใส่ `"2026-12-28"`
+   (รอบเริ่มทันทีที่รัน setup ไม่รอวันนั้น · วันที่นี้บอก `exporter status` ว่านับรอบที่ขาดตั้งแต่วันไหน ถ้าใส่วันเดียวกัน status จะฟ้องรอบที่ผ่านไปก่อนเปิดว่าขาด)
+5. บนเครื่อง: `git pull && bash deploy/ubuntu/install.sh` อีกครั้ง
+6. ตรวจ: หน้า `/workers` มีกลุ่ม `custom_sara` ที่ `Tags: chromium-sara` · หน้า `/schedules` มี `sara_export_round` 12 ตัวเปิดอยู่ (6 รอบ + retry :30) และของ HotelTime / FoodStory ยังอยู่ครบ
+7. หลังรอบแรก: `node exporter/src/index.ts status` ต้องมีส่วน SARA ที่ผ่าน
+
+ถ้ารอบถูกตัดที่เพดาน 10 นาที (ปกติใช้ราว 20 วินาที) ไฟล์ที่ดึงได้แล้วยังอยู่ แต่ไม่มีผลใน `_run.json` และไม่มีข้อความ Discord ของรอบนั้น · retry :30 จะดึงใหม่ทั้งชุด · ดู log ในหน้า `/runs`
 
 **หยุดชั่วคราว:** ปิด schedule ในหน้า `/schedules` (setup ไม่เปิดคืน) · **ปิดถาวร:** ตั้งสวิตช์กลับเป็น `null` แล้วรัน setup — schedule ของ SARA ถูกปิด ไม่ลบ ·
 เปิดใหม่หลังจากนั้นต้องเปิด schedule เองในหน้าเว็บ (หรือ `node setup.mjs --enable-all` ซึ่งเปิด**ทุก** schedule ที่ถูกปิดไว้ รวมของ Site อื่น)

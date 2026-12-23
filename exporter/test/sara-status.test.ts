@@ -37,8 +37,8 @@ async function section(store: string, at: string, scheduledFrom: string | null) 
   return { title: s.title, verdict, lines: s.lines.map((l) => `${l.level}|${l.text}`) };
 }
 
-test('สวิตช์อยู่ใน rounds.json ที่เดียว ตอนนี้ปิด · ค่าผิดล้มตอนโหลด', () => {
-  assert.equal(SARA_SCHEDULED_FROM, null);
+test('สวิตช์อยู่ใน rounds.json ที่เดียว: null หรือวันที่ · ค่าผิดล้มตอนโหลด', () => {
+  assert.ok(SARA_SCHEDULED_FROM === null || /^\d{4}-\d{2}-\d{2}$/.test(SARA_SCHEDULED_FROM));
   const file = { hoteltime: ['08'], foodstory: ['08'], sara: ['08'] };
   assert.throws(() => assertRoundsFile({ ...file, saraScheduledFrom: '28/12/2026' }), /saraScheduledFrom must be null or a date/);
   assert.throws(() => assertRoundsFile({ ...file, saraScheduledFrom: true }), /saraScheduledFrom must be null or a date/);

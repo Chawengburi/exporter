@@ -170,7 +170,7 @@ services:
   # Same image, mounts and limits as `windmill_worker_custom` (YAML merge from x-custom-worker) — only the worker group differs. Windmill sends a job to the group that
   # listens on its tag: `chromium` -> HotelTime (exporter rounds + the HotelTime pipeline), `chromium-foodstory` -> FoodStory (exporter + the FoodStory pipeline).
   # Within one Site jobs still run one at a time, so a run never starts while the previous one writes the same day folder and the pipeline lock is rarely met (if it is, the second run leaves a `.rerun` flag and exits 0).
-  # `node windmill/setup.mjs` sets the tag of both groups (a machine that never ran it: the first one by hand, section 4 of INSTALL.md).
+  # `node windmill/setup.mjs` sets the tag of every Chromium group (a machine that never ran it: the first one by hand, section 4 of INSTALL.md).
   windmill_worker_custom_fs:
     <<: *custom-worker
     environment:

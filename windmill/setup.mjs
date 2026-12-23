@@ -11,9 +11,9 @@
  *  1. Changes the admin@windmill.dev password from the default `changeme` to a random one, kept in windmill/.admin-password (600, not in git) —
  *     the file is written first and the password changed afterwards (changed but file not written = locked out) · if the file exists but the password is still changeme, use the password in the file
  *  2. one worker group per Site: "custom" listens on the tag `chromium` (HotelTime + its pipeline), "custom_fs" on `chromium-foodstory` (FoodStory + its pipeline), "custom_sara" on `chromium-sara` (SARA) — each has Chromium + the exporter/ mount
- *  3. the scripts `u/<who set it up>/pms_export_round`, `foodstory_export_round`, the pipeline jobs and the retired ones (stubs) — content from windmill/scripts/*.sh
+ *  3. the scripts `u/<who set it up>/pms_export_round`, `foodstory_export_round`, `sara_export_round` (while SARA is switched on), the pipeline jobs and the retired ones (stubs) — content from windmill/scripts/*.sh
  *     (edit the file in the repo and re-run = a new version is deployed)
- *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for both Sites; the old schedules are only switched off) — jobs of one Site queue one after another on that Site's worker — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
+ *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for every Site; the old schedules are only switched off) — jobs of one Site queue one after another on that Site's worker — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
  *     was deleted the schedule fails silently — re-running fixes it)
  *
  * Never prints tokens/passwords to the screen
@@ -30,7 +30,7 @@ const PASSWORD_FILE = path.join(HERE, '.admin-password');
 const ADMIN_EMAIL = process.env.WM_ADMIN_EMAIL ?? 'admin@windmill.dev';
 const DEFAULT_PASSWORD = 'changeme';
 const WORKSPACE = 'admins';
-// worker group (as Windmill names it in its configs) -> the tag it listens on · docker-compose.yml: windmill_worker_custom (WORKER_GROUP=custom) windmill_worker_custom_fs (custom_fs) and windmill_worker_custom_sara (custom_sara)
+// worker group (as Windmill names it in its configs) -> the tag it listens on · docker-compose.yml: windmill_worker_custom (WORKER_GROUP=custom), windmill_worker_custom_fs (custom_fs) and windmill_worker_custom_sara (custom_sara)
 const WORKER_GROUPS = [
   { group: 'worker__custom', label: 'custom', tag: HOTELTIME_TAG },
   { group: 'worker__custom_fs', label: 'custom_fs', tag: FOODSTORY_TAG },
