@@ -19,6 +19,8 @@ export type SaraSiteOptions = {
   readonly requests: readonly FakeRequest[];
   /** ปีเดียวที่ช่องวันที่รับ */
   readonly year?: number;
+  /** วันแรกที่ช่องวันที่รับ (ค่าเริ่มต้นของช่อง from) — ไม่ใส่ = 1 ม.ค. ของ `year` */
+  readonly firstDate?: string;
   readonly dataDelayMs?: number;
   readonly login?: { readonly status: number; readonly result_code: number };
   /** รับคำขอ login แล้วไม่ตอบเลย (เน็ตสะดุดกลางทาง) */
@@ -39,10 +41,10 @@ export type SaraSiteOptions = {
 };
 
 /** ทำงานในหน้าเว็บจำลอง — ส่งเป็นข้อความ จึงห้ามอ้างตัวแปรข้างนอก */
-function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: number; header: string[]; staff: string; summaryFault: string | null }): void {
+function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean; cardOffset: number; header: string[]; staff: string; summaryFault: string | null }): void {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   type Row = { a_id: string; a_date: string; af_name: string; a_closed: string; wf_name: string | null };
-  const state = { rows: [] as Row[], from: `${cfg.year}-01-01`, to: '' };
+  const state = { rows: [] as Row[], from: cfg.firstDate, to: '' };
   const p2 = (n: number) => String(n).padStart(2, '0');
   const local = (r: Row) => new Date(Number(r.a_date) * 1000); // เขตเวลาของเบราว์เซอร์ เหมือนเว็บจริง
   const iso = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -102,7 +104,7 @@ function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: numbe
     el.addEventListener('input', () => {
       const m = /^(\d{2})-([A-Z][a-z]{2})-(\d{2})$/.exec(el.value);
       const next = m === null ? '' : `20${m[3]}-${p2(MONTHS.indexOf(m[2]!) + 1)}-${m[1]}`;
-      const ok = next.startsWith(String(cfg.year)) && (key === 'from' || next >= state.from);
+      const ok = next >= cfg.firstDate && next <= `${cfg.year}-12-31` && (key === 'from' || next >= state.from);
       if (ok) { state[key] = next; render(); }
     });
     el.addEventListener('blur', () => { el.value = show(state[key]); }); // ค่าที่ไม่รับหายไปเงียบ ๆ
@@ -151,7 +153,7 @@ export type SaraSite = { readonly url: string; readonly hits: string[]; close():
 export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
   const hits: string[] = [];
   let files = 0;
-  const cfg = { year: opts.year ?? 2026, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
+  const cfg = { year: opts.year ?? 2026, firstDate: opts.firstDate ?? `${opts.year ?? 2026}-01-01`, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://x');
     hits.push(`${req.method} ${pathname}`);

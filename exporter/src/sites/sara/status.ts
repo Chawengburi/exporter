@@ -67,8 +67,8 @@ function latestLines(all: ReturnType<typeof resultsOf>, scheduled: boolean, now:
   for (const { report, history, last, lastOk } of views) {
     const at = `${when(last)} (round ${last.round})`;
     if (last.outcome.status === 'ok') {
-      const { rows, range } = last.outcome;
-      lines.push({ level: 'ok', text: `${report}  ${at} · ${rows === 0 ? 'empty' : plural(rows, 'row')} · created ${range.from} to ${range.to}` });
+      const { rows, range, requestedRange } = last.outcome;
+      lines.push({ level: 'ok', text: `${report}  ${at} · ${rows === 0 ? 'empty' : plural(rows, 'row')} · created ${range.from} to ${range.to}${requestedRange === undefined ? '' : ` (asked from ${requestedRange.from}, the site gives no older ones)`}` });
       continue;
     }
     const { level, note } = failureLevel(history, scheduled, now);

@@ -4,14 +4,13 @@ import { loginFailureReason } from '../../core/failure-kind.ts';
 import { formatDMY, formatISO, OrderError, parseDMY, type DateRange } from '../../core/order.ts';
 import { latestPointer, runFolder } from '../../core/placement.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
-import type { RawFileEntry } from '../../core/raw-manifest.ts';
 import { createRedactor, reasonLine, redactError, type Redactor } from '../../core/redact.ts';
 import { admitRound, planRound, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
 import { thaiToday } from '../../core/thai-time.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
 import { isoRange } from './dates.ts';
-import { REPORTS, type FetchJob, type SaraReport } from './fetch-report.ts';
+import { isShortened, REPORTS, type Fetched, type FetchJob, type SaraReport } from './fetch-report.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { rangeForRound } from './round-range.ts';
 import { login, LoginError, openSession, type Session } from './session.ts';
@@ -32,8 +31,14 @@ export type SaraExportOptions = {
   readonly lastDays?: string;
   readonly baseline?: boolean;
   readonly baselineIntervalDays?: string;
-  /** คำขอที่ตัวกันบล็อกในการรันนี้ (`METHOD path` ที่ปิดเลข/ชื่อแล้ว) — เรียกเมื่อมีเท่านั้น ใช้แจ้ง Discord */
-  readonly onBlocked?: (requests: readonly string[]) => void;
+  /** เรื่องที่ต้องแจ้ง Discord แม้การรันสำเร็จ — เรียกเมื่อมีเท่านั้น */
+  readonly onNotices?: (notices: SaraNotices) => void;
+};
+export type SaraNotices = {
+  /** คำขอที่ตัวกันบล็อก (`METHOD path` ที่ปิดเลข/ชื่อแล้ว) */
+  readonly blockedRequests: readonly string[];
+  /** เว็บไม่ให้งานของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ */
+  readonly shortened: { readonly askedFrom: string; readonly from: string } | null;
 };
 /** สิ่งที่เทสต์สลับได้: เวลา เว็บปลายทาง คลัง และบัญชี */
 export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeoutMs'>> & {
@@ -113,11 +118,12 @@ async function planSaraRound(opts: SaraExportOptions, cfg: Config, reports: read
   return { kind: 'daily', items, range, outDir, round: { hour: round, today } };
 }
 
-const okOutcome = (report: string, range: DateRange, entry: RawFileEntry | null): ReportOutcome => ({
+const okOutcome = (report: string, requested: DateRange, { entry, range }: Fetched): ReportOutcome => ({
   report,
   status: 'ok',
   rows: entry?.rows ?? 0,
   range: isoRange(range),
+  ...(isShortened(requested, range) ? { requestedRange: isoRange(requested) } : {}),
   actualRange: entry?.actualRange ?? null,
   files: entry === null ? [] : [{ file: entry.file, rows: entry.rows!, sha256: entry.sha256 }],
   attempts: 1,
@@ -148,8 +154,8 @@ async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: 
     }
     for (const { report, recordId, range } of outcomes.length > 0 ? [] : work.items) {
       try {
-        const entry = await report.fetch({ session, cfg, range, outDir: work.outDir, now, ...(work.round !== undefined ? { round: work.round } : {}) });
-        outcomes.push(okOutcome(recordId, range, entry));
+        const fetched = await report.fetch({ session, cfg, range, outDir: work.outDir, now, ...(work.round !== undefined ? { round: work.round } : {}) });
+        outcomes.push(okOutcome(recordId, range, fetched));
       } catch (err) {
         outcomes.push({ report: recordId, status: 'failed', error: reason(err), attempts: 1 });
       }
@@ -209,12 +215,19 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
   }
 
   const { outcomes, blockedRequests } = await runWork(work, opts, cfg, creds, redact, now);
-  const warnings = blockedRequests.map((r) => `blocked a request that SARA does not normally make: ${r}`);
+  // ใบที่ขอย้อนไกลสุดแทนทุกใบของการรัน
+  const shortened = outcomes
+    .flatMap((o) => (o.status === 'ok' && o.requestedRange !== undefined ? [{ askedFrom: o.requestedRange.from, from: o.range.from }] : []))
+    .sort((a, b) => a.askedFrom.localeCompare(b.askedFrom))[0] ?? null;
+  const warnings = [
+    ...blockedRequests.map((r) => `blocked a request that SARA does not normally make: ${r}`),
+    ...(shortened === null ? [] : [`asked for requests from ${shortened.askedFrom}, the site only gives them from ${shortened.from} — older ones are not in these files`]),
+  ];
   await recordRun(work.outDir, {
     site: 'sara', kind: work.kind, dataThrough: formatISO(work.range.to), startedAt, finishedAt: now(), outcomes, warnings,
     ...(work.kind === 'daily' && outcomes.some((o) => o.status === 'ok' && o.files.length > 0) ? { latest: latestPointer(cfg.dataDir, 'sara', 'daily') } : {}),
   });
   print(opts.json, work, outcomes, warnings);
-  if (blockedRequests.length > 0) opts.onBlocked?.(blockedRequests);
+  if (blockedRequests.length > 0 || shortened !== null) opts.onNotices?.({ blockedRequests, shortened });
   return exitCodeFor(outcomes);
 }

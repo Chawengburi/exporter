@@ -24,6 +24,8 @@ export type ReportOutcome =
       readonly rows: number;
       /** ช่วงที่ขอ (และที่ตรวจแล้วว่าปูเต็มไม่มีรู) */
       readonly range: { readonly from: string; readonly to: string };
+      /** ช่วงที่ขอ — มีเฉพาะเมื่อเว็บให้สั้นกว่าที่ขอ (`range` คือช่วงที่ได้) */
+      readonly requestedRange?: { readonly from: string; readonly to: string };
       /** ช่วงวันที่ที่พบจริงในข้อมูล · null = ไม่มีแถวเลย */
       readonly actualRange: { readonly from: string; readonly to: string } | null;
       /**

@@ -6,6 +6,7 @@ import {
   postDiscord,
   readNotifyLog,
   roundSummaryMessage,
+  shortenedRangeMessage,
   wholeRoundFailedAlert,
   uploadDiscordMessages,
   webhookRedactor,
@@ -209,20 +210,25 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
   /** ไม่มี = สั่งระบุช่วงเอง */
   readonly round?: string | undefined;
   readonly blockedRequests: readonly string[];
+  /** เว็บไม่ให้งานของปีก่อน (ใบ 09) — แจ้งครั้งเดียวต่อปี */
+  readonly shortened?: { readonly askedFrom: string; readonly from: string } | null;
   /** เวลาเริ่มรัน — ใช้หาวันของรอบ (รอบ 23 อาจจบหลังเที่ยงคืน) */
   readonly startedAt: Date;
   readonly durationMs?: number;
 }): Promise<NotifyResult> =>
   postToExportChannel({ ...opts, now: opts.startedAt }, async ({ now, at, dataDir, alreadySent }) => {
     const { round, durationMs } = opts;
-    const blocked = blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent });
-    if (round === undefined || !isRoundHour(round)) return blocked; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
+    const notices = [
+      ...blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent }),
+      ...(opts.shortened == null ? [] : [shortenedRangeMessage({ site: 'sara', at, ...opts.shortened })].filter((m) => !m.keys.every((k) => alreadySent.has(k)))),
+    ];
+    if (round === undefined || !isRoundHour(round)) return notices; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
     const results = await roundResultsOfToday(dataDir, 'sara', now);
     const mine = results.filter((r) => r.round === round);
     const summary = round === SARA_SUMMARY_ROUND && mine.some((r) => r.error === undefined)
       ? [roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })].filter((m) => !m.keys.every((k) => alreadySent.has(k)))
       : [];
-    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...blocked, ...summary];
+    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...notices, ...summary];
   });
 
 /**

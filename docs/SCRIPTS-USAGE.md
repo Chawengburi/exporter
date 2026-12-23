@@ -170,11 +170,12 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 |---|---|
 | What is taken | By created date, as snapshots. List of Requests: the last 7 days (today − 7 to today); round `23` from 1 January, or from today − 60 if that is earlier |
 | Summary tables | Round `23` only, always 1 January to today: `request-families`, `requestors`, `owners`, `locations`, `request-titles`, `work-families` (xlsx). Each file is accepted only when its header matches and its counts add up to the requests on the page. `owners` counts closed requests only; `work-families` counts only requests that have a work family. By hand: `--report <id> --from … --to …` |
+| Start date in an earlier year | If the site does not accept it, or gives no request of that year, the range starts on the first day the site gives (1 January at the latest). The report succeeds with a warning; the manifest has both `requestedRange` (asked) and `range` (got). Any other date the page does not take is a failure. On 1–3 January an entirely empty request list counts as empty; on any other day it is a failure |
 | Folder | `data/sara/daily/<YYYY-MM>/<today>/`; every round adds its own file |
 | Upload | Never (staff names) |
 | Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |
 | `status` | A SARA section with the latest result of each report. While `saraScheduledFrom` in `src/core/rounds.json` is `null`, a round that did not run is not a problem and a failed report is something to do. When it holds a date (`YYYY-MM-DD`, on from that day), a round without a result (yesterday or today) is a problem, and so is a report that failed twice in a row or in round `23`; round `04` is a trial and is not counted |
-| Discord (export channel) | All reports of a round failed: one alert per round per day. A write request was blocked: one alert per path per day (also for `--from/--to`). Daily summary: round `23` only, with the reports that failed during the day. Some reports failed: no alert at once. SARA never appears in the HotelTime / FoodStory messages |
+| Discord (export channel) | All reports of a round failed: one alert per round per day. A write request was blocked: one alert per path per day (also for `--from/--to`). The site gives no requests of last year: one message per year. Daily summary: round `23` only, with the reports that failed during the day. Some reports failed: no alert at once. SARA never appears in the HotelTime / FoodStory messages |
 | Schedule | None yet: no Windmill job is registered, rounds are run by hand |
 
 #### Look-ahead arrival report (`arrival-ahead`)

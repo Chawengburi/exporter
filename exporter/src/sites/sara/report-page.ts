@@ -1,8 +1,8 @@
 import type { Download, Locator, Page } from 'playwright';
-import type { DateRange } from '../../core/order.ts';
+import { formatISO, utcDate, type DateRange } from '../../core/order.ts';
 import { thaiDateOf } from '../../core/thai-time.ts';
 import type { Config } from './config.ts';
-import { formatSaraDate, isoRange } from './dates.ts';
+import { formatSaraDate, isoRange, parseSaraDate } from './dates.ts';
 import { MANAGEMENT_REPORT } from './reports/management-report.ts';
 import { SUMMARY_TABLES, type SummaryTable } from './reports/summary-tables.ts';
 import { jsonOrNull } from './session.ts';
@@ -36,8 +36,11 @@ const CONTROLS = {
 /** คำขอที่หน้าโหลดมา เหลือแค่สิ่งที่ใช้ตรวจยอด — ไม่เก็บชื่อคนหรือเนื้อหาใบงาน */
 export type LoadedRequest = { readonly createdOn: string; readonly family: string; readonly closed: boolean; readonly withWorkFamily: boolean };
 
+/** ต้นปีที่รายการว่างทั้งชุดยังเป็นไปได้จริง (เว็บอาจให้เฉพาะงานของปีนี้) — วันที่ 1 ถึงวันนี้ของ ม.ค. */
+const NEW_YEAR_QUIET_DAYS = 3;
+
 /** เปิดหน้า Report ใหม่และเลือก Management Report · คืนคำขอทั้งหมดที่หน้าโหลดมา (หน้ากรองวันที่จากชุดนี้ในเบราว์เซอร์) */
-export async function openManagementReport(page: Page, cfg: Config): Promise<readonly LoadedRequest[]> {
+export async function openManagementReport(page: Page, cfg: Config, today: Date): Promise<readonly LoadedRequest[]> {
   await page.goto(`${cfg.baseUrl}${MANAGEMENT_REPORT.path}`, { waitUntil: 'load' });
   const card = CONTROLS.managementReport(page);
   const onLoginPage = page.waitForURL(/\/app\/login\/?$/, { waitUntil: 'commit' }).then(() => true, () => false);
@@ -47,8 +50,9 @@ export async function openManagementReport(page: Page, cfg: Config): Promise<rea
   const body = (await jsonOrNull(res, cfg.timeoutMs)) as { success?: unknown; data?: { requests?: unknown } } | null;
   const list = body?.data?.requests;
   if (!res.ok() || body?.success === false || !Array.isArray(list)) throw new ReportPageError(`the request list did not load (HTTP ${res.status()})`);
-  // รายการนี้คือทั้งปี ไม่ใช่เฉพาะช่วงที่เลือก — ว่างทั้งชุดแยกไม่ออกจากเว็บตอบผิด จึงล้ม ไม่บันทึกว่า "ช่วงว่าง"
-  if (list.length === 0) throw new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
+  // รายการนี้คือทั้งปี ไม่ใช่เฉพาะช่วงที่เลือก — ว่างทั้งชุดแยกไม่ออกจากเว็บตอบผิด จึงล้ม ไม่บันทึกว่า "ช่วงว่าง" ยกเว้นวันแรก ๆ ของปี
+  const newYear = today.getUTCMonth() === 0 && today.getUTCDate() <= NEW_YEAR_QUIET_DAYS;
+  if (list.length === 0 && !newYear) throw new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
   return list.map((r: { a_date?: unknown; af_name?: unknown; a_closed?: unknown; wf_name?: unknown }) => {
     const seconds = Number(r.a_date);
     const createdOn = Number.isFinite(seconds) && seconds > 0 ? thaiDateOf(new Date(seconds * 1000).toISOString()) : null;
@@ -59,29 +63,48 @@ export async function openManagementReport(page: Page, cfg: Config): Promise<rea
   });
 }
 
-/** ตั้ง from ก่อน to (to ที่อยู่ก่อน from ถูกเว็บทิ้ง) แล้วอ่านกลับทั้งสองช่อง — เว็บทิ้งวันที่ที่ไม่รับโดยไม่บอก จึงไม่ตรง = ล้ม */
-export async function setDateRange(page: Page, range: DateRange): Promise<void> {
-  const fields = [['from', formatSaraDate(range.from)], ['to', formatSaraDate(range.to)]] as const;
-  for (const [name, value] of fields) {
-    await CONTROLS[name](page).fill(value);
-    await CONTROLS[name](page).press('Escape'); // ปิดปฏิทินที่เด้งขึ้นมาบังปุ่ม
+/** พิมพ์วันที่แล้วคืนค่าที่ช่องแสดงหลังออกจากช่อง — เว็บทิ้งวันที่ที่ไม่รับโดยไม่บอก */
+async function enterDate(page: Page, name: 'from' | 'to', value: string): Promise<string> {
+  const field = CONTROLS[name](page);
+  await field.fill(value);
+  await field.press('Escape'); // ปิดปฏิทินที่เด้งขึ้นมาบังปุ่ม
+  await field.blur();
+  return field.inputValue();
+}
+
+/**
+ * ตั้ง from ก่อน to (to ที่อยู่ก่อน from ถูกเว็บทิ้ง) แล้วอ่านกลับทั้งสองช่อง ไม่ตรง = ล้ม · คืนช่วงที่ตั้งได้จริง
+ *
+ * ข้อยกเว้นเดียว (ใบ 09): from อยู่ในปีก่อน แต่เว็บไม่รับ หรือรับแต่ไม่ได้ให้งานของปีก่อนมาเลย → เริ่มวันแรกที่เว็บให้ (ไม่เกิน 1 ม.ค. ปีนี้)
+ */
+export async function setDateRange(page: Page, range: DateRange, loaded: readonly LoadedRequest[], today: Date): Promise<DateRange> {
+  const newYear = utcDate(today.getUTCFullYear(), 1, 1);
+  const firstDate = parseSaraDate(await CONTROLS.from(page).inputValue()); // หน้าที่เพิ่งโหลดเริ่มที่วันแรกที่เว็บรับ
+  let from = range.from;
+  const accepted = (await enterDate(page, 'from', formatSaraDate(from))) === formatSaraDate(from);
+  if (from < newYear && !(accepted && loaded.some((r) => r.createdOn < formatISO(newYear)))) {
+    const first = accepted ? newYear : firstDate;
+    if (first !== null && first > from && first <= newYear) {
+      if (first > range.to) throw new ReportPageError(`the site only gives requests from ${formatISO(first)}, nothing in ${isoRange(range).from} to ${isoRange(range).to}`);
+      from = first;
+      await enterDate(page, 'from', formatSaraDate(from));
+    }
   }
+  const fields = [['from', formatSaraDate(from)], ['to', formatSaraDate(range.to)]] as const;
+  await enterDate(page, 'to', fields[1][1]);
   for (const [name, value] of fields) {
     const shown = await CONTROLS[name](page).inputValue();
     if (shown !== value) throw new ReportPageError(`the "${name}" date was not accepted: asked for ${value}, the page shows ${shown === '' ? 'nothing' : shown}`);
   }
+  return { from, to: range.to };
 }
 
-/** ยอดรวมของการ์ดกลุ่มงาน (Engineering, IT, …) — ในข้อความของหน้า การ์ดคือสามบรรทัดติดกัน: ยอด, ชื่อกลุ่ม, เปอร์เซ็นต์ · หาไม่ครบ = null */
+/** ยอดรวมของการ์ดกลุ่มงาน (Engineering, IT, …) — ในข้อความของหน้า การ์ดคือสามบรรทัดติดกัน: ยอด, ชื่อกลุ่ม, เปอร์เซ็นต์ · หาไม่ครบ = null · ไม่มีชื่อกลุ่มเลย (รายการว่าง) = รวมทุกการ์ดที่เห็น */
 async function cardsTotal(page: Page, families: readonly string[]): Promise<number | null> {
   const lines = (await page.locator('body').innerText()).split('\n').map((l) => l.trim()).filter((l) => l !== '');
-  let total = 0;
-  for (const family of families) {
-    const i = lines.findIndex((l, k) => l === family && /^[\d,]+$/.test(lines[k - 1] ?? '') && /^[\d.]+%$/.test(lines[k + 1] ?? ''));
-    if (i < 0) return null;
-    total += Number(lines[i - 1]!.replaceAll(',', ''));
-  }
-  return total;
+  const cards = lines.flatMap((name, k) => (/^[\d,]+$/.test(lines[k - 1] ?? '') && /^[\d.]+%$/.test(lines[k + 1] ?? '') ? [{ name, count: Number(lines[k - 1]!.replaceAll(',', '')) }] : []));
+  const picked = families.length === 0 ? cards : families.map((f) => cards.find((c) => c.name === f));
+  return picked.reduce<number | null>((sum, c) => (sum === null || c === undefined ? null : sum + c.count), 0);
 }
 
 /** คำขอในช่วงที่เลือก นับจากข้อมูลที่หน้าโหลดมา (หน้ากรองจากชุดเดียวกัน) */

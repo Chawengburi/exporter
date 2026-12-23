@@ -9,7 +9,7 @@ import type { RunRecord } from '../src/core/run-record.ts';
 import type { RoundHour } from '../src/core/run-planner.ts';
 import { thaiToday } from '../src/core/thai-time.ts';
 import { REPORTS as ALL } from '../src/sites/sara/fetch-report.ts';
-import { runSaraExport, type SaraExportDeps, type SaraExportOptions } from '../src/sites/sara/export.ts';
+import { runSaraExport, type SaraExportDeps, type SaraExportOptions, type SaraNotices } from '../src/sites/sara/export.ts';
 import { rangeForRound } from '../src/sites/sara/round-range.ts';
 import { startSaraSite, type FakeRequest, type SaraSiteOptions } from './_sara-site.ts';
 
@@ -179,10 +179,10 @@ test('_run.json ของวันนี้เสีย: หยุดก่อ�
 
 test('คำขอที่ถูกบล็อกส่งต่อให้ Discord เป็น path ล้วน · ไม่มีงานเหลือ = ไม่เรียก', { timeout: 60_000 }, async (t) => {
   const store = await newStore();
-  const calls: (readonly string[])[] = [];
-  const extra = { opts: { onBlocked: (r: readonly string[]) => { calls.push(r); } } };
+  const calls: SaraNotices[] = [];
+  const extra = { opts: { onNotices: (n: SaraNotices) => { calls.push(n); } } };
   await round(t, store, '12', '2026-12-23T12:00:05+07:00', {}, extra);
   await round(t, store, '12', '2026-12-23T12:30:05+07:00', {}, extra);
   assert.equal(calls.length, 1);
-  assert.ok(calls[0]!.includes('POST /index.php/logging')); // หน้าจำลองส่งเองตอนเปิดหน้ารายงาน
+  assert.ok(calls[0]!.blockedRequests.includes('POST /index.php/logging')); // หน้าจำลองส่งเองตอนเปิดหน้ารายงาน
 });

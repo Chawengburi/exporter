@@ -5,6 +5,7 @@ import { runLoginCheck } from './sites/hoteltime/login.ts';
 import { runSweep } from './sites/hoteltime/sweep.ts';
 import { DEFAULT_BASELINE_INTERVAL_DAYS } from './core/order.ts';
 import { SITE_IDS, SITE_LABEL, type SiteId } from './core/placement.ts';
+import type { SaraNotices } from './sites/sara/export.ts';
 import { SARA_SCHEDULED_FROM, shouldSendRoundSummary } from './core/run-planner.ts';
 import { reportIds } from './sites/hoteltime/reports/index.ts';
 import { ALL_REPORTS as FOODSTORY_ALL_REPORTS, runFoodStoryExport } from './sites/foodstory/export.ts';
@@ -127,11 +128,12 @@ program
 
     if (opts.site === 'sara') {
       const { runSaraExport } = await import('./sites/sara/export.ts');
-      let blockedRequests: readonly string[] = [];
-      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onBlocked: (r) => { blockedRequests = r; } });
-      if (opts.round !== undefined || blockedRequests.length > 0) {
+      let notices: SaraNotices = { blockedRequests: [], shortened: null };
+      let noticed = false;
+      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onNotices: (n) => { notices = n; noticed = true; } });
+      if (opts.round !== undefined || noticed) {
         const { describeNotify, notifySara } = await import('./notify.ts');
-        const line = describeNotify(await notifySara({ round: opts.round, blockedRequests, startedAt: new Date(performance.timeOrigin), durationMs: Math.round(performance.now()) }));
+        const line = describeNotify(await notifySara({ round: opts.round, ...notices, startedAt: new Date(performance.timeOrigin), durationMs: Math.round(performance.now()) }));
         if (opts.json) console.error(line);
         else console.log(line);
       }

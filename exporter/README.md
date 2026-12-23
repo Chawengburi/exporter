@@ -111,7 +111,7 @@ exporter export --report all --date 2026-10-12                # re-pull a single
 exporter export --report all --baseline --from 01/10/2026 --to 13/10/2026   # baseline, one file per day (HotelTime)
 exporter export --report reservations-search --from 01/07/2026 --to 08/09/2026   # back-fill
 exporter export --site foodstory --report all --headful       # FoodStory monthly (previous month)
-exporter export --site sara --report list-of-requests --from 01/12/2026 --to 15/12/2026   # SARA requests created in that range (current year only; never sent to the uploader)
+exporter export --site sara --report list-of-requests --from 01/12/2026 --to 15/12/2026   # SARA requests created in that range (a start in an earlier year may be cut to the first day the site gives, with a warning; never sent to the uploader)
 exporter export --site sara --report all --round 12           # one SARA round: the last 7 days (round 23: from 1 January, or 60 days back if that is earlier, plus the six summary tables), a new file every round
 exporter export --site sara --report locations --from 01/12/2026 --to 15/12/2026   # one SARA summary table
 exporter notify --dry-run --summary                           # see the Discord message that would be sent, without sending

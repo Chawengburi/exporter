@@ -480,6 +480,19 @@ export function blockedRequestMessages(input: { readonly site: SiteId; readonly 
   return pack({ first: header, rest: header }, alerts, DISCORD_COLOR.action);
 }
 
+/** กุญแจของเรื่องที่แจ้งครั้งเดียวต่อปี — อยู่ในบันทึกนานกว่ากุญแจอื่น ({@link KEEP_YEARLY_DAYS}) */
+const YEARLY_KEY = 'yearly@';
+
+/** เว็บไม่ให้ข้อมูลของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ (exporter-sara ใบ 09) */
+export function shortenedRangeMessage(input: { readonly site: SiteId; readonly at: string; readonly askedFrom: string; readonly from: string }): DiscordMessage {
+  const label = SITE_LABEL[input.site];
+  return {
+    keys: [`${YEARLY_KEY}short-range@${input.site}@${input.at.slice(0, 4)}`],
+    content: `### ${label} no longer gives requests of last year\n${subtext(input.at, undefined, ['sent once a year'])}\n• Asked from ${input.askedFrom}, got from ${input.from}. The files are complete from that day; changes to older requests are no longer collected.`,
+    accentColor: DISCORD_COLOR.action,
+  };
+}
+
 /** ผลของรายงานหนึ่งใบในรอบหนึ่งของวัน · `error` มี = ล้ม */
 export type RoundResult = { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string };
 
@@ -745,6 +758,7 @@ const LOG_DIR = '_notify';
 const LOG_FILE = 'discord.json';
 /** ลืมกุญแจที่ส่งเกินกี่วัน — เรื่องของวันของข้อมูลเก่ากว่านี้ไม่อยู่ในช่วงที่ status ดูแล้ว */
 const KEEP_DAYS = 60;
+const KEEP_YEARLY_DAYS = 400;
 const KEEP_FAILURES = 20;
 
 export type NotifyLog = {
@@ -774,10 +788,10 @@ export async function readNotifyLog(dataDir: string): Promise<NotifyLog> {
  */
 export async function writeNotifyLog(dataDir: string, update: { readonly sent: Readonly<Record<string, string>>; readonly failure?: NotifyLog['failures'][number] }, now: Date): Promise<void> {
   const current = await readNotifyLog(dataDir);
-  const cutoff = now.getTime() - KEEP_DAYS * 86_400_000;
+  const cutoff = (key: string) => now.getTime() - (key.startsWith(YEARLY_KEY) ? KEEP_YEARLY_DAYS : KEEP_DAYS) * 86_400_000;
   const kept: NotifyLog = {
     version: 1,
-    sent: Object.fromEntries(Object.entries({ ...current.sent, ...update.sent }).filter(([, at]) => Date.parse(at) >= cutoff)),
+    sent: Object.fromEntries(Object.entries({ ...current.sent, ...update.sent }).filter(([key, at]) => Date.parse(at) >= cutoff(key))),
     failures: [...current.failures, ...(update.failure ? [update.failure] : [])].slice(-KEEP_FAILURES),
   };
   const file = notifyLogPath(dataDir);
