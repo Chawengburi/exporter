@@ -193,6 +193,8 @@ cd ~/chawengburi-exporter && git pull && bash deploy/ubuntu/install.sh
 - ถ้าผู้พัฒนาบอกว่าตัวรัน Windmill เปลี่ยน: `cd ~/chawengburi-exporter/windmill && docker compose up -d --build`
 - อย่าแก้ไฟล์ใน `~/chawengburi-exporter` เอง (ยกเว้น `.env`) — `git pull` ครั้งต่อไปจะชนกัน
 
+> **SARA:** ยังไม่รันเอง จนกว่าผู้พัฒนาจะเปิดสวิตช์ `saraScheduledFrom` · ขั้นตอนเปิด หยุดชั่วคราว และปิดอยู่ใน [`windmill/INSTALL.md`](../windmill/INSTALL.md) หัวข้อ "เปิดรอบอัตโนมัติของ SARA"
+
 ## FoodStory รันเองทุกวันบน Windmill (2captcha)
 
 Windmill รัน FoodStory ด้วย **รอบดึงชุดเดียวกับ HotelTime** (ADR-0017): 04 · 08 · 12 · 16 · 20 · 23 (04 เป็นรอบทดลองของทั้งสอง Site) แต่ละรอบ login ครั้งเดียว (job `foodstory_export_round` พร้อมรอบลองซ้ำ :30 — ตัวติดตั้งตั้งให้เอง) ·

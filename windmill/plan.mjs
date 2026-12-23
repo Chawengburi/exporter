@@ -12,9 +12,18 @@ const ROUNDS = JSON.parse(readFileSync(new URL('../exporter/src/core/rounds.json
 export const HOTELTIME_ROUND_HOURS = ROUNDS.hoteltime;
 // 04:00 is a trial round since 2026-12-17 (owner's decision; 4h-rounds ticket 11 still lacks a night-audit result) — to switch it off, disable its schedules in the Windmill UI
 export const FOODSTORY_ROUND_HOURS = ROUNDS.foodstory;
+export const SARA_ROUND_HOURS = ROUNDS.sara;
+
+/** SARA's one switch (`saraScheduledFrom` in rounds.json, also read by `exporter status`): null = off, a date = on · anything else stops the setup instead of being guessed */
+export function saraSwitch(value) {
+  if (value === null) return false;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)) return true;
+  throw new Error(`saraScheduledFrom in exporter/src/core/rounds.json must be null or a date (YYYY-MM-DD), not ${JSON.stringify(value)}`);
+}
+export const SARA_SCHEDULED = saraSwitch(ROUNDS.saraScheduledFrom);
 
 /** The Windmill script as deployed: the repo file with the round-hour placeholders filled in from rounds.json (so the shell loops cannot drift from the code) */
-export const renderScript = (content) => content.replaceAll('@HOTELTIME_ROUND_HOURS@', HOTELTIME_ROUND_HOURS.join(' ')).replaceAll('@FOODSTORY_ROUND_HOURS@', FOODSTORY_ROUND_HOURS.join(' '));
+export const renderScript = (content) => content.replaceAll('@HOTELTIME_ROUND_HOURS@', HOTELTIME_ROUND_HOURS.join(' ')).replaceAll('@FOODSTORY_ROUND_HOURS@', FOODSTORY_ROUND_HOURS.join(' ')).replaceAll('@SARA_ROUND_HOURS@', SARA_ROUND_HOURS.join(' '));
 
 // Crons of the RETIRED schedules (ADR-0017) — kept only so setup.mjs can find and switch off a copy that already exists on a machine
 const DAILY_CRON = '0 0 12 * * *';
@@ -26,6 +35,10 @@ export const FOODSTORY_TIMEOUT_S = 1200;
 // and a cadence of 1-2 hours stays possible. A job without `tag` runs on HOTELTIME_TAG. Jobs of one Site still run one at a time (one worker per tag).
 export const HOTELTIME_TAG = 'chromium';
 export const FOODSTORY_TAG = 'chromium-foodstory';
+export const SARA_TAG = 'chromium-sara';
+// Time cap of a SARA round: 10 minutes. Measured on the real site 2026-12-23: 5 seconds for one report, 18-20 seconds for round 23's seven. One stuck step waits 45 seconds at most, so the cap leaves room
+// for a dozen of them, ends well before the :30 retry, and the 23:30 retry ends before midnight.
+export const SARA_TIMEOUT_S = 600;
 // Data pipeline (hoteltime-schema) timeout: 1 hour
 export const PIPELINE_TIMEOUT_S = 3600;
 const dot = (hhmm) => hhmm.replace(':', '.');
@@ -83,6 +96,23 @@ export const JOBS = [
 ];
 
 /**
+ * SARA extraction rounds (exporter-sara): registered only when {@link SARA_SCHEDULED} — until then setup creates neither the script nor a schedule. Not "registered but disabled": setup would then switch off
+ * a schedule that a person enabled in the UI. No upload and no pipeline.
+ */
+export const SARA_JOBS = [
+  {
+    name: 'sara_export_round',
+    summary: '[Exporter] SARA (04.00–23.00) Extraction rounds',
+    timeout: SARA_TIMEOUT_S,
+    tag: SARA_TAG,
+    schedules: SARA_ROUND_HOURS.flatMap((hh, i) => [
+      { ...(i === 0 ? {} : { suffix: `r${hh}` }), cron: cronAt(hh, 0), summary: `[Exporter] SARA (${hh}.00) Extraction round` },
+      { suffix: `r${hh}retry`, cron: cronAt(hh, 30), summary: `[Exporter] SARA (${hh}.30) Extraction round, retry` },
+    ]),
+  },
+];
+
+/**
  * Data pipeline (hoteltime-schema): registered only when the pipeline bundle is installed. One script, several schedules; the first schedule keeps the script's own path.
  * Legacy: 19:00 (after the 18:00 re-take), 12:45, and the slot ones 06:20 / 23:20. Rounds: 20 and 50 minutes after each enabled round — the second covers the :30 retry (the pipeline has nothing new to ingest from a round that is off).
  * Windmill's cron parser counts days of the week 1-7 with Sunday = 1, so a classic `0` is rejected — use names (SUN).
@@ -126,18 +156,24 @@ export const FS_PIPELINE_JOBS = [
 /**
  * Every schedule Windmill should have, with whether it must be enabled · `create: false` = do not create it when it does not exist yet (a schedule that is off and was never registered)
  * No `.env` switch: the round hours come from rounds.json and a person pauses a schedule in the Windmill UI · `pipelineInstalled` / `fsPipelineInstalled` = the HotelTime / FoodStory pipeline bundle exists on this machine
+ * · SARA switched off = its schedules are listed like retired ones: a copy left from when it was on is switched off, nothing is created
  */
-export function desiredSchedules({ pipelineInstalled, fsPipelineInstalled = false }) {
+export function desiredSchedules({ pipelineInstalled, fsPipelineInstalled = false, saraScheduled = SARA_SCHEDULED }) {
   const out = [];
-  for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
-    for (const s of job.schedules) {
-      // retired = switched off when it already exists, never created · everything else is always on (no .env switch — pause in the Windmill UI)
-      const enabled = s.retired !== true;
-      out.push({ job, suffix: s.suffix, cron: s.cron, summary: s.summary ?? job.summary, enabled, create: enabled });
+  const add = (jobs, on) => {
+    for (const job of jobs) {
+      for (const s of job.schedules) {
+        // retired = switched off when it already exists, never created · everything else is always on (no .env switch — pause in the Windmill UI)
+        const enabled = on && s.retired !== true;
+        out.push({ job, suffix: s.suffix, cron: s.cron, summary: s.summary ?? job.summary, enabled, create: enabled });
+      }
     }
-  }
+  };
+  add(wantedJobs({ pipelineInstalled, fsPipelineInstalled, saraScheduled }), true);
+  if (!saraScheduled) add(SARA_JOBS, false);
   return out;
 }
 
 /** Jobs to deploy, in order — setup.mjs deploys exactly these, so the scripts and the schedules cannot disagree */
-export const wantedJobs = (pipelineInstalled, fsPipelineInstalled) => [...JOBS, ...(pipelineInstalled ? PIPELINE_JOBS : []), ...(fsPipelineInstalled ? FS_PIPELINE_JOBS : [])];
+export const wantedJobs = ({ pipelineInstalled, fsPipelineInstalled = false, saraScheduled = SARA_SCHEDULED }) =>
+  [...JOBS, ...(saraScheduled ? SARA_JOBS : []), ...(pipelineInstalled ? PIPELINE_JOBS : []), ...(fsPipelineInstalled ? FS_PIPELINE_JOBS : [])];

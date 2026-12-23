@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 // @ts-ignore — plain ESM without types (windmill/plan.mjs is data for setup.mjs, tested here without a Windmill)
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, renderScript, HOTELTIME_ROUND_HOURS } from '../../windmill/plan.mjs';
-import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, renderScript, HOTELTIME_ROUND_HOURS, SARA_JOBS, SARA_TAG, SARA_TIMEOUT_S, saraSwitch, wantedJobs } from '../../windmill/plan.mjs';
+import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, SARA_ROUNDS, SARA_SCHEDULED_FROM, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 10: what Windmill runs, as plain data */
 
@@ -81,7 +85,7 @@ test('ไม่ติดตั้ง pipeline = ไม่มีงาน pipelin
   const all = plan();
   const paths = all.map((x) => `${x.job.name}_${x.suffix ?? ''}`);
   assert.equal(new Set(paths).size, paths.length); // ไม่มี schedule path ซ้ำ
-  for (const x of all) assert.match(x.summary, /^\[(Exporter|Pipeline)\] (HotelTime|FoodStory) \(/, x.summary);
+  for (const x of all) assert.match(x.summary, /^\[(Exporter|Pipeline)\] (HotelTime|FoodStory|SARA) \(/, x.summary);
 });
 
 test('สคริปต์รอบ: ชั่วโมงรอบในลูป shell ตรงกับ ROUND_HOURS · อัปโหลดเฉพาะรอบ 12 และไม่เมื่อรอบปิด/นอกหน้าต่าง (รหัสที่ export พิมพ์จริง)', async () => {
@@ -121,4 +125,67 @@ test('แต่ละ Site มี worker ของตัวเอง: งาน 
     const foodstory = j.name.startsWith('foodstory_') || j.name.startsWith('fs_');
     assert.equal(j.tag ?? HOTELTIME_TAG, foodstory ? FOODSTORY_TAG : HOTELTIME_TAG, j.name);
   }
+});
+
+/** exporter-sara ใบ 10 */
+const saraPlan = (saraScheduled: boolean): Sched[] => desiredSchedules({ pipelineInstalled: true, fsPipelineInstalled: true, saraScheduled });
+const isSara = (x: Sched) => x.job.name.startsWith('sara_');
+
+test('SARA ปิดสวิตช์: ไม่มีสคริปต์ให้ลง ไม่มี schedule ให้สร้าง (ตัวที่เคยเปิดไว้ถูกปิด) · งานของ Site อื่นเหมือนกันทุกตัวไม่ว่าเปิดหรือปิด', () => {
+  const jobs = (saraScheduled: boolean) => wantedJobs({ pipelineInstalled: true, fsPipelineInstalled: true, saraScheduled }) as { name: string }[];
+  assert.deepEqual(jobs(false).filter((j) => j.name.startsWith('sara_')), []);
+  assert.ok(saraPlan(false).filter(isSara).every((x) => !x.enabled && !x.create));
+  assert.deepEqual(jobs(true).filter((j) => !j.name.startsWith('sara_')), jobs(false));
+  assert.deepEqual(saraPlan(true).filter((x) => !isSara(x)), saraPlan(false).filter((x) => !isSara(x)));
+});
+
+test('SARA เปิดสวิตช์: 6 รอบ + retry :30 บน worker ของตัวเอง · ไม่มี pipeline · จบก่อนการรันถัดไปและก่อนเที่ยงคืน', () => {
+  const s = saraPlan(true).filter(isSara);
+  assert.equal(s.length, 12);
+  assert.ok(s.every((x) => x.enabled && x.create && x.job.name === 'sara_export_round' && /^\[Exporter\] SARA \(/.test(x.summary)));
+  assert.deepEqual(s.map((x) => x.cron).sort(), SARA_ROUNDS.flatMap((h) => [`0 0 ${Number(h)} * * *`, `0 30 ${Number(h)} * * *`]).sort());
+  assert.equal(new Set(s.map((x) => x.suffix)).size, 12);
+  assert.equal(SARA_TAG, 'chromium-sara');
+  const [job] = SARA_JOBS as { tag: string; timeout: number }[];
+  assert.deepEqual([job!.tag, job!.timeout], [SARA_TAG, SARA_TIMEOUT_S]);
+  assert.ok(SARA_TIMEOUT_S < 30 * 60);
+});
+
+test('สวิตช์ของ SARA อ่านจาก rounds.json ที่เดียวกับ exporter status: null = ปิด · วันที่ = เปิด · ค่าอื่นไม่เดา', () => {
+  const byDefault = (desiredSchedules({ pipelineInstalled: false }) as Sched[]).filter(isSara);
+  assert.equal(byDefault.every((x) => x.create), SARA_SCHEDULED_FROM !== null);
+  assert.deepEqual([saraSwitch(null), saraSwitch('2026-12-28')], [false, true]);
+  for (const bad of ['', '28/12/2026', '2026-02-30', true, undefined]) assert.throws(() => saraSwitch(bad), /saraScheduledFrom/);
+});
+
+test('สคริปต์รอบ SARA รันจริงกับ node/date ปลอม: รอบจากเวลาไทย · บังคับ headless · ไม่อัปโหลด · คืนเจ้าของไฟล์ · exit code คงเดิม', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'sara-round-script-'));
+  const bin = path.join(dir, 'bin');
+  await mkdir(bin);
+  await mkdir(path.join(dir, 'exporter', 'data'), { recursive: true });
+  const calls = path.join(dir, 'calls');
+  const fake = async (name: string, body: string) => { await writeFile(path.join(bin, name), `#!/bin/bash\n${body}\n`); await chmod(path.join(bin, name), 0o755); };
+  await fake('date', '[ "$TZ" = Asia/Bangkok ] && echo "$FAKE_HH"');
+  await fake('node', `echo "node headless=$SARA_HEADLESS $*" >>'${calls}'; exit "$FAKE_RC"`);
+  await fake('chown', `echo "chown $*" >>'${calls}'`);
+  const source = await readFile(new URL('../../windmill/scripts/sara_export_round.sh', import.meta.url), 'utf8');
+  assert.match(source, /for r in @SARA_ROUND_HOURS@; do/);
+  const script = path.join(dir, 'round.sh');
+  await writeFile(script, renderScript(source).replaceAll('/workspace/exporter', path.join(dir, 'exporter')));
+  for (const [hh, round, rc] of [['04', '04', 0], ['08', '08', 1], ['09', '08', 2], ['12', '12', 0], ['23', '23', 1], ['00', '23', 0]] as const) {
+    await writeFile(calls, '');
+    const code = await new Promise((done) => {
+      execFile('bash', [script], { env: { PATH: `${bin}:${process.env.PATH}`, FAKE_HH: hh, FAKE_RC: String(rc), SARA_HEADLESS: 'false' } }, (err) => done(err === null ? 0 : err.code));
+    });
+    assert.equal(code, rc, `exit code at ${hh}`);
+    const lines = (await readFile(calls, 'utf8')).trim().split('\n');
+    assert.equal(lines.length, 2, lines.join('\n')); // ดึงหนึ่งครั้ง + คืนเจ้าของไฟล์ — ไม่มี upload
+    assert.equal(lines[0], `node headless=true src/index.ts export --site sara --report all --round ${round} --json`);
+    assert.match(lines[1]!, /^chown -R --reference=/);
+  }
+});
+
+test('worker ของ SARA ใน docker-compose ใช้ค่าร่วม (image, RAM 2 GiB, mount) ชุดเดียวกับตัวเดิม', async () => {
+  const compose = await readFile(new URL('../../windmill/docker-compose.yml', import.meta.url), 'utf8');
+  assert.match(compose, /\n {2}windmill_worker_custom_sara:\n {4}<<: \*custom-worker\n {4}environment:\n {6}<<: \*custom-env\n {6}WORKER_GROUP: "custom_sara"\n/);
 });

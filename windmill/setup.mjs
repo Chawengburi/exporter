@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Sets Windmill up to run HotelTime and FoodStory every day — replaces clicking through the web UI as in INSTALL.md steps 4–6 (step 3, `docker compose up -d`, still comes first)
+ * Sets Windmill up to run HotelTime and FoodStory every day (and SARA once `saraScheduledFrom` in exporter/src/core/rounds.json holds a date) — replaces clicking through the web UI as in INSTALL.md steps 4–6 (step 3, `docker compose up -d`, still comes first)
  * (ticket 03 of exporter-ubuntu-deploy · FoodStory: ticket 04 of exporter-foodstory-scheduled-daily)
  *
  *   node windmill/setup.mjs                 <- after `docker compose up -d` · safe to re-run (nothing changed = nothing touched)
@@ -10,7 +10,7 @@
  * Does 4 things through the REST API (tested against Windmill CE 1.815.0, pinned in .env.example):
  *  1. Changes the admin@windmill.dev password from the default `changeme` to a random one, kept in windmill/.admin-password (600, not in git) —
  *     the file is written first and the password changed afterwards (changed but file not written = locked out) · if the file exists but the password is still changeme, use the password in the file
- *  2. one worker group per Site: "custom" listens on the tag `chromium` (HotelTime + its pipeline), "custom_fs" on `chromium-foodstory` (FoodStory + its pipeline) — each has Chromium + the exporter/ mount
+ *  2. one worker group per Site: "custom" listens on the tag `chromium` (HotelTime + its pipeline), "custom_fs" on `chromium-foodstory` (FoodStory + its pipeline), "custom_sara" on `chromium-sara` (SARA) — each has Chromium + the exporter/ mount
  *  3. the scripts `u/<who set it up>/pms_export_round`, `foodstory_export_round`, the pipeline jobs and the retired ones (stubs) — content from windmill/scripts/*.sh
  *     (edit the file in the repo and re-run = a new version is deployed)
  *  4. schedules (Asia/Bangkok) — what runs and which are enabled is decided in plan.mjs (fixed rounds for both Sites; the old schedules are only switched off) — jobs of one Site queue one after another on that Site's worker — permissioned_as is always the user who runs this script (a trap noted in INSTALL.md §6: if the original user
@@ -22,7 +22,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, renderScript, HOTELTIME_ROUND_HOURS, wantedJobs } from './plan.mjs';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, HOTELTIME_TAG, renderScript, HOTELTIME_ROUND_HOURS, SARA_ROUND_HOURS, SARA_SCHEDULED, SARA_TAG, wantedJobs } from './plan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PASSWORD_FILE = path.join(HERE, '.admin-password');
@@ -30,10 +30,12 @@ const PASSWORD_FILE = path.join(HERE, '.admin-password');
 const ADMIN_EMAIL = process.env.WM_ADMIN_EMAIL ?? 'admin@windmill.dev';
 const DEFAULT_PASSWORD = 'changeme';
 const WORKSPACE = 'admins';
-// worker group (as Windmill names it in its configs) -> the tag it listens on · docker-compose.yml: windmill_worker_custom (WORKER_GROUP=custom) and windmill_worker_custom_fs (custom_fs)
+// worker group (as Windmill names it in its configs) -> the tag it listens on · docker-compose.yml: windmill_worker_custom (WORKER_GROUP=custom) windmill_worker_custom_fs (custom_fs) and windmill_worker_custom_sara (custom_sara)
 const WORKER_GROUPS = [
   { group: 'worker__custom', label: 'custom', tag: HOTELTIME_TAG },
   { group: 'worker__custom_fs', label: 'custom_fs', tag: FOODSTORY_TAG },
+  // set even while SARA is switched off: a worker group without a tag of its own takes Windmill's general jobs
+  { group: 'worker__custom_sara', label: 'custom_sara', tag: SARA_TAG },
 ];
 const TIMEZONE = 'Asia/Bangkok';
 // What to run (scripts, schedules, which are enabled) is plain data in plan.mjs — tested without Windmill
@@ -194,9 +196,12 @@ async function main() {
   const wanted = desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
   const enableAll = process.argv.includes('--enable-all');
   const leftOff = [];
-  for (const job of wantedJobs(pipelineInstalled, fsPipelineInstalled)) {
+  if (!SARA_SCHEDULED) console.log('   - SARA is switched off (saraScheduledFrom in exporter/src/core/rounds.json is null): no SARA job is registered');
+  const deploy = wantedJobs({ pipelineInstalled, fsPipelineInstalled });
+  // a job with schedules but not in `deploy` is switched off (SARA): its script is not deployed, a schedule left from before is switched off
+  for (const job of new Set([...deploy, ...wanted.map((d) => d.job)])) {
     const scriptPath = `u/${who}/${job.name}`;
-    await ensureScript(token, scriptPath, job, report);
+    if (deploy.includes(job)) await ensureScript(token, scriptPath, job, report);
     // the first schedule of a job keeps the script's own path; the others get `<script path>_<suffix>`
     for (const d of wanted.filter((x) => x.job === job)) {
       const path_ = d.suffix === undefined ? scriptPath : `${scriptPath}_${d.suffix}`;
@@ -205,7 +210,7 @@ async function main() {
   }
   console.log(changes.length === 0 ? '   ✔ Nothing changed — everything is already set up' : `   Changed ${changes.length} thing(s)`);
   console.log(`   see the run history at ${BASE}/runs (log in as ${ADMIN_EMAIL})`);
-  console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${HOTELTIME_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
+  console.log(`   HotelTime runs in rounds (ADR-0014/0017): ${HOTELTIME_ROUND_HOURS.map((x) => `${x}:00`).join(', ')} — FoodStory: ${FOODSTORY_ROUND_HOURS.map((x) => `${x}:00`).join(', ')}${SARA_SCHEDULED ? ` — SARA: ${SARA_ROUND_HOURS.map((x) => `${x}:00`).join(', ')}` : ''} · each has a retry 30 minutes later; the old noon/15:00/18:00 and snapshot-slot schedules are switched off`);
   console.log('   To pause a round, disable its schedule in the Windmill UI (there is no switch in exporter/.env) — setup leaves a schedule that a person switched off as it is');
   if (leftOff.length > 0) {
     console.log(`   ⚠ Left switched off as found (${leftOff.length}): ${leftOff.join(', ')}`);

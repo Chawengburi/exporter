@@ -114,7 +114,7 @@ export type RoundHour = '04' | '08' | '12' | '16' | '20' | '23';
 export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as RoundHour[];
 /** รอบของ FoodStory (ADR-0017) — 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-18 (เจ้าของสั่งเปิดทั้งสอง Site; ตั๋ว 11 ของ 4h-rounds ยังค้าง) ถ้าไม่ต้องการ ปิด schedule 04:00 ที่ Windmill UI */
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
-/** รอบของ SARA — ชั่วโมงเดียวกับ Site อื่น (exporter-sara) · ยังไม่มีงานบน Windmill */
+/** รอบของ SARA — ชั่วโมงเดียวกับ Site อื่น (exporter-sara) · งานบน Windmill ลงทะเบียนเมื่อเปิดสวิตช์ข้างล่าง */
 export const SARA_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.sara as RoundHour[];
 /** สวิตช์เดียวของรอบอัตโนมัติของ SARA (`saraScheduledFrom` ใน rounds.json) — null = ปิด · วันที่ = เปิดตั้งแต่วันนั้น (ผลที่สั่งด้วยมือก่อนวันนั้นไม่ทำให้รอบระหว่างนั้นนับว่าขาด) */
 export const SARA_SCHEDULED_FROM: string | null = ROUNDS_FILE.saraScheduledFrom;

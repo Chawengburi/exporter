@@ -20,7 +20,7 @@ x-logging: &default-logging
     max-file: "${LOG_MAX_FILE:-10}"
     compress: "true"
 
-# Shared by the two Chromium workers below (YAML merge) — everything except the build, the worker group and its env stay in one place so they cannot drift apart
+# Shared by the Chromium workers below (YAML merge) — everything except the build, the worker group and its env stay in one place so they cannot drift apart
 x-custom-env: &custom-env
   MODE: "worker"
   DATABASE_URL: "${DATABASE_URL}"
@@ -176,6 +176,14 @@ services:
     environment:
       <<: *custom-env
       WORKER_GROUP: "custom_fs"
+
+  # Third Chromium worker, for SARA (exporter-sara): same image, mounts and limits as the two above, tag `chromium-sara`. It waits idle until SARA is switched on
+  # (`saraScheduledFrom` in exporter/src/core/rounds.json, then `node windmill/setup.mjs`).
+  windmill_worker_custom_sara:
+    <<: *custom-worker
+    environment:
+      <<: *custom-env
+      WORKER_GROUP: "custom_sara"
 
   windmill_worker_native:
     image: ${WM_IMAGE}

@@ -176,7 +176,7 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 | Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |
 | `status` | A SARA section with the latest result of each report. While `saraScheduledFrom` in `src/core/rounds.json` is `null`, a round that did not run is not a problem and a failed report is something to do. When it holds a date (`YYYY-MM-DD`, on from that day), a round without a result (yesterday or today) is a problem, and so is a report that failed twice in a row or in round `23`; round `04` is a trial and is not counted |
 | Discord (export channel) | All reports of a round failed: one alert per round per day. A write request was blocked: one alert per path per day (also for `--from/--to`). A range that starts in an earlier year got no requests of last year: one message per year. Daily summary: round `23` only, with the reports that failed during the day. Some reports failed: no alert at once. SARA never appears in the HotelTime / FoodStory messages |
-| Schedule | None yet: no Windmill job is registered, rounds are run by hand |
+| Schedule | Off until `saraScheduledFrom` holds a date: no Windmill job is registered and rounds are run by hand. Then `sara_export_round` ([Part 4](#4-windmill-job-scripts)) |
 
 #### Look-ahead arrival report (`arrival-ahead`)
 
@@ -300,12 +300,13 @@ node src/index.ts migrate-legacy --apply    # copy and verify sha256; originals 
 
 ## 4. Windmill job scripts
 
-Location: `windmill/scripts/*.sh`. HotelTime scripts use Windmill tag `chromium` (worker group `custom`) and FoodStory scripts use `chromium-foodstory` (worker group `custom_fs`); both run with the repository mounted at `/workspace`. Times are Asia/Bangkok.
+Location: `windmill/scripts/*.sh`. HotelTime scripts use Windmill tag `chromium` (worker group `custom`) and FoodStory scripts use `chromium-foodstory` (worker group `custom_fs`), SARA `chromium-sara` (worker group `custom_sara`); all run with the repository mounted at `/workspace`. Times are Asia/Bangkok.
 
 | Script | Schedule | Action |
 |---|---|---|
 | `pms_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 | `export --report all --round <HH>` (the round is worked out from the Thai clock), then `upload --site hoteltime` **in round 12 only** and only if the round really ran.  All six pairs are always registered.  |
 | `foodstory_export_round` | 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 (tag `chromium-foodstory`) | `export --site foodstory --report all --round <HH>` (headless forced), then `upload --site foodstory` **in round 12 only** and only if the round really ran. Time limit 20 minutes |
+| `sara_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 (tag `chromium-sara`). Registered only while `saraScheduledFrom` in `exporter/src/core/rounds.json` holds a date | `export --site sara --report all --round <HH>` (headless forced). No upload, no pipeline. Time limit 10 minutes |
 | *(retired)* `pms_export_daily`, `pms_export_daily_catchup`, `pms_export_snapshot_0600`, `pms_export_snapshot_2300`, `foodstory_export_daily`, `foodstory_export_daily_catchup` | none | Replaced by the rounds (ADR-0017). `setup.mjs` switches off a copy that already exists and never creates them; the script files are stubs that do nothing |
 | `ht_pipeline_daily` | 20 and 50 minutes after each round (:20 and :50) | Data pipeline: Bronze → Silver → checks → Gold → D1. Time limit 1 hour |
 | `ht_pipeline_weekly_verify` | Sunday 00:30 | Verifies Silver against every source `.xlsx`; does not write to D1 (`--no-d1 --full-verify`). Time limit 1 hour |
@@ -319,6 +320,7 @@ Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 - **Export failure is preserved.** The FoodStory and snapshot scripts record the export's exit code, still run the upload, and then exit with the recorded code, so Windmill still shows the job as failed when an export failed.
 - **Pipeline exit codes** (`run_daily.py`): `0` pass; `1` pass with warnings (the job still succeeds, warnings go to Discord); `2` a step failed; `3` another run is active. Codes 2 and 3 fail the job.
 - **Pipeline scripts are registered only when `pipeline/.env` exists.** After installing the pipeline bundle, re-run `windmill/setup.mjs`.
+- **SARA has one switch**, `saraScheduledFrom` in `exporter/src/core/rounds.json`: `null` = nothing of SARA is registered, a date (`YYYY-MM-DD`) = on. Setup registers the rounds as soon as it runs with a date set; the date only tells `exporter status` from which day a missing round is a problem. Back to `null` + setup switches the existing SARA schedules off; when it is switched on again they stay off until `--enable-all` or the UI enables them.
 - **File ownership.** Jobs run as root inside the container; each script restores ownership of `data/` on exit so that operators can overwrite the files later.
 - **Pausing a round.** Disable its schedule in the Windmill UI. There is no switch in `exporter/.env`; re-running `node windmill/setup.mjs` leaves a schedule that a person switched off as it is and lists it ("Left switched off as found"); `node windmill/setup.mjs --enable-all` switches every schedule that should run back on. Retired schedules are always switched off.
 - **Round number.** It comes from the Thai clock when the script starts. If Windmill's queue delays a run past the round's window, that run and its retry do nothing and no alert is sent.
@@ -349,8 +351,8 @@ node windmill/setup.mjs --enable-all   # also switch ON every schedule that shou
 It performs these actions:
 
 1. Replaces the default admin password `changeme` with a random one, stored in `windmill/.admin-password` (mode 600, not in git).
-2. Adds the tag `chromium` to the worker group `custom`.
-3. Deploys every script in [Part 4](#4-windmill-job-scripts) with tag `chromium`.
+2. Sets the tag of each Site's worker group: `chromium` on `custom`, `chromium-foodstory` on `custom_fs`, `chromium-sara` on `custom_sara`.
+3. Deploys every script in [Part 4](#4-windmill-job-scripts) with the tag of its Site (SARA only while it is switched on).
 4. Registers the schedules, with "permissioned as" set to the user running the script. Re-run it if that user is ever deleted, otherwise schedules fail silently.
 
 After switching a snapshot slot on or off, re-run the script so that the dependent schedules are added or removed.
