@@ -99,6 +99,7 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
     a.download = `${table.file}.xlsx`;
     a.click();
   };
+  let pendingFocus: HTMLInputElement | null = null;
   const summary = (heading: string) => `<div><div><div class="heading">${heading}</div></div><div class="table-export" title="Export to Excel">x</div></div>`;
   const bind = (sel: string, key: 'from' | 'to') => {
     const el = root.querySelector(sel) as HTMLInputElement;
@@ -111,6 +112,10 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
     });
     el.addEventListener('blur', () => { el.value = show(state[key]); }); // ค่าที่ไม่รับหายไปเงียบ ๆ
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') el.value = show(state[key]); });
+    // ปฏิทินของเว็บจริง: Escape แล้วดึงโฟกัสกลับช่องเดิมทีหลัง — ไปช่องอื่นก่อนถึงเวลานั้น = ข้อความที่พิมพ์ลงผิดช่อง
+    const takeFocusBack = () => { if (pendingFocus === el) { pendingFocus = null; el.focus(); } };
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pendingFocus = el; setTimeout(takeFocusBack, 30); } });
+    el.addEventListener('focus', () => { const back = pendingFocus; if (back !== null && back !== el) queueMicrotask(() => { pendingFocus = null; back.focus(); }); });
   };
   const open = async () => {
     root.innerHTML = '<div id="cards"></div><input class="DateInput_dateInput__x"><input class="DateInput_dateInput__x"><button title="Export to Excel">x</button><select><option>All</option><option>Work Families</option></select>'

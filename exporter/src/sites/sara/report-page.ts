@@ -68,6 +68,9 @@ async function enterDate(page: Page, name: 'from' | 'to', value: string): Promis
   const field = CONTROLS[name](page);
   await field.fill(value);
   await field.press('Escape'); // ปิดปฏิทินที่เด้งขึ้นมาบังปุ่ม
+  // ปฏิทินดึงโฟกัสกลับช่องนี้ด้วย setTimeout หลัง Escape — ไปช่องถัดไปก่อนนั้น ข้อความจะลงผิดช่อง (เจอบนเว็บจริง 2026-12-23 ตอนเครื่องงานหนัก)
+  // รอด้วย timer ของหน้าเอง ซึ่งครบกำหนดหลัง timer ของปฏิทินเสมอแม้หน้าช้า
+  await field.evaluate(() => new Promise((done) => setTimeout(done, 50)));
   await field.blur();
   return field.inputValue();
 }
