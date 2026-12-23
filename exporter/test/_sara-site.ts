@@ -98,6 +98,7 @@ addEventListener('pagehide', () => {
   const x = new XMLHttpRequest(); x.open('POST', '/index.php/xhr'); x.send('x');
 });
 new Image().src = '/index.php/go-out';
+new Image().src = '/index.php/go-elsewhere';
 fetch('/app').catch(() => {});
 document.addEventListener('DOMContentLoaded', () => { const f = document.createElement('iframe'); f.src = '/app'; f.style.display = 'none'; document.body.append(f); });
 try { new Worker(URL.createObjectURL(new Blob(["new WebSocket('ws://" + location.host + "/worker-socket')"]))); } catch {}
@@ -113,6 +114,7 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
     hits.push(`${req.method} ${pathname}`);
     const loggedIn = /session=ok/.test(req.headers.cookie ?? '');
     const send = (status: number, type: string, body: string, headers: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': type, ...headers }); res.end(body); };
+    if (pathname === '/index.php/go-elsewhere') return send(302, 'text/plain', '', { location: `http://localhost:${req.socket.localPort}/other-origin` }); // origin อื่น เซิร์ฟเวอร์เดิม
     if (pathname === '/index.php/go-out') return send(302, 'text/plain', '', { location: '/index.php/admin/logout' });
     if (pathname === '/index.php/admin/login_new') {
       const fail = opts.login;

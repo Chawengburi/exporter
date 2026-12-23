@@ -72,7 +72,7 @@ test('ดึงช่วงที่ระบุ: ไฟล์ดิบลงค
 
   assert.equal(r.hits.filter((h) => h === 'POST /index.php/admin/login_new').length, 1);
   assert.deepEqual(r.hits.filter((h) => !h.startsWith('GET ') && !h.endsWith('/login_new')), []);
-  for (const never of ['GET /app', 'GET /index.php/admin/logout', 'GET /socket', 'GET /worker-socket']) assert.ok(!r.hits.includes(never), never);
+  for (const never of ['GET /app', 'GET /index.php/admin/logout', 'GET /socket', 'GET /worker-socket', 'GET /other-origin']) assert.ok(!r.hits.includes(never), never);
   const warnings = r.run!.runs[0]!.warnings ?? [];
   assert.ok(warnings.some((w) => w.includes('POST /index.php/logging')), warnings.join('\n'));
   assert.ok(warnings.some((w) => w.includes('DELETE /index.php/api/v2/sections/:n')), warnings.join('\n'));

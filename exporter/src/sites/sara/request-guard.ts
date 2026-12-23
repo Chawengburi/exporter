@@ -93,14 +93,14 @@ export async function installRequestGuard(context: BrowserContext, baseUrl: stri
     return !isDocument;
   };
 
-  /** ขอโดยไม่ตาม redirect · login ห้าม redirect เลย คำขออื่นตามได้เฉพาะปลายทางที่อนุญาต */
+  /** ขอโดยไม่ตาม redirect · login ห้าม redirect เลย คำขออื่นตามได้เฉพาะปลายทางที่อนุญาตใน SARA เอง (ไปเว็บอื่น = header ของ session ติดไปด้วย) */
   const fetchChecked = async (route: Route, url: URL, isDocument: boolean): Promise<void> => {
     const method = route.request().method();
     let at = url;
     let res = await route.fetch({ maxRedirects: 0 });
     for (let hops = 0; res.status() >= 300 && res.status() < 400 && res.status() !== 304; hops++) {
       const next = new URL(res.headers()['location'] ?? '', at);
-      if (method === 'POST' || hops >= 5 || !allowed('GET', next, isDocument)) {
+      if (method === 'POST' || hops >= 5 || next.origin !== baseUrl || !allowed('GET', next, isDocument)) {
         block('GET', next);
         return route.abort('blockedbyclient');
       }
