@@ -154,7 +154,7 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 | Item | Behaviour |
 |---|---|
-| Hours | HotelTime `04`, `08`, `12`, `16`, `20`, `23` · FoodStory `08`, `12`, `16`, `20`, `23` (Asia/Bangkok). `04` is a trial round for HotelTime since 2026-12-17 |
+| Hours | `04`, `08`, `12`, `16`, `20`, `23` on every Site (Asia/Bangkok; the list is `core/rounds.json`). `04` is a trial round |
 | Switch | **None.** The hours are fixed in the code (ADR-0017). To pause a round, disable its schedule in the Windmill UI |
 | Late | A round whose time window has passed exits at once without logging in |
 | Run ids in `_run.json` | `<report>@round-HH` (today's data / snapshot of that round), `<report>@redo-HH` (yesterday's re-take at 08/12), plain `<report>` (a catch-up day that succeeded) |
@@ -163,6 +163,16 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 | Login failure | Two fatal login failures in a row lock the rest of the round |
 | `status` | "snapshot N/N" counts the 23:00 round |
 | Discord | A daily summary is sent from rounds 12 and 23 only |
+
+**SARA rounds** (`--site sara --report all --round HH`) use the same hours, time windows and `<report>@round-HH` ids, with these differences:
+
+| Item | SARA |
+|---|---|
+| What is taken | Every report as a snapshot, by created date: the last 7 days (today − 7 to today); round `23` from 1 January, or from today − 60 if that is earlier |
+| Folder | `data/sara/daily/<YYYY-MM>/<today>/`; every round adds its own file |
+| Upload | Never (staff names) |
+| Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |
+| Schedule | None yet: no Windmill job is registered, rounds are run by hand |
 
 #### Look-ahead arrival report (`arrival-ahead`)
 

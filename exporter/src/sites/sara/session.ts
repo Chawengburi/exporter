@@ -56,7 +56,7 @@ export async function jsonOrNull(res: Response, timeoutMs: number): Promise<unkn
   }
 }
 
-/** login ครั้งเดียว — ไม่ผ่านหรือพบ captcha/OTP = {@link LoginError} ผู้เรียกต้องไม่ลองซ้ำ (ลองผิดบ่อยบัญชีถูกพัก) */
+/** login ครั้งเดียว — ถูกปฏิเสธหรือพบ captcha/OTP = {@link LoginError} ผู้เรียกต้องไม่ลองซ้ำในรอบ (ลองผิดบ่อยบัญชีถูกพัก) · error อื่น (หมดเวลา, เว็บล่ม) ลองใหม่ได้ */
 export async function login(session: Session, cfg: Config, creds: Credentials): Promise<void> {
   const { page } = session;
   await page.goto(`${cfg.baseUrl}/app/login`, { waitUntil: 'load' });
@@ -70,6 +70,7 @@ export async function login(session: Session, cfg: Config, creds: Credentials): 
     page.waitForResponse((r) => new URL(r.url()).pathname === LOGIN_API),
     CONTROLS.submit(page).click(),
   ]);
+  if (res.status() >= 500) throw new Error(`the SARA login service answered HTTP ${res.status()}`); // เว็บล่ม ไม่ใช่รหัสผิด
   if (!res.ok()) {
     const code = String(((await jsonOrNull(res, 5_000)) as { result_code?: unknown } | null)?.result_code ?? '');
     const reason = res.status() === 429 ? 'too many failed logins, the site asks to try again later' : (LOGIN_REFUSED[code] ?? 'unknown reason');

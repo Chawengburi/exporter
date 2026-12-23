@@ -75,7 +75,7 @@ program
   )
   .option(
     '--round <HH>',
-    'one extraction round (ADR-0014/0017) — hoteltime: 04, 08, 12, 16, 20 or 23 · foodstory: 08, 12, 16, 20 or 23 · sara: 04, 08, 12, 16, 20 or 23 (Thai time; the last 7 days, round 23 from 1 January or 60 days back) — snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
+    'one extraction round (ADR-0014/0017) — 04, 08, 12, 16, 20 or 23 (Thai time) — sara: every report for the last 7 days, round 23 from 1 January or 60 days back · hoteltime, foodstory: snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
   )
   .option(
     '--date <YYYY-MM-DD>',

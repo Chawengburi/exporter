@@ -120,6 +120,18 @@ test('login ไม่ผ่าน: รันซ้ำในรอบเดีย
   assert.equal(next.code, 0, next.out);
 });
 
+test('login ไม่สำเร็จเพราะเน็ตหรือเว็บล่ม (ไม่ใช่ถูกปฏิเสธ): รันซ้ำที่ :30 ลองใหม่ได้', { timeout: 60_000 }, async (t) => {
+  for (const site of [{ loginHangs: true }, { login: { status: 503, result_code: 0 } }]) {
+    const store = await newStore();
+    const first = await round(t, store, '12', '2026-12-23T12:00:00+07:00', site, { deps: { timeoutMs: 2_000 } });
+    assert.equal(first.code, 1, first.out);
+    assert.notEqual(first.run!.runs[0]!.failure?.kind, 'login', first.out);
+    const retry = await round(t, store, '12', '2026-12-23T12:30:00+07:00');
+    assert.equal(retry.code, 0, retry.out);
+    assert.equal(retry.run!.reports['list-of-requests@round-12']!.status, 'ok', retry.out);
+  }
+});
+
 test('ใบหนึ่งล้มไม่หยุดใบอื่น (exit 2) ใน login เดียว · รันซ้ำทำเฉพาะใบที่ล้ม', { timeout: 60_000 }, async (t) => {
   const store = await newStore();
   let calls = 0;

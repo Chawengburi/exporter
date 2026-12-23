@@ -17,7 +17,7 @@ import { isoRange } from './dates.ts';
 import { exportListOfRequests, openManagementReport, readPageTotal, setDateRange } from './report-page.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { rangeForRound } from './round-range.ts';
-import { login, openSession, type Session } from './session.ts';
+import { login, LoginError, openSession, type Session } from './session.ts';
 import { verifyListOfRequests } from './verify.ts';
 
 export const ALL_REPORTS = 'all';
@@ -195,7 +195,8 @@ async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: 
     try {
       await login(session, cfg, creds);
     } catch (err) {
-      outcomes.push(...allFailed(loginFailureReason(reason(err)), 1));
+      // ตัวบอก "login ล้มทั้งรอบ" ห้ามการรันซ้ำที่ :30 (roundLoginRetryBlocked) — ใส่เฉพาะเมื่อเว็บปฏิเสธจริง · เน็ตสะดุดหรือเว็บล่มระหว่าง login ต้องลองใหม่ได้
+      outcomes.push(...allFailed(err instanceof LoginError ? loginFailureReason(reason(err)) : reason(err), 1));
     }
     for (const { report, recordId } of outcomes.length > 0 ? [] : work.items) {
       try {

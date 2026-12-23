@@ -19,6 +19,8 @@ export type SaraSiteOptions = {
   readonly year?: number;
   readonly dataDelayMs?: number;
   readonly login?: { readonly status: number; readonly result_code: number };
+  /** รับคำขอ login แล้วไม่ตอบเลย (เน็ตสะดุดกลางทาง) */
+  readonly loginHangs?: boolean;
   /** แก้ไฟล์ที่ export ให้ผิด: ตัดแถวสุดท้ายทิ้ง */
   readonly dropLastRow?: boolean;
   /** การ์ดแสดงยอดเกินจริงไปเท่านี้ */
@@ -117,6 +119,7 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
     if (pathname === '/index.php/go-elsewhere') return send(302, 'text/plain', '', { location: `http://localhost:${req.socket.localPort}/other-origin` }); // origin อื่น เซิร์ฟเวอร์เดิม
     if (pathname === '/index.php/go-out') return send(302, 'text/plain', '', { location: '/index.php/admin/logout' });
     if (pathname === '/index.php/admin/login_new') {
+      if (opts.loginHangs === true) return;
       const fail = opts.login;
       return fail !== undefined
         ? send(fail.status, 'application/json', JSON.stringify({ result_code: fail.result_code }))
