@@ -17,6 +17,7 @@ import type { SiteId } from './placement.ts';
 export const SOURCE_SYSTEM: Readonly<Record<SiteId, string>> = {
   hoteltime: 'hoteltime',
   foodstory: 'foodstory',
+  sara: 'sara', // ยังไม่ส่งจริง — ไม่มี document_type (ดู documentTypeFor)
 };
 
 /**
@@ -103,6 +104,7 @@ const FOODSTORY_DOCUMENT_TYPE: Readonly<Record<string, string>> = {
  */
 export function documentTypeFor(site: SiteId, report: string): string | undefined {
   if (site === 'foodstory') return FOODSTORY_DOCUMENT_TYPE[report];
+  if (site === 'sara') return undefined; // ไม่ส่ง uploader จนกว่าจะตัดสินใจเรื่องชื่อพนักงาน (exporter-sara spec)
   return HOTELTIME_DOCUMENT_TYPE_EXCEPTIONS[report] ?? `hoteltime_${report.replaceAll('-', '_')}`;
 }
 

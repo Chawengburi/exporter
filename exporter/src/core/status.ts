@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseDotenv } from 'dotenv';
 import { addDaysISO, formatISO, utcDate } from './order.ts';
-import { SITE_LABEL } from './placement.ts';
+import { SITE_LABEL, type SiteId } from './placement.ts';
 import {
   CATCH_UP_CAP_DAYS, HOTELTIME_ROUNDS, FOODSTORY_DUE_HOUR, FOODSTORY_ROUNDS, TRIAL_ROUNDS, GO_LIVE_ENV, LOOKAHEAD_REPORT_ID, PERIOD_CLOSE_SUFFIX, PERIOD_CLOSE_WINDOW_DAYS, isDone, lastDueDay, parseGoLive, parseRefreshId, parseRoundId, ROUND_HOURS, ROUND_WINDOW, roundId, type RoundHour, SNAPSHOT_SLOTS, periodCloseRetryUntil, planDailyRun, refreshId, slotRefreshId,
   stateKey, storeStateFrom, type DayStatus, type PlannedItem, type PlannedReport,
@@ -139,7 +139,7 @@ export type CloseView = Judged & {
   readonly retryUntil: string;
 };
 export type SiteView = {
-  readonly site: 'hoteltime' | 'foodstory';
+  readonly site: SiteId;
   /** รันเองตามเวลา หรือรอคนกด — ใบ 08 ใช้ตัดสินว่าจะเตือนแบบไหน (ไม่เดาจากชื่อ Site) */
   readonly mode: Mode;
   /** วันของข้อมูลแรกที่นับสถานะ — วันเริ่มใช้งาน หรือวันแรกที่มีผลแบบใหม่ · null = ยังไม่มีเลย */
@@ -850,7 +850,7 @@ export function buildStatus(
   snapshot: StoreSnapshot,
   at: Date,
   setup: StatusSetup,
-  opts: { readonly windowDays?: number; readonly uploadBacklog?: readonly UploadBacklogView[] } = {},
+  opts: { readonly windowDays?: number; readonly uploadBacklog?: readonly UploadBacklogView[]; /** ส่วนของ SARA (จาก `sites/sara/status.ts`) — ไม่ใส่ = ไม่มี: ข้อความ Discord ของ Site อื่นไม่รวม SARA */ readonly sara?: StatusSection } = {},
 ): StatusReport {
   const windowDays = opts.windowDays ?? 7;
   const clock = thaiClock(at);
@@ -873,6 +873,7 @@ export function buildStatus(
     section(`HotelTime ${hoteltimeTitle(setup.rounds ?? HOTELTIME_ROUNDS)} — per data day`, (out) => scheduledSiteSection(hoteltime, now, out)),
     section(`FoodStory daily ${foodstoryScheduled ? hoteltimeTitle(FOODSTORY_ROUNDS) : '(pressed by hand)'} — per data day`, (out) => foodstoryDailySection(foodstory, foodstoryNow, out)),
     section('FoodStory monthly', (out) => foodstoryMonthlySection(snapshot.foodstoryMonthly, now, out, foodstoryScheduled)),
+    ...(opts.sara !== undefined ? [section(opts.sara.title, (out) => { for (const l of opts.sara!.lines) out.add(l.level, l.text); })] : []),
     section('Settings of this machine', (out) => setupSection(setup, now, out)),
     // ticket 06 ของ exporter-upload-to-uploader — ไม่ใส่ `opts.uploadBacklog` = ไม่มี section นี้เลย (เผื่อผู้เรียกเดิม
     // ที่ยังไม่พร้อมอ่านดิสก์ของขาอัปโหลด เช่นเทสต์เก่า)
@@ -986,7 +987,7 @@ function mergeCounts(records: readonly RunRecord[]): Counts {
   return { passed: latest.size - failed.length, total: latest.size, failed, ...(fromEarlier ? { fromEarlier } : {}) };
 }
 
-async function readDaily(dataDir: string, site: 'hoteltime' | 'foodstory'): Promise<Folder[]> {
+export async function readDaily(dataDir: string, site: SiteId): Promise<Folder[]> {
   const root = path.join(dataDir, site, 'daily');
   const folders: Folder[] = [];
   for (const month of (await list(root)).filter((m) => /^\d{4}-\d{2}$/.test(m))) {

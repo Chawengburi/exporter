@@ -184,6 +184,42 @@ node -e '
 node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/fs-pipeline-second.out" || fail "second setup run with fs-pipeline/.env exit $?"
 grep -q "Nothing changed" "$WORK/fs-pipeline-second.out" && pass "the re-run with the FoodStory pipeline job reports that nothing changed" || fail "the re-run with the FoodStory pipeline job is not idempotent"
 
+echo "== SARA: one switch (saraScheduledFrom in rounds.json) · off = no script and no schedule · on = 6 rounds + :30 retries on its own worker · off again = its schedules stop"
+sara_switch() { # <null | "YYYY-MM-DD" with quotes>
+  node -e 'const fs = require("fs"); const [f, v] = process.argv.slice(1); const j = JSON.parse(fs.readFileSync(f)); j.saraScheduledFrom = JSON.parse(v); fs.writeFileSync(f, JSON.stringify(j))' "$WORK/exporter/src/core/rounds.json" "$1"
+}
+others() { # every script version and schedule that is not SARA's, to prove that switching SARA on changes nothing else
+  { api GET "/w/admins/scripts/list?per_page=100" | node -e 'for (const s of JSON.parse(require("fs").readFileSync(0))) if (!/sara_/.test(s.path)) console.log(s.path, s.hash, s.summary, s.tag)'
+    api GET "/w/admins/schedules/list?per_page=100" | node -e 'for (const s of JSON.parse(require("fs").readFileSync(0))) if (!/sara_/.test(s.path)) console.log(s.path, s.schedule, s.enabled, s.summary)'; } | sort
+}
+sara_schedules() { api GET "/w/admins/schedules/list?per_page=100" | node -e 'const s = JSON.parse(require("fs").readFileSync(0)).filter((x) => /\/sara_/.test(x.path)); process.stdout.write(`${s.length} ${s.filter((x) => x.enabled).length}`)'; }
+sara_switch null
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/sara-off.out" >/dev/null || fail "setup run with SARA off exit $?"
+[ "$(sara_schedules)" = "0 0" ] && api GET "/w/admins/scripts/exists/p/u/$WHO/sara_export_round" | grep -qx false && grep -q "SARA is switched off" "$WORK/sara-off.out" \
+  && pass "SARA off: no script, no schedule, and setup says so" || fail "something of SARA was registered while it is off"
+api GET /configs/get/worker__custom_sara | node -e 'if (JSON.stringify(JSON.parse(require("fs").readFileSync(0))?.worker_tags) !== JSON.stringify(["chromium-sara"])) process.exit(1)' \
+  && pass "worker group custom_sara listens on the tag chromium-sara only" || fail "the worker__custom_sara config is wrong"
+others >"$WORK/others-before"
+[ "$(wc -l <"$WORK/others-before")" -gt 20 ] || fail "the list of the other jobs is too short to compare"
+sara_switch '"2026-12-28"'
+node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "setup run with SARA on exit $?"
+[ "$(sara_schedules)" = "12 12" ] \
+  && check_schedule "u/$WHO/sara_export_round" "0 0 4 * * *" "u/$WHO/sara_export_round" \
+  && check_schedule "u/$WHO/sara_export_round_r23" "0 0 23 * * *" "u/$WHO/sara_export_round" \
+  && check_schedule "u/$WHO/sara_export_round_r23retry" "0 30 23 * * *" "u/$WHO/sara_export_round" \
+  && pass "SARA on: 12 schedules, all enabled" || fail "the SARA schedules are wrong ($(sara_schedules))"
+api GET "/w/admins/scripts/get/p/u/$WHO/sara_export_round" | node -e '
+  const s = JSON.parse(require("fs").readFileSync(0)); if (s.tag !== "chromium-sara" || s.timeout !== 600 || !s.content.includes("for r in 04 08 12 16 20 23; do")) process.exit(1)
+' && pass "script sara_export_round: tag chromium-sara, 600-second cap, round hours filled in" || fail "script sara_export_round is wrong"
+others | cmp -s - "$WORK/others-before" && pass "switching SARA on changed no script or schedule of the other Sites" || fail "switching SARA on changed another Site"
+api POST "/w/admins/schedules/setenabled/u/$WHO/sara_export_round_r12" '{"enabled":false}' >/dev/null
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/sara-paused.out" >/dev/null || fail "setup run with a paused SARA schedule exit $?"
+[ "$(sara_schedules)" = "12 11" ] && grep -q "Left switched off as found (1): u/$WHO/sara_export_round_r12" "$WORK/sara-paused.out" \
+  && pass "a SARA schedule that a person switched off stays off" || fail "setup switched a paused SARA schedule back on"
+sara_switch null
+node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "setup run after switching SARA off again exit $?"
+[ "$(sara_schedules)" = "12 0" ] && others | cmp -s - "$WORK/others-before" && pass "SARA off again: its schedules are switched off, the other Sites are untouched" || fail "switching SARA off again is wrong ($(sara_schedules))"
+
 echo "== Names shown in the Windmill UI: every script and schedule is labelled '[Exporter] ...' or '[Pipeline] ...' and the list sorts by tool, system, then time"
 api GET "/w/admins/scripts/list?per_page=100" >"$WORK/scripts-list.json"
 api GET "/w/admins/schedules/list?per_page=100" >"$WORK/schedules-list.json"
@@ -193,7 +229,7 @@ node -e '
   const schedules = JSON.parse(fs.readFileSync(process.argv[2])).filter((s) => /^u\//.test(s.path) && !/\/hub_sync$/.test(s.path));
   const bad = [];
   for (const x of [...scripts.map((s) => [s.path, s.summary]), ...schedules.map((s) => [s.path, s.summary])]) {
-    if (!/^\[(Exporter|Pipeline)\] (HotelTime|FoodStory) \(.+\) \S/.test(x[1] ?? "")) bad.push(x.join(" => "));
+    if (!/^\[(Exporter|Pipeline)\] (HotelTime|FoodStory|SARA) \(.+\) \S/.test(x[1] ?? "")) bad.push(x.join(" => "));
   }
   if (bad.length) { console.error("badly named:", bad); process.exit(1); }
   const names = scripts.map((s) => s.summary);

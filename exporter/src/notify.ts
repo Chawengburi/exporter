@@ -1,19 +1,24 @@
 import {
+  blockedRequestMessages,
   DISCORD_COLOR,
   DiscordError,
   discordMessages,
   postDiscord,
   readNotifyLog,
+  roundSummaryMessage,
+  shortenedRangeMessage,
+  type ShortenedRange,
   wholeRoundFailedAlert,
   uploadDiscordMessages,
   webhookRedactor,
   writeNotifyLog,
   type DiscordMessage,
+  type RoundResult,
 } from './core/discord.ts';
 import { buildStatus, roundSettledMin, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
 import { formatISO } from './core/order.ts';
-import { dailyFolder } from './core/placement.ts';
-import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
+import { dailyFolder, type SiteId } from './core/placement.ts';
+import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRoundId } from './core/run-planner.ts';
 import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
 import { defaultEnvFile, statusSetup } from './status-setup.ts';
@@ -144,52 +149,99 @@ export async function notifyDiscord(opts: {
  * Alert after an extraction round: **no summary and no status evaluation** — it only reads today's `_run.json` of the Site and posts one alert when every report of this round failed
  * (login/browser trouble); a partly failed round is not an alert. Never throws and never changes the round's exit code, like `notifyDiscord`.
  */
-async function notifyWholeRoundFailed(opts: {
+async function notifyWholeRoundFailed(opts: RoundNotifyOptions & {
   /** which Site's `_run.json` to read (extraction rounds, ADR-0017) — default HotelTime */
-  readonly site?: 'hoteltime' | 'foodstory';
+  readonly site?: SiteId;
   readonly round: string;
-  /** results of this round: id → base report */
-  readonly baseOf: (id: string) => string | null;
-  readonly now?: Date;
-  readonly dataDir?: string;
-  readonly envFile?: string;
-  readonly dryRun?: boolean;
 }): Promise<NotifyResult> {
+  return postToExportChannel(opts, async ({ now, at, dataDir, alreadySent }) => {
+    const results = (await roundResultsOfToday(dataDir, opts.site ?? 'hoteltime', now)).filter((r) => r.round === opts.round);
+    return wholeRoundFailedIfNew({ site: opts.site ?? 'hoteltime', round: opts.round, at, results, alreadySent });
+  });
+}
+
+type RoundNotifyOptions = { readonly now?: Date; readonly dataDir?: string; readonly envFile?: string; readonly dryRun?: boolean };
+
+/** ผลรายรอบ (`@round-HH`) ใน `_run.json` ของวันนี้ */
+async function roundResultsOfToday(dataDir: string, site: SiteId, now: Date): Promise<RoundResult[]> {
+  const record = await readRunRecord(dailyFolder(dataDir, site, { from: thaiToday(now), to: thaiToday(now) }));
+  return Object.entries(record?.reports ?? {}).flatMap(([id, o]) => {
+    const parsed = parseRoundId(id);
+    return parsed === null ? [] : [{ round: parsed.round, report: parsed.base, ...(o.status === 'failed' ? { error: o.error } : { rows: o.rows }) }];
+  });
+}
+
+function wholeRoundFailedIfNew(o: { readonly site: SiteId; readonly round: string; readonly at: string; readonly results: readonly RoundResult[]; readonly alreadySent: ReadonlySet<string> }): DiscordMessage[] {
+  const failed = o.results.flatMap((r) => (r.error !== undefined ? [{ report: r.report, error: r.error }] : []));
+  const alert = wholeRoundFailedAlert({ round: o.round, day: o.at.slice(0, 10), at: o.at, total: o.results.length, failed, site: o.site });
+  return alert === null || alert.keys.every((k) => o.alreadySent.has(k)) ? [] : [alert];
+}
+
+/** โครงของข้อความหลังรอบ: ไม่มี URL = ข้าม · `build` คืนเฉพาะข้อความที่ยังไม่ส่ง · ไม่โยน ไม่เปลี่ยน exit code ของรอบ */
+async function postToExportChannel(
+  opts: RoundNotifyOptions,
+  build: (ctx: { readonly now: Date; readonly at: string; readonly dataDir: string; readonly alreadySent: ReadonlySet<string> }) => Promise<DiscordMessage[]>,
+): Promise<NotifyResult> {
   const now = opts.now ?? new Date();
   const dataDir = opts.dataDir ?? defaultDataDir();
-  const envFile = opts.envFile ?? defaultEnvFile();
   let redact = (s: string) => s;
   try {
-    const url = readWebhookUrl(envFile, 'export');
+    const url = readWebhookUrl(opts.envFile ?? defaultEnvFile(), 'export');
     if (url !== null) redact = webhookRedactor(url);
     if (url === null && !opts.dryRun) return { status: 'skipped', reason: 'DISCORD_WEBHOOK_URL_EXPORT is not set in exporter/.env — Discord skipped' };
-    const day = formatISO(thaiToday(now));
-    const site = opts.site ?? 'hoteltime';
-    const record = await readRunRecord(dailyFolder(dataDir, site, { from: thaiToday(now), to: thaiToday(now) }));
-    const mine = Object.entries(record?.reports ?? {}).flatMap(([id, o]) => { const base = opts.baseOf(id); return base === null ? [] : [{ base, o }]; });
-    const failed = mine.flatMap(({ base, o }) => (o.status === 'failed' ? [{ report: base, error: o.error }] : []));
     const c = thaiClock(now);
     const p = (n: number) => String(n).padStart(2, '0');
-    const alert = wholeRoundFailedAlert({ round: opts.round, day, at: `${day} ${p(c.hour)}:${p(c.minute)}`, total: mine.length, failed, site });
-    if (alert === null) return { status: 'sent', messages: 0 };
-    const log = await readNotifyLog(dataDir);
-    const messages = alert.keys.every((k) => k in log.sent) ? [] : [alert];
-    if (opts.dryRun) return { status: 'dry-run', messages };
-    if (url === null || messages.length === 0) return { status: 'sent', messages: 0 };
+    const alreadySent = new Set(Object.keys((await readNotifyLog(dataDir)).sent));
+    const messages = await build({ now, at: `${formatISO(thaiToday(now))} ${p(c.hour)}:${p(c.minute)}`, dataDir, alreadySent });
+    if (messages.length === 0) return { status: 'sent', messages: 0 };
+    if (opts.dryRun || url === null) return { status: 'dry-run', messages };
     return await sendAndLog(dataDir, url, messages, now);
   } catch (err) {
     return { status: 'failed', sent: 0, error: redact(`Discord notification failed — ${err instanceof Error ? err.message : String(err)}`) };
   }
 }
 
+const SARA_SUMMARY_ROUND = '23';
+
+const unsent = (messages: readonly DiscordMessage[], alreadySent: ReadonlySet<string>): DiscordMessage[] => messages.filter((m) => !m.keys.every((k) => alreadySent.has(k)));
+
+/**
+ * แจ้งผลหลังการรันของ SARA (exporter-sara ใบ 06): ล้มทุกใบ = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path (รวมการสั่งระบุช่วงเอง) ·
+ * สรุปที่รอบ 23 เท่านั้น · ตัดสินจากผลใน `_run.json` ไม่ใช่จากว่าการรันนี้มีงานไหม — ข้อความที่ส่งไม่สำเร็จครั้งก่อนจึงได้ส่งในการรันซ้ำ
+ */
+export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
+  /** ไม่มี = สั่งระบุช่วงเอง */
+  readonly round?: string | undefined;
+  readonly blockedRequests: readonly string[];
+  /** เว็บให้งานเริ่มช้ากว่าที่ขอ (ใบ 09) — แจ้งครั้งเดียวต่อปี เฉพาะเมื่อไม่ได้งานของปีก่อนเลย (สั่งย้อนไกลกว่าที่เว็บมีไม่นับ) */
+  readonly shortened?: ShortenedRange | null;
+  /** เวลาเริ่มรัน — ใช้หาวันของรอบ (รอบ 23 อาจจบหลังเที่ยงคืน) */
+  readonly startedAt: Date;
+  readonly durationMs?: number;
+}): Promise<NotifyResult> =>
+  postToExportChannel({ ...opts, now: opts.startedAt }, async ({ now, at, dataDir, alreadySent }) => {
+    const { round, durationMs } = opts;
+    const notices = [
+      ...blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent }),
+      ...(opts.shortened == null || opts.shortened.from < `${at.slice(0, 4)}-01-01` ? [] : unsent([shortenedRangeMessage({ site: 'sara', at, ...opts.shortened })], alreadySent)),
+    ];
+    if (round === undefined || !isRoundHour(round)) return notices; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
+    const results = await roundResultsOfToday(dataDir, 'sara', now);
+    const mine = results.filter((r) => r.round === round);
+    const summary = round === SARA_SUMMARY_ROUND && mine.some((r) => r.error === undefined)
+      ? unsent([roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })], alreadySent)
+      : [];
+    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...notices, ...summary];
+  });
+
 /**
  * Alert after an extraction round (ADR-0014, `export --round HH`): one alert when every report of this round failed (login/browser trouble), once per round per day;
  * a partly failed round is not an alert. Reads only today's `_run.json` (`@round-HH` ids) — no status evaluation, never throws, never changes the exit code.
  */
-export const notifyRound = async (opts: Omit<Parameters<typeof notifyWholeRoundFailed>[0], 'baseOf'>): Promise<NotifyResult> =>
+export const notifyRound = async (opts: Parameters<typeof notifyWholeRoundFailed>[0]): Promise<NotifyResult> =>
   !isRoundHour(opts.round)
     ? { status: 'skipped', reason: `unknown round ${JSON.stringify(opts.round)} — no Discord alert` } // the export itself already refused it (exit 1); never a silent "nothing to report"
-    : notifyWholeRoundFailed({ ...opts, baseOf: (id) => (parseRoundId(id)?.round === opts.round ? parseRoundId(id)!.base : null) });
+    : notifyWholeRoundFailed(opts);
 
 /**
  * แจ้งผลของ `exporter upload` หนึ่งรอบ (ticket 05 ของ `exporter-upload-to-uploader`) — เรียกทุกครั้งหลัง

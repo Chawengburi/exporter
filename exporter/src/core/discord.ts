@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addDaysISO } from './order.ts';
-import { SITE_LABEL } from './placement.ts';
+import { SITE_IDS, SITE_LABEL, type SiteId } from './placement.ts';
 import { createRedactor, reasonLine } from './redact.ts';
 import { isLoginFailureReason, loginFailureDetail } from './run-record.ts';
 import { isInfraKind, kindOfFailure } from './failure-kind.ts';
@@ -152,6 +152,11 @@ function summarySiteBlock(site: SiteView, today: string): string {
 const FAILURE_SHOWN = 8;
 type FileGroup = { readonly title: string; readonly names: readonly string[] };
 
+/** ชื่อไฟล์ในคลังขึ้นต้นด้วย `<site>__<วันหรือเวลา>__` (core/placement.ts) */
+const SITE_PREFIX = `^(?:${SITE_IDS.join('|')})__`;
+const SITE_FILE_PREFIX = new RegExp(`${SITE_PREFIX}[^_]+__`);
+const SITE_SNAPSHOT_FILE = new RegExp(`${SITE_PREFIX}\\d{8}T`);
+
 /**
  * ชื่อไฟล์ → ชื่อรายงานล้วน ๆ (เจ้าของระบบขอ 2026-10-21): ตัดชื่อ Site, วัน/เวลา และนามสกุลออก — วันของข้อมูลอยู่ที่หัวข้อแล้ว ·
  * ไฟล์ที่ชื่อเดียวกันหลายวัน (FoodStory กดเก็บตกหลายวัน) รวมเป็น `name ×N` · แยกตามรูปชื่อไฟล์: snapshot (ขึ้นต้นด้วยเวลา
@@ -162,12 +167,12 @@ function fileGroups(verb: 'Exported' | 'Uploaded', label: string, files: readonl
   const tally = (list: readonly string[]) => {
     const counts = new Map<string, number>();
     for (const raw of list) {
-      const name = raw.replace(/^(?:hoteltime|foodstory)__[^_]+__/, '').replace(/\.[A-Za-z0-9]+$/, '');
+      const name = raw.replace(SITE_FILE_PREFIX, '').replace(/\.[A-Za-z0-9]+$/, '');
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
   };
-  const isSnapshot = (f: string) => /^(?:hoteltime|foodstory)__\d{8}T/.test(f);
+  const isSnapshot = (f: string) => SITE_SNAPSHOT_FILE.test(f);
   const data = tally(files.filter((f) => !isSnapshot(f)));
   const snapshots = tally(files.filter(isSnapshot));
   return [
@@ -448,7 +453,7 @@ export function wholeRoundFailedAlert(input: {
   readonly total: number;
   readonly failed: readonly { readonly report: string; readonly error: string }[];
   /** ไม่ใส่ = HotelTime (key เดิมไม่เปลี่ยน) */
-  readonly site?: 'hoteltime' | 'foodstory';
+  readonly site?: SiteId;
 }): DiscordMessage | null {
   const site = input.site ?? 'hoteltime';
   if (input.total === 0 || input.failed.length !== input.total) return null;
@@ -457,12 +462,66 @@ export function wholeRoundFailedAlert(input: {
   const names = input.failed.slice(0, 3).map((f) => f.report).join(', ');
   const more = input.failed.length > 3 ? ` and ${input.failed.length - 3} more` : '';
   const content = [
-    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} extraction round ${input.round}:00 failed`,
+    `### ${SITE_LABEL[site]} extraction round ${input.round}:00 failed`,
     subtext(input.at, undefined, [`all ${input.total} reports failed`]),
     `• ${reason}`,
     `• ${names}${more}`,
   ].join('\n');
   return { keys: [`round-failed@${site}@${input.round}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
+}
+
+/** คำขอที่ตัวกันบล็อกไว้ (exporter-sara ใบ 06) — หนึ่งครั้งต่อวันต่อ path · `requests` = `METHOD path` ที่ปิดเลข/อีเมล/ชื่อแล้ว */
+export function blockedRequestMessages(input: { readonly site: SiteId; readonly at: string; readonly requests: readonly string[]; readonly alreadySent: ReadonlySet<string> }): DiscordMessage[] {
+  const day = input.at.slice(0, 10);
+  const alerts = [...new Set(input.requests)]
+    .map((r) => ({ key: `blocked@${input.site}@${r}@${day}`, line: `\`${r}\`` }))
+    .filter((a) => !input.alreadySent.has(a.key));
+  const header = `### ${SITE_LABEL[input.site]}: blocked a request the site does not normally make\n${subtext(input.at, undefined, ['nothing was sent to the site; the web page may have changed'])}`;
+  return pack({ first: header, rest: header }, alerts, DISCORD_COLOR.action);
+}
+
+/** กุญแจของเรื่องที่แจ้งครั้งเดียวต่อปี — อยู่ในบันทึกนานกว่ากุญแจอื่น ({@link KEEP_YEARLY_DAYS}) */
+const YEARLY_KEY = 'yearly@';
+
+/** เว็บให้ข้อมูลเริ่มช้ากว่าที่ขอ */
+export type ShortenedRange = { readonly askedFrom: string; readonly from: string };
+
+/** เว็บไม่ให้ข้อมูลของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ (exporter-sara ใบ 09) */
+export function shortenedRangeMessage(input: { readonly site: SiteId; readonly at: string } & ShortenedRange): DiscordMessage {
+  const label = SITE_LABEL[input.site];
+  return {
+    keys: [`${YEARLY_KEY}short-range@${input.site}@${input.at.slice(0, 4)}`],
+    content: `### ${label} no longer gives requests of last year\n${subtext(input.at, undefined, ['sent once a year'])}\n• Asked from ${input.askedFrom}, got from ${input.from}. The files are complete from that day; changes to older requests are no longer collected.`,
+    accentColor: DISCORD_COLOR.action,
+  };
+}
+
+/** ผลของรายงานหนึ่งใบในรอบหนึ่งของวัน · `error` มี = ล้ม */
+export type RoundResult = { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string };
+
+/** สรุปรายวันของ Site ที่มีแต่ผลรายรอบ (SARA) — ผลของรอบนี้ + ใบที่ล้มในรอบก่อนหน้าของวันเดียวกัน (ล้มบางใบไม่แจ้งทันที จึงต้องเห็นที่นี่)
+ * กุญแจ = วัน + ใบที่ล้มของรอบนี้: ผลเดิมไม่ส่งซ้ำ · retry ที่เปลี่ยนผล หรือครั้งก่อนส่งไม่สำเร็จ = ส่ง */
+export function roundSummaryMessage(input: {
+  readonly site: SiteId;
+  readonly round: string;
+  readonly at: string;
+  readonly durationMs?: number;
+  readonly results: readonly RoundResult[];
+}): DiscordMessage {
+  const label = SITE_LABEL[input.site];
+  const mine = input.results.filter((r) => r.round === input.round);
+  const taken = mine.filter((r) => r.error === undefined);
+  const failed = input.results.filter((r) => r.error !== undefined);
+  const nowFailing = taken.length < mine.length;
+  const content = [
+    [
+      `### ${label} export ${nowFailing ? 'finished with problems' : 'done'} · ${clockParts(input.at).time}`,
+      subtext(input.at, { label: `${label} round ${input.round}:00`, ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}) }),
+    ].join('\n'),
+    [`**${label}** · ${taken.length} of ${plural(mine.length, 'report')} taken`, ...taken.map((r) => `• ${r.report}: ${r.rows === 0 ? 'empty' : plural(r.rows ?? 0, 'row')}`)].join('\n'),
+    ...(failed.length > 0 ? [failuresBlock(failed.map((r) => ({ label: `${r.report} (round ${r.round})`, reason: firstLine(loginFailureDetail(r.error!) ?? r.error!) })))] : []),
+  ].join(SECTION_BREAK);
+  return { keys: [`summary@${input.site}@${input.at.slice(0, 10)}${mine.filter((r) => r.error !== undefined).map((r) => `@${r.report}`).sort().join('')}`], content, accentColor: nowFailing ? DISCORD_COLOR.problem : DISCORD_COLOR.ok };
 }
 
 // ── ticket 05 ของ exporter-upload-to-uploader: ข้อความ Discord ของขาอัปโหลด ──
@@ -702,6 +761,7 @@ const LOG_DIR = '_notify';
 const LOG_FILE = 'discord.json';
 /** ลืมกุญแจที่ส่งเกินกี่วัน — เรื่องของวันของข้อมูลเก่ากว่านี้ไม่อยู่ในช่วงที่ status ดูแล้ว */
 const KEEP_DAYS = 60;
+const KEEP_YEARLY_DAYS = 400;
 const KEEP_FAILURES = 20;
 
 export type NotifyLog = {
@@ -731,10 +791,10 @@ export async function readNotifyLog(dataDir: string): Promise<NotifyLog> {
  */
 export async function writeNotifyLog(dataDir: string, update: { readonly sent: Readonly<Record<string, string>>; readonly failure?: NotifyLog['failures'][number] }, now: Date): Promise<void> {
   const current = await readNotifyLog(dataDir);
-  const cutoff = now.getTime() - KEEP_DAYS * 86_400_000;
+  const cutoff = (key: string) => now.getTime() - (key.startsWith(YEARLY_KEY) ? KEEP_YEARLY_DAYS : KEEP_DAYS) * 86_400_000;
   const kept: NotifyLog = {
     version: 1,
-    sent: Object.fromEntries(Object.entries({ ...current.sent, ...update.sent }).filter(([, at]) => Date.parse(at) >= cutoff)),
+    sent: Object.fromEntries(Object.entries({ ...current.sent, ...update.sent }).filter(([key, at]) => Date.parse(at) >= cutoff(key))),
     failures: [...current.failures, ...(update.failure ? [update.failure] : [])].slice(-KEEP_FAILURES),
   };
   const file = notifyLogPath(dataDir);

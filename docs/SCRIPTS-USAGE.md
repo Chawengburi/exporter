@@ -104,18 +104,18 @@ node src/index.ts export --report <id|all> [mode options] [--site <id>]
 | `--date <YYYY-MM-DD>` | HotelTime only. Re-fetch per-day reports for a single data day. Snapshot reports are not taken |
 | `--baseline` | HotelTime only. Re-fetch per-day reports for previously fetched days into `baseline/<run date>/` |
 | `--baseline-interval-days <n>` | Interval covered by a baseline round (default is defined in `core/order.ts`; not yet confirmed against real data) |
-| `--round <04\|08\|12\|16\|20\|23>` | HotelTime only. One extraction round (ADR-0014); see [Rounds](#rounds) |
+| `--round <04\|08\|12\|16\|20\|23>` | One extraction round (ADR-0014); see [Rounds](#rounds) |
 
 **Mode compatibility**
 
-| Mode | HotelTime | FoodStory |
-|---|---|---|
-| Date range (`--from`/`--to`) | ✔ | ✔ (monthly) |
-| `--last-days` | ✔ | ✘ |
-| `--daily` | ✔ | ✔ (cannot be combined with `--from`/`--to`) |
-| `--date` | ✔ | ✘ |
-| `--baseline` | ✔ | ✘ |
-| `--round` | ✔ | ✘ |
+| Mode | HotelTime | FoodStory | SARA |
+|---|---|---|---|
+| Date range (`--from`/`--to`) | ✔ | ✔ (monthly) | ✔ (both required, created date) |
+| `--last-days` | ✔ | ✘ | ✘ |
+| `--daily` | ✔ | ✔ (cannot be combined with `--from`/`--to`) | ✘ |
+| `--date` | ✔ | ✘ | ✘ |
+| `--baseline` | ✔ | ✘ | ✘ |
+| `--round` | ✔ | ✔ (ADR-0017) | ✔ (last 7 days; round 23 from 1 January, or 60 days back if earlier) |
 
 Incompatible combinations are rejected with an error message and exit code 1.
 
@@ -154,7 +154,7 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 | Item | Behaviour |
 |---|---|
-| Hours | HotelTime `04`, `08`, `12`, `16`, `20`, `23` · FoodStory `08`, `12`, `16`, `20`, `23` (Asia/Bangkok). `04` is a trial round for HotelTime since 2026-12-17 |
+| Hours | `04`, `08`, `12`, `16`, `20`, `23` on every Site (Asia/Bangkok; the list is `core/rounds.json`). `04` is a trial round |
 | Switch | **None.** The hours are fixed in the code (ADR-0017). To pause a round, disable its schedule in the Windmill UI |
 | Late | A round whose time window has passed exits at once without logging in |
 | Run ids in `_run.json` | `<report>@round-HH` (today's data / snapshot of that round), `<report>@redo-HH` (yesterday's re-take at 08/12), plain `<report>` (a catch-up day that succeeded) |
@@ -163,6 +163,20 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 | Login failure | Two fatal login failures in a row lock the rest of the round |
 | `status` | "snapshot N/N" counts the 23:00 round |
 | Discord | A daily summary is sent from rounds 12 and 23 only |
+
+**SARA rounds** (`--site sara --report all --round HH`) use the same hours, time windows and `<report>@round-HH` ids, with these differences:
+
+| Item | SARA |
+|---|---|
+| What is taken | By created date, as snapshots. List of Requests: the last 7 days (today − 7 to today); round `23` from 1 January, or from today − 60 if that is earlier |
+| Summary tables | Round `23` only, always 1 January to today: `request-families`, `requestors`, `owners`, `locations`, `request-titles`, `work-families` (xlsx). Each file is accepted only when its header matches and its counts add up to the requests on the page. `owners` counts closed requests only; `work-families` counts only requests that have a work family. By hand: `--report <id> --from … --to …` |
+| Start date in an earlier year | If the site does not accept it, or gives no request of that year, the range starts on the first day the site gives (1 January at the latest). The report succeeds with a warning; the manifest has both `requestedRange` (asked) and `range` (got). Any other date the page does not take is a failure. On 1–3 January an entirely empty request list counts as empty if the page starts on 1 January and its cards show 0; otherwise it is a failure |
+| Folder | `data/sara/daily/<YYYY-MM>/<today>/`; every round adds its own file |
+| Upload | Never (staff names) |
+| Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |
+| `status` | A SARA section with the latest result of each report. While `saraScheduledFrom` in `src/core/rounds.json` is `null`, a round that did not run is not a problem and a failed report is something to do. When it holds a date (`YYYY-MM-DD`, on from that day), a round without a result (yesterday or today) is a problem, and so is a report that failed twice in a row or in round `23`; round `04` is a trial and is not counted |
+| Discord (export channel) | All reports of a round failed: one alert per round per day. A write request was blocked: one alert per path per day (also for `--from/--to`). A range that starts in an earlier year got no requests of last year: one message per year. Daily summary: round `23` only, with the reports that failed during the day. Some reports failed: no alert at once. SARA never appears in the HotelTime / FoodStory messages |
+| Schedule | Off until `saraScheduledFrom` holds a date: no Windmill job is registered and rounds are run by hand. Then `sara_export_round` ([Part 4](#4-windmill-job-scripts)) |
 
 #### Look-ahead arrival report (`arrival-ahead`)
 
@@ -286,12 +300,13 @@ node src/index.ts migrate-legacy --apply    # copy and verify sha256; originals 
 
 ## 4. Windmill job scripts
 
-Location: `windmill/scripts/*.sh`. HotelTime scripts use Windmill tag `chromium` (worker group `custom`) and FoodStory scripts use `chromium-foodstory` (worker group `custom_fs`); both run with the repository mounted at `/workspace`. Times are Asia/Bangkok.
+Location: `windmill/scripts/*.sh`. HotelTime scripts use Windmill tag `chromium` (worker group `custom`) and FoodStory scripts use `chromium-foodstory` (worker group `custom_fs`), SARA `chromium-sara` (worker group `custom_sara`); all run with the repository mounted at `/workspace`. Times are Asia/Bangkok.
 
 | Script | Schedule | Action |
 |---|---|---|
 | `pms_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 | `export --report all --round <HH>` (the round is worked out from the Thai clock), then `upload --site hoteltime` **in round 12 only** and only if the round really ran.  All six pairs are always registered.  |
 | `foodstory_export_round` | 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 (tag `chromium-foodstory`) | `export --site foodstory --report all --round <HH>` (headless forced), then `upload --site foodstory` **in round 12 only** and only if the round really ran. Time limit 20 minutes |
+| `sara_export_round` | 04:00, 08:00, 12:00, 16:00, 20:00, 23:00, each with a retry at :30 (tag `chromium-sara`). Registered only while `saraScheduledFrom` in `exporter/src/core/rounds.json` holds a date | `export --site sara --report all --round <HH>` (headless forced). No upload, no pipeline. Time limit 10 minutes |
 | *(retired)* `pms_export_daily`, `pms_export_daily_catchup`, `pms_export_snapshot_0600`, `pms_export_snapshot_2300`, `foodstory_export_daily`, `foodstory_export_daily_catchup` | none | Replaced by the rounds (ADR-0017). `setup.mjs` switches off a copy that already exists and never creates them; the script files are stubs that do nothing |
 | `ht_pipeline_daily` | 20 and 50 minutes after each round (:20 and :50) | Data pipeline: Bronze → Silver → checks → Gold → D1. Time limit 1 hour |
 | `ht_pipeline_weekly_verify` | Sunday 00:30 | Verifies Silver against every source `.xlsx`; does not write to D1 (`--no-d1 --full-verify`). Time limit 1 hour |
@@ -305,6 +320,7 @@ Scripts are deployed under the path `u/<user who ran setup>/<script name>`.
 - **Export failure is preserved.** The FoodStory and snapshot scripts record the export's exit code, still run the upload, and then exit with the recorded code, so Windmill still shows the job as failed when an export failed.
 - **Pipeline exit codes** (`run_daily.py`): `0` pass; `1` pass with warnings (the job still succeeds, warnings go to Discord); `2` a step failed; `3` another run is active. Codes 2 and 3 fail the job.
 - **Pipeline scripts are registered only when `pipeline/.env` exists.** After installing the pipeline bundle, re-run `windmill/setup.mjs`.
+- **SARA has one switch**, `saraScheduledFrom` in `exporter/src/core/rounds.json`: `null` = nothing of SARA is registered, a date (`YYYY-MM-DD`) = on. Setup registers the rounds as soon as it runs with a date set; the date only tells `exporter status` from which day a missing round is a problem (use the day after setup is run). Back to `null` + setup switches the existing SARA schedules off; when it is switched on again they stay off until `--enable-all` or the UI enables them.
 - **File ownership.** Jobs run as root inside the container; each script restores ownership of `data/` on exit so that operators can overwrite the files later.
 - **Pausing a round.** Disable its schedule in the Windmill UI. There is no switch in `exporter/.env`; re-running `node windmill/setup.mjs` leaves a schedule that a person switched off as it is and lists it ("Left switched off as found"); `node windmill/setup.mjs --enable-all` switches every schedule that should run back on. Retired schedules are always switched off.
 - **Round number.** It comes from the Thai clock when the script starts. If Windmill's queue delays a run past the round's window, that run and its retry do nothing and no alert is sent.
@@ -335,8 +351,8 @@ node windmill/setup.mjs --enable-all   # also switch ON every schedule that shou
 It performs these actions:
 
 1. Replaces the default admin password `changeme` with a random one, stored in `windmill/.admin-password` (mode 600, not in git).
-2. Adds the tag `chromium` to the worker group `custom`.
-3. Deploys every script in [Part 4](#4-windmill-job-scripts) with tag `chromium`.
+2. Sets the tag of each Site's worker group: `chromium` on `custom`, `chromium-foodstory` on `custom_fs`, `chromium-sara` on `custom_sara`.
+3. Deploys every script in [Part 4](#4-windmill-job-scripts) with the tag of its Site (SARA only while it is switched on).
 4. Registers the schedules, with "permissioned as" set to the user running the script. Re-run it if that user is ever deleted, otherwise schedules fail silently.
 
 After switching a snapshot slot on or off, re-run the script so that the dependent schedules are added or removed.

@@ -7,7 +7,7 @@
 > are pulled one file per **data day** · **snapshot reports** are taken at the time of the run (ADR-0008) · missing days are back-filled automatically from the **go-live date** (ADR-0009) · results are reported on
 > Discord · all terminology is in [`CONTEXT.md`](../CONTEXT.md)
 
-Pulls reports from **HotelTime PMS** (the hotel system) and **FoodStory** (the restaurant system) with Playwright and stores the raw files on disk.
+Pulls reports from **HotelTime PMS** (the hotel system), **FoodStory** (the restaurant system) and **SARA** (guest and staff requests) with Playwright and stores the raw files on disk.
 
 Deterministic scripts — **there is no AI in the run loop**. AI is used only for the first exploration of the paths
 and for repairs when a website changes its pages. The origin of this architecture is in two artifacts:
@@ -46,7 +46,7 @@ Requires **Node >= 22.18** because `.ts` is run directly with native type stripp
 After `npm link`, `exporter` can be called from any folder · output files are always under `exporter/data/` wherever it is run from · all times are
 **Thai time** ("today", folder names, file names) regardless of the machine's TZ (`src/core/thai-time.ts`)
 
-### Extraction round `--round HH` (both Sites — ADR-0014/0017)
+### Extraction round `--round HH` (HotelTime — ADR-0014 · FoodStory — ADR-0017 · SARA: see `docs/SCRIPTS-USAGE.md`, Rounds)
 
 `exporter export --report all --round 12` runs one of six rounds (04, 08, 12, 16, 20, 23 Thai time): all snapshot reports + today's per-day reports (an incomplete version, re-fetched every round) + capped catch-up of missing days; rounds 08 and 12 also re-take **yesterday's** per-day reports. One browser session and one login per round (a lost session logs in again once; a transient failure retries on a fresh browser). Results are recorded under `<report>@round-<HH>` (`@redo-<HH>` for yesterday's re-take). The round hours of both Sites are fixed in the code (`src/core/rounds.json`; there is no `.env` switch — pause a round by disabling its schedule in the Windmill UI); a round that is not a round of that Site or is outside its time window exits at once without logging in. Files carry an `upload` flag in `_manifest.json`: only the 23:00 snapshot and per-day files of finished days are sent by `exporter upload` (the 12:00 round runs it). Windmill runs every round of both Sites, and again 30 minutes later as the retry.
 
@@ -111,6 +111,9 @@ exporter export --report all --date 2026-10-12                # re-pull a single
 exporter export --report all --baseline --from 01/10/2026 --to 13/10/2026   # baseline, one file per day (HotelTime)
 exporter export --report reservations-search --from 01/07/2026 --to 08/09/2026   # back-fill
 exporter export --site foodstory --report all --headful       # FoodStory monthly (previous month)
+exporter export --site sara --report list-of-requests --from 01/12/2026 --to 15/12/2026   # SARA requests created in that range (a start in an earlier year may be cut to the first day the site gives, with a warning; never sent to the uploader)
+exporter export --site sara --report all --round 12           # one SARA round: the last 7 days (round 23: from 1 January, or 60 days back if that is earlier, plus the six summary tables), a new file every round
+exporter export --site sara --report locations --from 01/12/2026 --to 15/12/2026   # one SARA summary table
 exporter notify --dry-run --summary                           # see the Discord message that would be sent, without sending
 
 exporter export --report postings --date 2026-10-12 --headful --slow-mo 250   # watch it work live
@@ -191,7 +194,7 @@ and **our own Excel-serial rounding bug**, which would have shifted the dates of
 
 ```
 src/
-  index.ts                    commander wiring · --site hoteltime | foodstory (ADR-0004)
+  index.ts                    commander wiring · --site hoteltime | foodstory | sara (ADR-0004)
   core/                       only things proven not to be tied to any site
     order.ts                  the order · splitting into monthly chunks · halving on hitting the cap · back-fill/baseline ranges
     run-planner.ts            the run planner (pure functions): which days/reports to pull · back-fill missing days · period-close snapshots · baseline
@@ -211,6 +214,7 @@ src/
     reports/                  one file per report — 52 reports, each stating its family (per-day/snapshot) and period
   sites/foodstory/            FoodStory — config.ts (prefix FOODSTORY_*) · login solves the captcha with 2captcha (or a person if there is no key) · daily.ts daily run in a single login
                               reports/ 47 reports + salebychannel.ts + reservation-report.ts = 49 reports in --report all
+  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · fetch-report.ts takes one report · verify.ts checks the CSV / xlsx before it is stored · status.ts the SARA section of `exporter status`
   notify.ts                   Discord notification after a daily run / exporter notify (assembles status + discord + a record of what was sent)
 recon/NOTES.md          notes on paths/filters/traps found during exploration — the source of every value in the code
 recon/menu-sweep.json   the latest sweep of the whole site (pure script, see ADR-0001)
@@ -220,6 +224,8 @@ data/                   the output store (ADR-0005) — every run folder has the
   hoteltime/backfill/<YYYY-MM-DD_HHMMSS>/   back-fill / --from/--to / --last-days, one folder per run
   foodstory/daily/<YYYY-MM>/<YYYY-MM-DD>/   FoodStory --daily: the folder = the data day + daily/latest
   foodstory/monthly/<YYYY-MM>[__<YYYY-MM-DD>]/  FoodStory monthly (re-pulls get a folder with the pull date) — xlsx + _manifest.json instead of CSV/_raw/
+  sara/backfill/<YYYY-MM-DD_HHMMSS>/        SARA --from/--to: the CSV / xlsx as downloaded, one folder per run (an empty range has no file, only _run.json)
+  sara/daily/<YYYY-MM>/<YYYY-MM-DD>/        SARA --round: every round of the day adds its own files + daily/latest
   foodstory/_downloads/                     staging for files during download (the final file is moved into the run folder)
   _notify/discord.json                      what has been sent to Discord / could not be sent (prevents repeats)
 downloads*/             legacy from before the new store — moved into data/ (ticket 05), awaiting deletion by the system owner (gitignored)

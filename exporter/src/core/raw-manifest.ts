@@ -25,6 +25,8 @@ export type RawFileEntry = {
   readonly runKind: RunKind;
   /** ช่วงวันของข้อมูลที่ไฟล์ครอบ (ISO date) — รายงาน snapshot คือช่วงที่ snapshot นั้นสรุป เช่น ต้นเดือนถึงวันนี้ หรือวันปฏิบัติการ */
   readonly range: { readonly from: string; readonly to: string };
+  /** ช่วงที่ขอ — มีเฉพาะเมื่อเว็บให้สั้นกว่าที่ขอ (`range` คือช่วงที่ได้) เช่น SARA ช่วงข้ามปี */
+  readonly requestedRange?: { readonly from: string; readonly to: string };
   /** ช่วงวันที่ที่พบจริงในไฟล์ · null = รายงานที่ไม่มีคอลัมน์วันที่ให้วัด */
   readonly actualRange: { readonly from: string; readonly to: string } | null;
   /** เวลาที่ได้ไฟล์มา เวลาไทยแบบ ISO มี offset (`2026-10-13T12:00:05+07:00`) — เวลาที่ถ่ายของรายงาน snapshot */
