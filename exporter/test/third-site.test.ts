@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +11,7 @@ import { SARA_ROUNDS, assertRoundsFile, roundId } from '../src/core/run-planner.
 import { recordRun } from '../src/core/run-record.ts';
 import { documentTypeFor } from '../src/core/uploader.ts';
 import { notifyRound } from '../src/notify.ts';
+import { uploadFolder } from '../src/upload.ts';
 
 /** exporter-sara ticket 02: ระบบกลางรับ Site ที่ 3 โดยไม่ตกไปใช้ชื่อหรือเส้นทางของ HotelTime · พฤติกรรมของ Site เดิมอยู่ในเทสต์เดิม */
 
@@ -77,6 +78,24 @@ test('ชื่อไฟล์ของ SARA ถูกย่อเป็นช�
 test('SARA ไม่มี document_type — ไม่ได้ชื่อแบบ hoteltime_* จึงส่ง uploader ไม่ได้', () => {
   assert.equal(documentTypeFor('sara', 'list-of-requests'), undefined);
   assert.equal(documentTypeFor('hoteltime', 'arrivals'), 'hoteltime_arrivals');
+});
+
+test('upload --folder ของคลัง SARA ถูกปฏิเสธก่อน login uploader', async (t) => {
+  const day = utcDate(2026, 12, 23);
+  const at = new Date('2026-12-23T12:10:00+07:00');
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'third-site-upload-'));
+  const folder = dailyFolder(dataDir, 'sara', { from: day, to: day });
+  await recordRun(folder, {
+    site: 'sara', kind: 'daily', dataThrough: '2026-12-23', startedAt: at, finishedAt: at,
+    outcomes: [{ report: 'list-of-requests', status: 'failed', error: 'Timeout', attempts: 1 }],
+  });
+  await writeFile(path.join(folder, '_manifest.json'), '{"files":[]}');
+  const fetched = t.mock.method(globalThis, 'fetch', async () => { throw new Error('must not reach the network'); });
+  await assert.rejects(
+    uploadFolder({ folder, dataDir, config: { url: 'http://127.0.0.1:1' } as never, credentials: { email: 'a@example.com', password: 'x' } as never }),
+    /SARA files are not sent to the uploader/,
+  );
+  assert.equal(fetched.mock.callCount(), 0);
 });
 
 test('คำสั่งของ sara ที่ยังไม่ทำ ปฏิเสธชัดเจน ไม่ตกไปเส้นทางของ HotelTime', () => {

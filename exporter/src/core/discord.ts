@@ -153,8 +153,9 @@ const FAILURE_SHOWN = 8;
 type FileGroup = { readonly title: string; readonly names: readonly string[] };
 
 /** ชื่อไฟล์ในคลังขึ้นต้นด้วย `<site>__<วันหรือเวลา>__` (core/placement.ts) */
-const SITE_FILE_PREFIX = new RegExp(`^(?:${SITE_IDS.join('|')})__[^_]+__`);
-const SITE_SNAPSHOT_FILE = new RegExp(`^(?:${SITE_IDS.join('|')})__\\d{8}T`);
+const SITE_PREFIX = `^(?:${SITE_IDS.join('|')})__`;
+const SITE_FILE_PREFIX = new RegExp(`${SITE_PREFIX}[^_]+__`);
+const SITE_SNAPSHOT_FILE = new RegExp(`${SITE_PREFIX}\\d{8}T`);
 
 /**
  * ชื่อไฟล์ → ชื่อรายงานล้วน ๆ (เจ้าของระบบขอ 2026-10-21): ตัดชื่อ Site, วัน/เวลา และนามสกุลออก — วันของข้อมูลอยู่ที่หัวข้อแล้ว ·

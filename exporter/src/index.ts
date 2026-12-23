@@ -12,15 +12,12 @@ import { runFoodStoryLoginCheck } from './sites/foodstory/login.ts';
 import { reportIds as foodstoryReportIds } from './sites/foodstory/reports/index.ts';
 
 /**
- * รายชื่อ site ที่มีจริงตอนนี้ — `foodstory` เพิ่มเข้ามาที่ ticket 12 (batch review + ต่อเข้า
- * registry) `--site` ยังเป็น flag แบบเส้นเดียวตรง ๆ ไม่ได้สร้าง multi-site dispatch abstraction
- * เต็มรูปแบบ (ADR-0004) — แค่ if/else ตาม `--site` ในแต่ละ command เพราะ 2 site ยังมี shape ของ
+ * `--site` เป็น flag แบบเส้นเดียวตรง ๆ ไม่ได้สร้าง multi-site dispatch abstraction (ADR-0004) — แค่ if/else ในแต่ละ command เพราะแต่ละ Site มี shape ของ
  * option ต่างกันจริง (FoodStory มีรายเดือน + `--daily` ตามโมเดลใหม่ แต่ไม่มี baseline/format/`--date` — ADR-0006, ใบ 06)
- * `sara` (exporter-sara ใบ 02) เลือกได้แล้วแต่ยังไม่มีคำสั่งไหนทำ — ทุกคำสั่งต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
+ * `sara` (exporter-sara ใบ 02) เลือกได้แล้วแต่ยังไม่มีคำสั่งไหนทำ — ทุกคำสั่งที่มี `--site` ต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
+ *
+ * ใช้ Option.choices() ของ commander เอง เพื่อให้ error ของค่าที่ไม่รู้จักออกมาเป็นข้อความ CLI ปกติ (พร้อม exit code 1) ไม่ใช่ stack trace ดิบจาก throw เอง
  */
-
-/** ใช้ Option.choices() ของ commander เอง เพื่อให้ error ของค่าที่ไม่รู้จักออกมาเป็นข้อความ
- * CLI ปกติ (พร้อม exit code 1) ไม่ใช่ stack trace ดิบจาก throw เอง */
 function siteOption(description: string): Option {
   return new Option('--site <id>', description).choices(SITE_IDS).default('hoteltime');
 }

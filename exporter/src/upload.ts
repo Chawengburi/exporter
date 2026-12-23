@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { RAW_MANIFEST, recordUploaded, type RawFileEntry, type RawManifest } from './core/raw-manifest.ts';
-import type { SiteId } from './core/placement.ts';
+import { SITE_LABEL, type SiteId } from './core/placement.ts';
 import { findOutcomeForFile, readRunRecord, type RecordedOutcome } from './core/run-record.ts';
 import { parseRefreshId } from './core/run-planner.ts';
 import { formatISO } from './core/order.ts';
@@ -358,6 +358,8 @@ export async function uploadFolder(opts: {
   if (runRecord === null) throw new Error(`no _run.json in ${opts.folder}`);
 
   const site = runRecord.site;
+  // ไฟล์มีชื่อพนักงาน — ไม่ส่งจนกว่าจะตัดสินใจ (exporter-sara spec) · หยุดที่นี่ ก่อน login และก่อนเขียน state
+  if (site === 'sara') throw new Error(`${SITE_LABEL.sara} files are not sent to the uploader — nothing was sent`);
   const state = await readUploadState(dataDir, site); // อ่านครั้งเดียวสำหรับตัดสินใจ — การเขียนทุกจุดอ่านสดใหม่เองใน mergeUploadState
 
   // ticket 04: รายงานที่ว่าง (ok, 0 แถว, ไม่มีไฟล์) — บันทึกไว้ครั้งเดียว ไม่พยายามส่งซ้ำทุกรอบที่รันคำสั่งนี้
