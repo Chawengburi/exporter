@@ -114,8 +114,8 @@ export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as R
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
 /** รอบของ SARA — ชั่วโมงเดียวกับ Site อื่น (exporter-sara) · ยังไม่มีงานบน Windmill */
 export const SARA_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.sara as RoundHour[];
-/** สวิตช์เดียวของรอบอัตโนมัติของ SARA — ปิด = status ไม่ถือว่ารอบที่ไม่ได้รันเป็นปัญหา (`saraScheduled` ใน rounds.json) */
-export const SARA_SCHEDULED: boolean = ROUNDS_FILE.saraScheduled;
+/** สวิตช์เดียวของรอบอัตโนมัติของ SARA (`saraScheduledFrom` ใน rounds.json) — null = ปิด · วันที่ = เปิดตั้งแต่วันนั้น (ผลที่สั่งด้วยมือก่อนวันนั้นไม่ทำให้รอบระหว่างนั้นนับว่าขาด) */
+export const SARA_SCHEDULED_FROM: string | null = ROUNDS_FILE.saraScheduledFrom;
 /** รอบทดลอง (`trial` ใน rounds.json) — รันจริงแต่ `exporter status` ยังไม่นับเป็นรอบที่ต้องมีผล (รอบทดลองล้ม ≠ ปัญหา) · ทดลองจบ = เอาออกจากรายการ */
 export const TRIAL_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.trial as RoundHour[];
 /** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; Site อื่นเป็นส่วนย่อย — ตรวจตอนโหลด) */
@@ -134,7 +134,7 @@ export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; r
  * rounds.json is plain data: every hour in it must be a real round with a window, listed once, and every other Site's rounds must be a subset of HotelTime's — a typo fails at load (here), not at 03:00 in production.
  * Exported so a test can feed it a broken file.
  */
-export function assertRoundsFile(file: Readonly<Record<SiteId, readonly unknown[]>> & { readonly trial?: readonly unknown[]; readonly saraScheduled?: unknown }): void {
+export function assertRoundsFile(file: Readonly<Record<SiteId, readonly unknown[]>> & { readonly trial?: readonly unknown[]; readonly saraScheduledFrom?: unknown }): void {
   for (const site of SITE_IDS) {
     const hours: unknown = file[site];
     if (!Array.isArray(hours)) throw new Error(`rounds.json: ${site} has no list of round hours`);
@@ -145,7 +145,8 @@ export function assertRoundsFile(file: Readonly<Record<SiteId, readonly unknown[
     for (const h of hours) if (!file.hoteltime.includes(h)) throw new Error(`rounds.json: ${SITE_LABEL[site]} round ${String(h)} is not a HotelTime round`);
   }
   for (const h of file.trial ?? []) if (!SITE_IDS.some((site) => file[site].includes(h))) throw new Error(`rounds.json: trial round ${String(h)} is not a round of any Site`);
-  if (file.saraScheduled !== undefined && typeof file.saraScheduled !== 'boolean') throw new Error('rounds.json: saraScheduled must be true or false');
+  const from = file.saraScheduledFrom ?? null;
+  if (from !== null && (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from) || parseISODate(from) === null)) throw new Error('rounds.json: saraScheduledFrom must be null or a date YYYY-MM-DD');
 }
 assertRoundsFile(ROUNDS_FILE);
 

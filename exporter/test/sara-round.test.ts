@@ -8,8 +8,7 @@ import type { RawManifest } from '../src/core/raw-manifest.ts';
 import type { RunRecord } from '../src/core/run-record.ts';
 import type { RoundHour } from '../src/core/run-planner.ts';
 import { thaiToday } from '../src/core/thai-time.ts';
-import type { SaraRoundDone } from '../src/notify.ts';
-import { REPORTS, runSaraExport, type SaraExportDeps, type SaraExportOptions, type SaraReport } from '../src/sites/sara/export.ts';
+import { REPORTS, runSaraExport, type SaraExportDeps, type SaraExportOptions } from '../src/sites/sara/export.ts';
 import { rangeForRound } from '../src/sites/sara/round-range.ts';
 import { startSaraSite, type FakeRequest, type SaraSiteOptions } from './_sara-site.ts';
 
@@ -176,16 +175,12 @@ test('_run.json ของวันนี้เสีย: หยุดก่อ�
   assert.equal(await readFile(file, 'utf8'), '{broken');
 });
 
-test('ผลที่ส่งต่อให้ Discord: ครั้งแรก/รันซ้ำ จำนวนใบ และคำขอที่ถูกบล็อก · ไม่มีงานเหลือ = ไม่เรียก', { timeout: 60_000 }, async (t) => {
+test('คำขอที่ถูกบล็อกส่งต่อให้ Discord เป็น path ล้วน · ไม่มีงานเหลือ = ไม่เรียก', { timeout: 60_000 }, async (t) => {
   const store = await newStore();
-  const calls: SaraRoundDone[] = [];
-  let broken = true;
-  const second: SaraReport = { id: 'second', fetch: async () => { if (broken) throw new Error('page changed'); return null; } };
-  const extra = { opts: { onRoundDone: (r: SaraRoundDone) => { calls.push(r); } }, deps: { reports: [...REPORTS, second] } };
+  const calls: (readonly string[])[] = [];
+  const extra = { opts: { onBlocked: (r: readonly string[]) => { calls.push(r); } } };
   await round(t, store, '12', '2026-12-23T12:00:05+07:00', {}, extra);
-  broken = false;
   await round(t, store, '12', '2026-12-23T12:30:05+07:00', {}, extra);
-  await round(t, store, '12', '2026-12-23T12:40:05+07:00', {}, extra);
-  assert.deepEqual(calls.map(({ firstRun, total, failed }) => ({ firstRun, total, failed })), [{ firstRun: true, total: 2, failed: 1 }, { firstRun: false, total: 1, failed: 0 }]);
-  assert.ok(calls[0]!.blockedRequests.includes('POST /index.php/logging')); // หน้าจำลองส่งเองตอนเปิดหน้ารายงาน · เป็น path ล้วน ไม่มีคำนำหน้าของคำเตือน
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]!.includes('POST /index.php/logging')); // หน้าจำลองส่งเองตอนเปิดหน้ารายงาน
 });

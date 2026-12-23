@@ -11,11 +11,12 @@ import {
   webhookRedactor,
   writeNotifyLog,
   type DiscordMessage,
+  type RoundResult,
 } from './core/discord.ts';
 import { buildStatus, roundSettledMin, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
 import { formatISO } from './core/order.ts';
 import { dailyFolder, type SiteId } from './core/placement.ts';
-import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRoundId, shouldSendRoundSummary } from './core/run-planner.ts';
+import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRoundId } from './core/run-planner.ts';
 import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
 import { defaultEnvFile, statusSetup } from './status-setup.ts';
@@ -158,7 +159,6 @@ async function notifyWholeRoundFailed(opts: RoundNotifyOptions & {
 }
 
 type RoundNotifyOptions = { readonly now?: Date; readonly dataDir?: string; readonly envFile?: string; readonly dryRun?: boolean };
-type RoundResult = { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string };
 
 /** ผลรายรอบ (`@round-HH`) ใน `_run.json` ของวันนี้ */
 async function roundResultsOfToday(dataDir: string, site: SiteId, now: Date): Promise<RoundResult[]> {
@@ -199,27 +199,31 @@ async function postToExportChannel(
   }
 }
 
-/** ผลของรอบ SARA ที่มีงานจริง · `blockedRequests` = คำขอที่ตัวกันบล็อก (`METHOD path` ที่ปิดเลข/ชื่อแล้ว) */
-export type SaraRoundDone = { readonly firstRun: boolean; readonly total: number; readonly failed: number; readonly blockedRequests: readonly string[] };
 const SARA_SUMMARY_ROUND = '23';
 
 /**
- * แจ้งผลหลังรอบของ SARA (exporter-sara ใบ 06): ล้มทุกใบ = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path · สรุปที่รอบ 23 เท่านั้น
- * `done` null = รอบไม่มีงาน (นอกเวลา/ครบแล้ว) — ไม่มีสรุป แต่การเตือน "ล้มทุกใบ" ที่ส่งไม่สำเร็จครั้งก่อนยังได้ส่ง
+ * แจ้งผลหลังการรันของ SARA (exporter-sara ใบ 06): ล้มทุกใบ = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path (รวมการสั่งระบุช่วงเอง) ·
+ * สรุปที่รอบ 23 เท่านั้น · ตัดสินจากผลใน `_run.json` ไม่ใช่จากว่าการรันนี้มีงานไหม — ข้อความที่ส่งไม่สำเร็จครั้งก่อนจึงได้ส่งในการรันซ้ำ
  */
-export const notifySaraRound = async (opts: RoundNotifyOptions & { readonly round: string; readonly done: SaraRoundDone | null; readonly durationMs?: number }): Promise<NotifyResult> =>
-  !isRoundHour(opts.round)
-    ? { status: 'skipped', reason: `unknown round ${JSON.stringify(opts.round)} — no Discord alert` }
-    : postToExportChannel(opts, async ({ now, at, dataDir, alreadySent }) => {
-      const { round, done, durationMs } = opts;
-      const results = await roundResultsOfToday(dataDir, 'sara', now);
-      return [
-        ...wholeRoundFailedIfNew({ site: 'sara', round, at, results: results.filter((r) => r.round === round), alreadySent }),
-        ...blockedRequestMessages({ site: 'sara', at, requests: done?.blockedRequests ?? [], alreadySent }),
-        ...(done !== null && round === SARA_SUMMARY_ROUND && shouldSendRoundSummary({ round, ...done })
-          ? [roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })] : []),
-      ];
-    });
+export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
+  /** ไม่มี = สั่งระบุช่วงเอง */
+  readonly round?: string | undefined;
+  readonly blockedRequests: readonly string[];
+  /** เวลาเริ่มรัน — ใช้หาวันของรอบ (รอบ 23 อาจจบหลังเที่ยงคืน) */
+  readonly startedAt: Date;
+  readonly durationMs?: number;
+}): Promise<NotifyResult> =>
+  postToExportChannel({ ...opts, now: opts.startedAt }, async ({ now, at, dataDir, alreadySent }) => {
+    const { round, durationMs } = opts;
+    const blocked = blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent });
+    if (round === undefined || !isRoundHour(round)) return blocked; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
+    const results = await roundResultsOfToday(dataDir, 'sara', now);
+    const mine = results.filter((r) => r.round === round);
+    const summary = round === SARA_SUMMARY_ROUND && mine.some((r) => r.error === undefined)
+      ? [roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })].filter((m) => !m.keys.every((k) => alreadySent.has(k)))
+      : [];
+    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...blocked, ...summary];
+  });
 
 /**
  * Alert after an extraction round (ADR-0014, `export --round HH`): one alert when every report of this round failed (login/browser trouble), once per round per day;

@@ -5,8 +5,7 @@ import { runLoginCheck } from './sites/hoteltime/login.ts';
 import { runSweep } from './sites/hoteltime/sweep.ts';
 import { DEFAULT_BASELINE_INTERVAL_DAYS } from './core/order.ts';
 import { SITE_IDS, SITE_LABEL, type SiteId } from './core/placement.ts';
-import type { SaraRoundDone } from './notify.ts';
-import { SARA_SCHEDULED, shouldSendRoundSummary } from './core/run-planner.ts';
+import { SARA_SCHEDULED_FROM, shouldSendRoundSummary } from './core/run-planner.ts';
 import { reportIds } from './sites/hoteltime/reports/index.ts';
 import { ALL_REPORTS as FOODSTORY_ALL_REPORTS, runFoodStoryExport } from './sites/foodstory/export.ts';
 import { runFoodStoryLoginCheck } from './sites/foodstory/login.ts';
@@ -128,11 +127,11 @@ program
 
     if (opts.site === 'sara') {
       const { runSaraExport } = await import('./sites/sara/export.ts');
-      let done: SaraRoundDone | null = null;
-      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onRoundDone: (r) => { done = r; } });
-      if (opts.round !== undefined) {
-        const { describeNotify, notifySaraRound } = await import('./notify.ts');
-        const line = describeNotify(await notifySaraRound({ round: opts.round, done, durationMs: Math.round(performance.now()) }));
+      let blockedRequests: readonly string[] = [];
+      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onBlocked: (r) => { blockedRequests = r; } });
+      if (opts.round !== undefined || blockedRequests.length > 0) {
+        const { describeNotify, notifySara } = await import('./notify.ts');
+        const line = describeNotify(await notifySara({ round: opts.round, blockedRequests, startedAt: new Date(performance.timeOrigin), durationMs: Math.round(performance.now()) }));
         if (opts.json) console.error(line);
         else console.log(line);
       }
@@ -329,7 +328,7 @@ program
     const { readUploadBacklog } = await import('./upload.ts');
     const uploadBacklog = await Promise.all((['hoteltime', 'foodstory'] as const).map((site) => readUploadBacklog(dataDir, site)));
     // ค่าตั้งอ่านจาก exporter/.env ของโค้ดชุดนี้ (ไม่ใช่ของ --data) — อ่านแค่วันเริ่มใช้งานกับว่ามี URL webhook ไหม
-    const report = buildStatus(await readStoreSnapshot(dataDir), at, statusSetup(), { windowDays: days, uploadBacklog, sara: saraSection(await readDaily(dataDir, 'sara'), at, SARA_SCHEDULED) });
+    const report = buildStatus(await readStoreSnapshot(dataDir), at, statusSetup(), { windowDays: days, uploadBacklog, sara: saraSection(await readDaily(dataDir, 'sara'), at, SARA_SCHEDULED_FROM) });
     process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : renderStatus(report));
     process.exitCode = report.verdict === 'problem' ? 1 : 0;
   });

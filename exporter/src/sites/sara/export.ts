@@ -9,10 +9,9 @@ import { latestPointer, pictureFileName, runFolder } from '../../core/placement.
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { publishRawFiles, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
 import { createRedactor, reasonLine, redactError, type Redactor } from '../../core/redact.ts';
-import { admitRound, planRound, roundAlreadyStarted, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
+import { admitRound, planRound, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
-import type { SaraRoundDone } from '../../notify.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
 import { isoRange } from './dates.ts';
 import { exportListOfRequests, openManagementReport, readPageTotal, setDateRange } from './report-page.ts';
@@ -37,8 +36,8 @@ export type SaraExportOptions = {
   readonly lastDays?: string;
   readonly baseline?: boolean;
   readonly baselineIntervalDays?: string;
-  /** เรียกหลังรอบที่มีงานจริง (ไม่เรียกเมื่อนอกหน้าต่างเวลาหรือไม่มีงานเหลือ) — ใช้ตัดสินข้อความ Discord */
-  readonly onRoundDone?: (r: SaraRoundDone) => void;
+  /** คำขอที่ตัวกันบล็อกในการรันนี้ (`METHOD path` ที่ปิดเลข/ชื่อแล้ว) — เรียกเมื่อมีเท่านั้น ใช้แจ้ง Discord */
+  readonly onBlocked?: (requests: readonly string[]) => void;
 };
 /** สิ่งที่เทสต์สลับได้: เวลา เว็บปลายทาง คลัง และบัญชี */
 export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeoutMs'>> & {
@@ -85,8 +84,6 @@ type Work = {
   readonly range: DateRange;
   readonly outDir: string;
   readonly round?: FetchJob['round'];
-  /** ครั้งแรกของรอบนี้ (ไม่ใช่การรันซ้ำที่ :30) */
-  readonly firstRun?: boolean;
 };
 /** ไม่มีอะไรต้องทำ (นอกหน้าต่างเวลา, ครบแล้ว, …) — จบด้วย 0 โดยไม่แตะเว็บ */
 type Idle = { readonly idle: { readonly code: string; readonly text: string } };
@@ -125,7 +122,7 @@ async function planSaraRound(opts: SaraExportOptions, cfg: Config, reports: read
   const plan = planRound({ now: at, round, enabled: SARA_ROUNDS, reports: planned, state: storeStateFrom(record === null ? [] : [{ day: today, record }], planned) });
   const items = roundItems(plan, round).map((i) => ({ report: reports.find((r) => r.id === i.report)!, recordId: i.recordId }));
   if (items.length === 0) return { idle: { code: 'nothing_to_do', text: `round ${round} of ${today}: nothing left to take — every report of this round is done; no login needed` } };
-  return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today }, firstRun: !roundAlreadyStarted(record?.reports, round) };
+  return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today } };
 }
 
 async function fetchListOfRequests({ session, cfg, range, outDir, now, round }: FetchJob): Promise<RawFileEntry | null> {
@@ -273,6 +270,6 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
     ...(work.kind === 'daily' && outcomes.some((o) => o.status === 'ok' && o.files.length > 0) ? { latest: latestPointer(cfg.dataDir, 'sara', 'daily') } : {}),
   });
   print(opts.json, work, outcomes, warnings);
-  if (work.round !== undefined) opts.onRoundDone?.({ firstRun: work.firstRun === true, total: outcomes.length, failed: outcomes.filter((o) => o.status === 'failed').length, blockedRequests });
+  if (blockedRequests.length > 0) opts.onBlocked?.(blockedRequests);
   return exitCodeFor(outcomes);
 }

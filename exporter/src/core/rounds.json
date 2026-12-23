@@ -1,8 +1,8 @@
 {
-  "_comment": "`trial` = rounds that run but are not yet counted by `exporter status` as a round that must have a result (a failed trial round is not a problem). THE round hours (Thai time) of each Site — the only place they are written (ADR-0014/0017). Read by exporter/src/core/run-planner.ts, windmill/plan.mjs and, through setup.mjs, the Windmill round scripts. 04 is a trial round on every Site (HotelTime 2026-12-17, FoodStory 2026-12-18; owner's decision, night-audit question of ticket 11 still open). `saraScheduled` = the ONE switch of SARA's automatic rounds: false = `exporter status` does not expect any SARA round to run (rounds are started by hand); no Windmill job is registered for SARA yet.",
+  "_comment": "`trial` = rounds that run but are not yet counted by `exporter status` as a round that must have a result (a failed trial round is not a problem). THE round hours (Thai time) of each Site — the only place they are written (ADR-0014/0017). Read by exporter/src/core/run-planner.ts, windmill/plan.mjs and, through setup.mjs, the Windmill round scripts. 04 is a trial round on every Site (HotelTime 2026-12-17, FoodStory 2026-12-18; owner's decision, night-audit question of ticket 11 still open). `saraScheduledFrom` = the ONE switch of SARA's automatic rounds: null = off (`exporter status` does not expect any SARA round to run, rounds are started by hand), `YYYY-MM-DD` = on from that Thai day; no Windmill job is registered for SARA yet.",
   "hoteltime": ["04", "08", "12", "16", "20", "23"],
   "foodstory": ["04", "08", "12", "16", "20", "23"],
   "sara": ["04", "08", "12", "16", "20", "23"],
-  "saraScheduled": false,
+  "saraScheduledFrom": null,
   "trial": ["04"]
 }

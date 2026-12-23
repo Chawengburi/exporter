@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { parseISODate } from '../src/core/order.ts';
 import { dailyFolder } from '../src/core/placement.ts';
-import { assertRoundsFile, roundId, SARA_SCHEDULED, type RoundHour } from '../src/core/run-planner.ts';
+import { assertRoundsFile, roundId, SARA_SCHEDULED_FROM, type RoundHour } from '../src/core/run-planner.ts';
 import { loginFailureReason, recordRun, type ReportOutcome } from '../src/core/run-record.ts';
 import { buildStatus, readDaily, readStoreSnapshot, renderStatus, type StatusSetup } from '../src/core/status.ts';
-import { notifyDiscord, notifySaraRound, type NotifyResult } from '../src/notify.ts';
+import { notifyDiscord, notifySara, type NotifyResult } from '../src/notify.ts';
 import { saraSection } from '../src/sites/sara/status.ts';
 
 /** exporter-sara ใบ 06: SARA ใน `exporter status` และ Discord */
@@ -16,8 +16,8 @@ import { saraSection } from '../src/sites/sara/status.ts';
 const ID = 'list-of-requests';
 const thai = (s: string) => new Date(`${s}:00+07:00`);
 const SETUP: StatusSetup = { catalog: { hoteltime: [], foodstory: [] }, goLive: '2026-12-01', webhookExport: true, webhookUpload: true, foodstoryScheduled: true };
-const OFF = false;
-const ON = true;
+const OFF = null;
+const ON = '2026-12-23'; // เปิดตั้งแต่วันนี้
 const newStore = () => mkdtemp(path.join(tmpdir(), 'sara-status-'));
 const ok = (id: string, rows = 88): ReportOutcome => ({
   report: id, status: 'ok', rows, range: { from: '2026-12-16', to: '2026-12-23' }, actualRange: null, files: [{ file: `sara__20261223T120000+0700__${id.split('@')[0]}.csv`, rows, sha256: 'x' }], attempts: 1,
@@ -31,16 +31,18 @@ async function ran(store: string, at: string, round: RoundHour, make: (id: strin
   });
 }
 /** ส่วน SARA ของหน้า status · `verdict` = ระดับหนักสุดของส่วนนี้ */
-async function section(store: string, at: string, scheduled: boolean) {
-  const s = saraSection(await readDaily(store, 'sara'), thai(at), scheduled);
+async function section(store: string, at: string, scheduledFrom: string | null) {
+  const s = saraSection(await readDaily(store, 'sara'), thai(at), scheduledFrom);
   const verdict = (['problem', 'action'] as const).find((l) => s.lines.some((x) => x.level === l)) ?? 'ok';
   return { title: s.title, verdict, lines: s.lines.map((l) => `${l.level}|${l.text}`) };
 }
 
 test('สวิตช์อยู่ใน rounds.json ที่เดียว ตอนนี้ปิด · ค่าผิดล้มตอนโหลด', () => {
-  assert.equal(SARA_SCHEDULED, false);
+  assert.equal(SARA_SCHEDULED_FROM, null);
   const file = { hoteltime: ['08'], foodstory: ['08'], sara: ['08'] };
-  assert.throws(() => assertRoundsFile({ ...file, saraScheduled: 'yes' }), /saraScheduled must be true or false/);
+  assert.throws(() => assertRoundsFile({ ...file, saraScheduledFrom: '28/12/2026' }), /saraScheduledFrom must be null or a date/);
+  assert.throws(() => assertRoundsFile({ ...file, saraScheduledFrom: true }), /saraScheduledFrom must be null or a date/);
+  assert.doesNotThrow(() => assertRoundsFile({ ...file, saraScheduledFrom: '2026-12-28' }));
 });
 
 test('รอบอัตโนมัติปิด: แสดงผลล่าสุดต่อรายงาน · รอบที่ไม่ได้รันไม่เป็นปัญหา · ใบที่ล้มเห็นพร้อมครั้งล่าสุดที่สำเร็จ', async () => {
@@ -90,17 +92,44 @@ test('รอบอัตโนมัติเปิด: ล้มรอบเด
   const levelAfter = async (...rounds: [string, RoundHour, typeof ok | typeof failed][]) => {
     const store = await newStore();
     for (const [at, r, make] of rounds) await ran(store, at, r, make);
-    return (await section(store, rounds.at(-1)![0], ON)).lines.map((l) => l.split('|')[0])[0];
+    return (await section(store, rounds.at(-1)![0].replace(':01', ':55'), '2026-12-20')).lines.map((l) => l.split('|')[0])[0];
   };
   assert.equal(await levelAfter(['2026-12-23T08:01', '08', ok], ['2026-12-23T12:01', '12', failed]), 'info');
   assert.equal(await levelAfter(['2026-12-23T08:01', '08', failed], ['2026-12-23T12:01', '12', failed]), 'problem');
   assert.equal(await levelAfter(['2026-12-22T20:01', '20', ok], ['2026-12-22T23:01', '23', failed]), 'problem');
   assert.equal(await levelAfter(['2026-12-23T04:01', '04', failed], ['2026-12-23T08:01', '08', failed]), 'info');
 
+  // ก่อนการรันซ้ำที่ :30 จบ ยังไม่เป็นปัญหา
+  const early = await newStore();
+  await ran(early, '2026-12-22T20:01', '20', ok);
+  await ran(early, '2026-12-22T23:01', '23', failed);
+  assert.equal((await section(early, '2026-12-22T23:05', '2026-12-22')).verdict, 'ok');
+
+  // ใบหนึ่งล้มสองรอบติด (รอบหลังล้มเพราะ login) ต้องไม่ถูกบรรทัด login ของใบอื่นที่เบากว่าบัง
+  const mixed = await newStore();
+  await ran(mixed, '2026-12-23T08:01', '08', (id) => (id.startsWith('sla') ? failed(id) : ok(id)));
+  await ran(mixed, '2026-12-23T12:01', '12', (id) => failed(id, loginFailureReason('LoginError: refused')));
+  assert.equal((await section(mixed, '2026-12-23T12:55', ON)).verdict, 'problem');
+
   const store = await newStore();
+  await ran(store, '2026-12-22T08:01', '08', ok);
+  await ran(store, '2026-12-22T12:01', '12', ok);
   await ran(store, '2026-12-22T16:01', '16', ok);
-  const next = await section(store, '2026-12-23T07:00', ON);
+  const next = await section(store, '2026-12-23T07:00', '2026-12-20');
   assert.match(next.lines.at(-1)!, /problem\|yesterday 2026-12-22  rounds 20, 23 left no result/);
+
+  // ผลที่สั่งด้วยมือก่อนวันเปิดไม่ทำให้รอบระหว่างนั้นขาด
+  const manual = await newStore();
+  await ran(manual, '2026-12-20T09:01', '08', ok);
+  assert.equal((await section(manual, '2026-12-23T15:00', '2026-12-23')).verdict, 'ok');
+  assert.equal((await section(manual, '2026-12-24T09:00', '2026-12-23')).verdict, 'problem');
+});
+
+test('ใบที่ดึงแค่รอบ 23 ยังเห็นในวันถัดไป', async () => {
+  const store = await newStore();
+  await ran(store, '2026-12-22T23:01', '23', failed, [ID, 'table']);
+  await ran(store, '2026-12-23T08:01', '08', ok, [ID]);
+  assert.match((await section(store, '2026-12-23T08:55', OFF)).lines.join('\n'), /action\|table  failed 2026-12-22 23:01/);
 });
 
 test('exporter status เต็มหน้ามีส่วน SARA · ไฟล์ _run.json เสียเป็นปัญหา', async () => {
@@ -115,55 +144,76 @@ test('exporter status เต็มหน้ามีส่วน SARA · ไฟ�
 });
 
 const contents = (r: NotifyResult) => (r.status === 'dry-run' ? r.messages : (assert.deepEqual(r, { status: 'sent', messages: 0 }), []));
-const notify = (store: string, at: string, round: RoundHour, done: { firstRun?: boolean; total: number; failed: number; blockedRequests?: readonly string[] } | null) =>
-  notifySaraRound({
-    round, done: done === null ? null : { firstRun: true, blockedRequests: [], ...done }, now: thai(at), dataDir: store, envFile: path.join(store, 'none.env'), dryRun: true, durationMs: 5_000,
+const notify = (store: string, at: string, round: RoundHour | undefined, blockedRequests: readonly string[] = []) =>
+  notifySara({ round, blockedRequests, startedAt: thai(at), dataDir: store, envFile: path.join(store, 'none.env'), dryRun: true, durationMs: 5_000 });
+/** ส่งจริงผ่าน fetch ปลอม — คืนเนื้อข้อความที่ Discord ได้รับ */
+async function fakeDiscord(t: TestContext, store: string) {
+  const state = { down: false, sent: [] as string[] };
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
+    if (state.down) return new Response('no', { status: 400 });
+    state.sent.push(init.body);
+    return new Response(null, { status: 204 });
   });
+  const envFile = path.join(store, 'on.env');
+  await writeFile(envFile, 'DISCORD_WEBHOOK_URL_EXPORT=https://discord.com/api/webhooks/1/abc\n');
+  const send = (at: string, round: RoundHour | undefined, blockedRequests: readonly string[] = []) => notifySara({ round, blockedRequests, startedAt: thai(at), dataDir: store, envFile });
+  return { state, send };
+}
 
 test('Discord: ล้มทุกใบแจ้งชื่อ SARA หนึ่งข้อความ · ล้มบางใบไม่แจ้ง · รอบ 12 ไม่มีสรุป', async () => {
   const store = await newStore();
   await ran(store, '2026-12-23T12:01', '12', failed);
-  const all = contents(await notify(store, '2026-12-23T12:02', '12', { total: 2, failed: 2 }));
+  const all = contents(await notify(store, '2026-12-23T12:02', '12'));
   assert.equal(all.length, 1);
   assert.match(all[0]!.content, /^### SARA extraction round 12:00 failed/);
   assert.deepEqual(all[0]!.keys, ['round-failed@sara@12@2026-12-23']);
 
   await ran(store, '2026-12-23T16:01', '16', (id) => (id.startsWith('sla') ? failed(id) : ok(id)));
-  assert.deepEqual(contents(await notify(store, '2026-12-23T16:02', '16', { total: 2, failed: 1 })), []);
+  assert.deepEqual(contents(await notify(store, '2026-12-23T16:02', '16')), []);
 });
 
-test('Discord: สรุปของ SARA ส่งที่รอบ 23 เท่านั้น มีใบที่ล้ม และไม่มี Site อื่น · retry ที่ไม่มีงานไม่ส่งซ้ำ', async () => {
+test('Discord: สรุปของ SARA ส่งที่รอบ 23 เท่านั้น มีใบที่ล้ม และไม่มี Site อื่น', async () => {
   const store = await newStore();
   await ran(store, '2026-12-23T23:01', '23', (id) => (id.startsWith('sla') ? failed(id) : ok(id)));
-  const [m, ...rest] = contents(await notify(store, '2026-12-23T23:02', '23', { total: 2, failed: 1 }));
+  const [m, ...rest] = contents(await notify(store, '2026-12-23T23:02', '23'));
   assert.equal(rest.length, 0);
   assert.match(m!.content, /SARA round 23:00/);
   assert.match(m!.content, /\*\*SARA\*\* · 1 of 2 reports taken/);
   assert.match(m!.content, /sla \(round 23\): ReportPageError/);
   assert.doesNotMatch(m!.content, /HotelTime|FoodStory|no data fetched/);
   assert.ok(m!.keys[0]!.startsWith('summary@sara@'), m!.keys.join());
-  assert.deepEqual(contents(await notify(store, '2026-12-23T23:31', '23', null)), []);
 });
 
 test('Discord: คำขอเขียนที่ถูกบล็อกแจ้งหนึ่งครั้งต่อวันต่อ path', async (t) => {
   const store = await newStore();
   await ran(store, '2026-12-23T12:01', '12', ok);
-  const done = { total: 2, failed: 0, blockedRequests: ['POST /index.php/logging', 'DELETE /index.php/api/v2/sections/:n'] };
-  const [m] = contents(await notify(store, '2026-12-23T12:02', '12', done));
+  const blocked = ['POST /index.php/logging', 'DELETE /index.php/api/v2/sections/:n'];
+  const [m] = contents(await notify(store, '2026-12-23T12:02', '12', blocked));
   assert.match(m!.content, /SARA/);
   assert.match(m!.content, /POST \/index\.php\/logging/);
-  assert.deepEqual(m!.keys, ['blocked@sara@POST /index.php/logging@2026-12-23', 'blocked@sara@DELETE /index.php/api/v2/sections/:n@2026-12-23']);
+  assert.deepEqual(m!.keys, blocked.map((b) => `blocked@sara@${b}@2026-12-23`));
 
-  // ส่งจริงผ่าน fetch ปลอม: รอบถัดไปของวันเดียวกันส่งเฉพาะ path ใหม่ วันถัดไปส่งอีกครั้ง
-  const sent: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => { sent.push(init.body); return new Response(null, { status: 204 }); });
-  const env = path.join(store, 'on.env');
-  await writeFile(env, 'DISCORD_WEBHOOK_URL_EXPORT=https://discord.com/api/webhooks/1/abc\n');
-  const send = (at: string, blockedRequests: string[]) => notifySaraRound({ round: '12', done: { firstRun: true, total: 2, failed: 0, blockedRequests }, now: thai(at), dataDir: store, envFile: env });
-  await send('2026-12-23T12:02', ['POST /a']);
-  await send('2026-12-23T16:02', ['POST /a', 'POST /b']);
-  await send('2026-12-24T12:02', ['POST /a']);
-  assert.deepEqual(sent.map((b) => [b.includes('/a'), b.includes('/b')]), [[true, false], [false, true], [true, false]]);
+  const { state, send } = await fakeDiscord(t, store);
+  await send('2026-12-23T12:02', '12', ['POST /a']);
+  await send('2026-12-23T16:02', undefined, ['POST /a', 'POST /b']); // สั่งระบุช่วงเองก็แจ้ง
+  await send('2026-12-24T12:02', '12', ['POST /a']);
+  assert.deepEqual(state.sent.map((b) => [b.includes('/a'), b.includes('/b')]), [[true, false], [false, true], [true, false]]);
+});
+
+test('Discord: สรุปรอบ 23 ไม่ซ้ำเมื่อผลเดิม · ส่งเมื่อ retry ซ่อมได้บางใบ หรือครั้งก่อนส่งไม่สำเร็จ', async (t) => {
+  const store = await newStore();
+  const { state, send } = await fakeDiscord(t, store);
+  await ran(store, '2026-12-23T23:01', '23', failed);
+  await send('2026-12-23T23:00', '23');
+  assert.match(state.sent.join(), /round 23:00 failed/);
+  await ran(store, '2026-12-23T23:31', '23', ok, [ID]);
+  state.down = true;
+  assert.equal((await send('2026-12-23T23:30', '23')).status, 'failed');
+  state.down = false;
+  await send('2026-12-23T23:40', '23');
+  await send('2026-12-23T23:45', '23');
+  assert.equal(state.sent.length, 2);
+  assert.match(state.sent[1]!, /1 of 2 reports taken/);
 });
 
 test('ข้อความของ HotelTime/FoodStory ไม่พูดถึง SARA แม้ SARA มีปัญหา', async () => {

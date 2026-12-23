@@ -480,13 +480,17 @@ export function blockedRequestMessages(input: { readonly site: SiteId; readonly 
   return pack({ first: header, rest: header }, alerts, DISCORD_COLOR.action);
 }
 
-/** สรุปรายวันของ Site ที่มีแต่ผลรายรอบ (SARA) — ผลของรอบนี้ + ใบที่ล้มในรอบก่อนหน้าของวันเดียวกัน (ล้มบางใบไม่แจ้งทันที จึงต้องเห็นที่นี่) */
+/** ผลของรายงานหนึ่งใบในรอบหนึ่งของวัน · `error` มี = ล้ม */
+export type RoundResult = { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string };
+
+/** สรุปรายวันของ Site ที่มีแต่ผลรายรอบ (SARA) — ผลของรอบนี้ + ใบที่ล้มในรอบก่อนหน้าของวันเดียวกัน (ล้มบางใบไม่แจ้งทันที จึงต้องเห็นที่นี่)
+ * กุญแจ = วัน + ใบที่ล้มของรอบนี้: ผลเดิมไม่ส่งซ้ำ · retry ที่เปลี่ยนผล หรือครั้งก่อนส่งไม่สำเร็จ = ส่ง */
 export function roundSummaryMessage(input: {
   readonly site: SiteId;
   readonly round: string;
   readonly at: string;
   readonly durationMs?: number;
-  readonly results: readonly { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string }[];
+  readonly results: readonly RoundResult[];
 }): DiscordMessage {
   const label = SITE_LABEL[input.site];
   const mine = input.results.filter((r) => r.round === input.round);
@@ -501,7 +505,7 @@ export function roundSummaryMessage(input: {
     [`**${label}** · ${taken.length} of ${plural(mine.length, 'report')} taken`, ...taken.map((r) => `• ${r.report}: ${r.rows === 0 ? 'empty' : plural(r.rows ?? 0, 'row')}`)].join('\n'),
     ...(failed.length > 0 ? [failuresBlock(failed.map((r) => ({ label: `${r.report} (round ${r.round})`, reason: firstLine(loginFailureDetail(r.error!) ?? r.error!) })))] : []),
   ].join(SECTION_BREAK);
-  return { keys: [`summary@${input.site}@${input.at}`], content, accentColor: nowFailing ? DISCORD_COLOR.problem : DISCORD_COLOR.ok };
+  return { keys: [`summary@${input.site}@${input.at.slice(0, 10)}${mine.filter((r) => r.error !== undefined).map((r) => `@${r.report}`).sort().join('')}`], content, accentColor: nowFailing ? DISCORD_COLOR.problem : DISCORD_COLOR.ok };
 }
 
 // ── ticket 05 ของ exporter-upload-to-uploader: ข้อความ Discord ของขาอัปโหลด ──
