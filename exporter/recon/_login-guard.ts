@@ -5,10 +5,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PROJECT_ROOT } from '../src/sites/foodstory/config.ts';
 
-const STAMP = path.join(PROJECT_ROOT, '.auth', 'foodstory-last-recon-login.txt');
 const MIN_GAP_MS = 15 * 60_000;
 
-export function assertLoginAllowed(): void {
+/** `site` แยก stamp ต่อเว็บ — ค่าเริ่มต้นคือ FoodStory ตามสคริปต์เดิม */
+export function assertLoginAllowed(site = 'foodstory'): void {
+  const STAMP = path.join(PROJECT_ROOT, '.auth', `${site}-last-recon-login.txt`);
   if (process.env.FORCE_LOGIN !== '1' && existsSync(STAMP)) {
     const last = Number(readFileSync(STAMP, 'utf8'));
     const waitMs = last + MIN_GAP_MS - Date.now();
