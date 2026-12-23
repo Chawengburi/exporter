@@ -40,6 +40,8 @@ export type SaraNotices = {
   readonly blockedRequests: readonly string[];
   /** เว็บไม่ให้งานของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ */
   readonly shortened: ShortenedRange | null;
+  /** id ของรายงานที่ได้ไฟล์แต่ยังไม่ยืนยันหัวตาราง */
+  readonly unconfirmedHeaders: readonly string[];
 };
 /** สิ่งที่เทสต์สลับได้: เวลา เว็บปลายทาง คลัง และบัญชี */
 export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeoutMs'>> & {
@@ -131,21 +133,23 @@ const okOutcome = (report: string, requested: DateRange, { entry, range }: Fetch
 });
 
 /** ทำทุกงานใน login เดียว · login ไม่ผ่านหรือเข้าเว็บไม่ได้ = ทุกใบล้มด้วยเหตุผลเดียว · ใบหนึ่งล้มไม่หยุดใบอื่น · ไม่ลองซ้ำที่นี่ (รอบมี :30, การสั่งเองคนสั่งใหม่ได้) */
-async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: Credentials, redact: Redactor, now: () => Date): Promise<{ outcomes: ReportOutcome[]; blockedRequests: string[] }> {
+async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: Credentials, redact: Redactor, now: () => Date): Promise<{ outcomes: ReportOutcome[]; blockedRequests: string[]; unconfirmedHeaders: string[]; fileWarnings: string[] }> {
   // บรรทัดแรกเท่านั้น — call log ของ Playwright แนบ HTML ของหน้ามาได้ ซึ่งมีชื่อพนักงาน
   const reason = (err: unknown): string => reasonLine(redactError(err, redact));
   const allFailed = (error: string, attempts: number) => work.items.map((i): ReportOutcome => ({ report: i.recordId, status: 'failed', error, attempts }));
   if (work.round !== undefined && preflightEnabled()) {
     const probe = await checkReachable({ name: 'SARA', url: `${cfg.baseUrl}/` });
-    if (!probe.ok) return { outcomes: allFailed(loginFailureReason(redact(probe.detail)), 0), blockedRequests: [] };
+    if (!probe.ok) return { outcomes: allFailed(loginFailureReason(redact(probe.detail)), 0), blockedRequests: [], unconfirmedHeaders: [], fileWarnings: [] };
   }
   let session: Session;
   try {
     session = await openSession(cfg, opts);
   } catch (err) {
-    return { outcomes: allFailed(reason(err), 1), blockedRequests: [] }; // เบราว์เซอร์เปิดไม่ได้ ยังไม่ได้ login — การรันซ้ำลองใหม่ได้
+    return { outcomes: allFailed(reason(err), 1), blockedRequests: [], unconfirmedHeaders: [], fileWarnings: [] }; // เบราว์เซอร์เปิดไม่ได้ ยังไม่ได้ login — การรันซ้ำลองใหม่ได้
   }
   const outcomes: ReportOutcome[] = [];
+  const unconfirmedHeaders: string[] = [];
+  const fileWarnings: string[] = [];
   try {
     try {
       await login(session, cfg, creds);
@@ -156,12 +160,14 @@ async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: 
     for (const { report, recordId, range } of outcomes.length > 0 ? [] : work.items) {
       try {
         const fetched = await report.fetch({ session, cfg, range, outDir: work.outDir, now, ...(work.round !== undefined ? { round: work.round } : {}) });
+        if (fetched.entry?.headerUnconfirmed === true) unconfirmedHeaders.push(report.id);
+        if (fetched.warning !== undefined) fileWarnings.push(`${report.id}: ${fetched.warning}`);
         outcomes.push(okOutcome(recordId, range, fetched));
       } catch (err) {
         outcomes.push({ report: recordId, status: 'failed', error: reason(err), attempts: 1 });
       }
     }
-    return { outcomes, blockedRequests: session.guard.unexpected().map(redact) };
+    return { outcomes, blockedRequests: session.guard.unexpected().map(redact), unconfirmedHeaders, fileWarnings };
   } finally {
     await session.close().catch(() => undefined);
   }
@@ -215,7 +221,7 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
     return 1;
   }
 
-  const { outcomes, blockedRequests } = await runWork(work, opts, cfg, creds, redact, now);
+  const { outcomes, blockedRequests, unconfirmedHeaders, fileWarnings } = await runWork(work, opts, cfg, creds, redact, now);
   // ใบที่ขอย้อนไกลสุดแทนทุกใบของการรัน
   const shortened = outcomes
     .flatMap((o) => (o.status === 'ok' && o.requestedRange !== undefined ? [{ askedFrom: o.requestedRange.from, from: o.range.from }] : []))
@@ -223,12 +229,14 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
   const warnings = [
     ...blockedRequests.map((r) => `blocked a request that SARA does not normally make: ${r}`),
     ...(shortened === null ? [] : [`asked for requests from ${shortened.askedFrom}, the site only gives them from ${shortened.from} — older ones are not in these files`]),
+    ...unconfirmedHeaders.map((id) => `${id}: the columns of this file have never been checked against a real file — confirm them before using it`),
+    ...fileWarnings,
   ];
   await recordRun(work.outDir, {
     site: 'sara', kind: work.kind, dataThrough: formatISO(work.range.to), startedAt, finishedAt: now(), outcomes, warnings,
     ...(work.kind === 'daily' && outcomes.some((o) => o.status === 'ok' && o.files.length > 0) ? { latest: latestPointer(cfg.dataDir, 'sara', 'daily') } : {}),
   });
   print(opts.json, work, outcomes, warnings);
-  if (blockedRequests.length > 0 || shortened !== null) opts.onNotices?.({ blockedRequests, shortened });
+  if (blockedRequests.length > 0 || shortened !== null || unconfirmedHeaders.length > 0) opts.onNotices?.({ blockedRequests, shortened, unconfirmedHeaders });
   return exitCodeFor(outcomes);
 }

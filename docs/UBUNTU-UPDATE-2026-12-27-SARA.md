@@ -65,7 +65,7 @@ ls -l ~/chawengburi-exporter/exporter/data/sara/daily/2026-12/$(TZ=Asia/Bangkok 
 | 12 | | |
 | 16 | | |
 | 20 | | |
-| 23 | | ต้องได้ 7 ใบ (List of Requests + ตารางสรุป 6) มีสรุป SARA ใน Discord และจบก่อนเที่ยงคืน |
+| 23 | | ต้องได้ List of Requests + ตารางสรุป 6 ใบ (Checklist และ SLA ขึ้นว่า "ว่าง" หลังอัปเดตใบ 08) มีสรุป SARA ใน Discord และจบก่อนเที่ยงคืน |
 
 วัด RAM ตอนทุก Site รันพร้อมกัน: รันคำสั่งนี้ก่อนต้นรอบราวหนึ่งนาที (ใช้เวลา 5 นาที) แล้วจดเลข · ก่อนเปิด SARA เหลือราว 20 GiB
 

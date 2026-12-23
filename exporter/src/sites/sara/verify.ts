@@ -1,4 +1,4 @@
-import { parseCsv } from '../../core/csv.ts';
+import { CsvError, parseCsv } from '../../core/csv.ts';
 import type { DateRange } from '../../core/order.ts';
 import { readWorkbook } from '../../core/xlsx.ts';
 import { dayOfSaraTimestamp, isoRange, type IsoRange } from './dates.ts';
@@ -43,6 +43,17 @@ export function verifyListOfRequests(text: string, expected: { readonly range: D
   if (rows.length !== expected.pageTotal) throw new SaraFileError(`the file has ${rows.length} rows, the page shows ${expected.pageTotal}`);
   days.sort();
   return { rows: rows.length, actualRange: days.length === 0 ? null : { from: days[0]!, to: days.at(-1)! } };
+}
+
+/** นับแถวของ CSV ที่ยังไม่ยืนยันหัวตาราง — รูปแบบจริงยังไม่เคยเห็น จึงไม่ทิ้งไฟล์: นับไม่ตรงหรืออ่านไม่ได้ = คำเตือน */
+export function countUnconfirmedRows(text: string, expected: number): { readonly rows: number; readonly warning?: string } {
+  try {
+    const rows = Math.max(0, parseCsv(text).length - 1); // แถวแรก = หัวตาราง
+    return rows === expected ? { rows } : { rows, warning: `the file has ${rows} rows, the page has ${expected} — the file is kept, check it` };
+  } catch (err) {
+    if (!(err instanceof CsvError)) throw err;
+    return { rows: expected, warning: `the file cannot be read as a table, so the row count is the page's (${expected}) — the file is kept, check it` };
+  }
 }
 
 /** ตารางสรุป: เป็นใบที่ขอ (ชื่อไฟล์และหัวตาราง) และผลรวมเท่ากับ `expected` · ข้อความไม่แสดงค่าในไฟล์ (คอลัมน์แรกมีชื่อพนักงาน) */

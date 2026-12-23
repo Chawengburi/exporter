@@ -42,6 +42,8 @@ export type RawFileEntry = {
   readonly source: string;
   /** ชื่อไฟล์ที่ Site เสนอตอนดาวน์โหลด (หลักฐานที่มา — Site อาจใช้ชื่อเดียวกันข้ามรายงาน) */
   readonly sourceName?: string;
+  /** ยังไม่เคยเห็นไฟล์จริงของรายงานนี้มาก่อน จึงไม่ได้ตรวจหัวตาราง — คนอ่านต้องดูหัวตารางเองก่อนใช้ · ไม่มี = ตรวจตามปกติ */
+  readonly headerUnconfirmed?: true;
   /** คอลัมน์ที่ใช้กรองวันที่ และคำอธิบายแกนวันที่ของตัวกรอง */
   readonly filterColumn: string;
   readonly filterNote: string;

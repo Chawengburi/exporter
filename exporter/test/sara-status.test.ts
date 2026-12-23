@@ -172,6 +172,29 @@ test('Discord: ล้มทุกใบแจ้งชื่อ SARA หนึ�
   assert.deepEqual(contents(await notify(store, '2026-12-23T16:02', '16')), []);
 });
 
+test('Discord: List of Requests ล้มใบเดียวแจ้งทันที หนึ่งครั้งต่อรอบต่อวัน · รอบ 23 อยู่ในสรุปแล้ว ไม่แจ้งซ้ำ', async (t) => {
+  const store = await newStore();
+  const mainFailed = (id: string) => (id.startsWith(ID) ? failed(id) : ok(id));
+  const { state, send } = await fakeDiscord(t, store);
+  await ran(store, '2026-12-23T12:01', '12', mainFailed);
+  await send('2026-12-23T12:02', '12');
+  await send('2026-12-23T12:32', '12');
+  assert.equal(state.sent.length, 1);
+  assert.match(state.sent[0]!, /SARA round 12:00: list-of-requests failed/);
+  assert.match(state.sent[0]!, /ReportPageError/);
+
+  await ran(store, '2026-12-23T16:01', '16', failed);
+  await send('2026-12-23T16:02', '16');
+  await ran(store, '2026-12-23T16:31', '16', mainFailed); // ลองซ้ำแล้วใบอื่นผ่าน — รอบเดิมแจ้งไปแล้ว
+  await send('2026-12-23T16:32', '16');
+  assert.equal(state.sent.length, 2);
+  assert.match(state.sent[1]!, /round 16:00 failed/);
+
+  await ran(store, '2026-12-23T23:01', '23', mainFailed);
+  const night = contents(await notify(store, '2026-12-23T23:02', '23'));
+  assert.deepEqual(night.map((m) => m.keys[0]!.split('@')[0]), ['summary']);
+});
+
 test('Discord: สรุปของ SARA ส่งที่รอบ 23 เท่านั้น มีใบที่ล้ม และไม่มี Site อื่น', async () => {
   const store = await newStore();
   await ran(store, '2026-12-23T23:01', '23', (id) => (id.startsWith('sla') ? failed(id) : ok(id)));

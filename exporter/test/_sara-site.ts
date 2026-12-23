@@ -14,7 +14,9 @@ export const SARA_HEADER = [
 ];
 export const FAKE_STAFF = 'Somchai Testname';
 
-export type FakeRequest = { readonly id: number; /** เวลาไทย `YYYY-MM-DDTHH:MM` */ readonly created: string; readonly family?: string; readonly open?: true; readonly workFamily?: string };
+export type FakeRequest = { readonly id: number; /** เวลาไทย `YYYY-MM-DDTHH:MM` */ readonly created: string; readonly family?: string; readonly open?: true; readonly workFamily?: string; /** งานที่มีเวลา SLA */ readonly sla?: true };
+/** ผลตรวจที่ไม่ผ่านของ checklist · `closed` = เวลาไทยที่ปิดใบ, ไม่ใส่ = ยังไม่ปิด (หน้าเว็บไม่แสดง) */
+export type FakeDefect = { readonly closed?: string };
 export type SaraSiteOptions = {
   readonly requests: readonly FakeRequest[];
   /** ปีเดียวที่ช่องวันที่รับ */
@@ -39,13 +41,23 @@ export type SaraSiteOptions = {
   readonly noWorkFamilyField?: boolean;
   /** หน้าไม่มีการ์ดยอดรวมเลย */
   readonly noCards?: boolean;
+  /** ไม่ใส่ = ที่พักยังไม่ตั้ง checklist เลย (เหมือนเว็บจริง 2026-12-23) */
+  readonly defects?: readonly FakeDefect[];
+  /** API ของ checklist ตอบว่าไม่สำเร็จ — หน้าเว็บจริงกลืน error แล้วแสดงว่าว่าง */
+  readonly checklistFails?: 'tasks' | 'defects';
+  /** มี checklist แต่รายการ task ตอบสำเร็จเป็นชุดว่าง */
+  readonly noChecklistTasks?: boolean;
+  /** รายการคำขอไม่มีช่อง `sla` แล้ว */
+  readonly noSlaField?: boolean;
+  /** หน้า SLA/Checklist แสดงว่าไม่มีแถวเสมอ */
+  readonly neverShowsRows?: boolean;
   readonly summaryFault?: 'missing-row' | 'other-header' | 'switch-stuck';
 };
 
 /** ทำงานในหน้าเว็บจำลอง — ส่งเป็นข้อความ จึงห้ามอ้างตัวแปรข้างนอก */
-function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean; cardOffset: number; noCards: boolean; header: string[]; staff: string; summaryFault: string | null }): void {
+function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean; cardOffset: number; noCards: boolean; neverShowsRows: boolean; header: string[]; staff: string; summaryFault: string | null }): void {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  type Row = { a_id: string; a_date: string; af_name: string; a_closed: string; wf_name: string | null };
+  type Row = { a_id: string; a_date: string; af_name: string; a_closed: string; wf_name: string | null; sla?: string };
   const state = { rows: [] as Row[], from: cfg.firstDate, to: '' };
   const p2 = (n: number) => String(n).padStart(2, '0');
   const local = (r: Row) => new Date(Number(r.a_date) * 1000); // เขตเวลาของเบราว์เซอร์ เหมือนเว็บจริง
@@ -99,6 +111,7 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
     a.download = `${table.file}.xlsx`;
     a.click();
   };
+  let renderList: (() => void) | null = null;
   let pendingFocus: HTMLInputElement | null = null;
   const summary = (heading: string) => `<div><div><div class="heading">${heading}</div></div><div class="table-export" title="Export to Excel">x</div></div>`;
   const bind = (sel: string, key: 'from' | 'to') => {
@@ -108,7 +121,7 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
       const m = /^(\d{2})-([A-Z][a-z]{2})-(\d{2})$/.exec(el.value);
       const next = m === null ? '' : `20${m[3]}-${p2(MONTHS.indexOf(m[2]!) + 1)}-${m[1]}`;
       const ok = next >= cfg.firstDate && next <= `${cfg.year}-12-31` && (key === 'from' || next >= state.from);
-      if (ok) { state[key] = next; render(); }
+      if (ok) { state[key] = next; if (renderList === null) render(); else renderList(); }
     });
     el.addEventListener('blur', () => { el.value = show(state[key]); }); // ค่าที่ไม่รับหายไปเงียบ ๆ
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') el.value = show(state[key]); });
@@ -116,6 +129,32 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
     const takeFocusBack = () => { if (pendingFocus === el) { pendingFocus = null; el.focus(); } };
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pendingFocus = el; setTimeout(takeFocusBack, 30); } });
     el.addEventListener('focus', () => { const back = pendingFocus; if (back !== null && back !== el) queueMicrotask(() => { pendingFocus = null; back.focus(); }); });
+  };
+  /** หน้า SLA และ Checklist: ตารางเดียวแบ่งหน้าละ 20 แถว · ช่วงว่างกด export แล้วไม่มีไฟล์ */
+  const openList = async (kind: 'sla' | 'checklist') => {
+    root.innerHTML = '<input class="DateInput_dateInput__x"><input class="DateInput_dateInput__x"><button title="Export to Excel">x</button><div id="cards"></div><div>Page</div><div>of</div><div id="pages">0</div>';
+    let rows: Row[] = [];
+    const shown = () => (cfg.neverShowsRows ? [] : rows.filter((r) => iso(local(r)) >= state.from && (state.to === '' || iso(local(r)) <= state.to)));
+    renderList = () => { (root.querySelector('#pages') as HTMLElement).textContent = String(Math.ceil(shown().length / 20)); };
+    bind('input:nth-of-type(1)', 'from');
+    bind('input:nth-of-type(2)', 'to');
+    (root.querySelector('button') as HTMLElement).onclick = () => {
+      const kept = cfg.dropLastRow ? shown().slice(0, -1) : shown();
+      if (shown().length === 0) return;
+      const header = kind === 'sla' ? 'Owner Name,Request Family,Location,Title,On Time,Overdue Time,Date,Closed On,Execution Time' : 'Location,Task,Result,Date,User,Comment,Pictures,Follow Up';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([`\uFEFF${[header, ...kept.map(() => `${cfg.staff},"two\nlines",x`)].join('\n')}`], { type: 'text/csv' }));
+      a.download = kind === 'sla' ? 'SARA_EXPORT_REPORT.csv' : 'SARA_LIST_OF_DEFECTS.csv';
+      a.click();
+    };
+    const get = async (url: string) => { const j = await (await fetch(url)).json(); return j.success ? j.data : []; };
+    if (kind === 'sla') {
+      rows = (await get('/index.php/api/v2/dashboard/reportrequests')).requests.filter((r: Row) => r.a_closed !== 'active' && r.sla === '30');
+    } else {
+      const [, tasks] = await Promise.all([get('/index.php/api/v2/checklists'), get('/index.php/checklist/tasks?bypass_af_check=1')]);
+      if (tasks.length > 0) rows = (await get('/index.php/faultytasks/509')).filter((d: { a_status: string }) => d.a_status === '4').map((d: { a_closed: string }) => ({ a_date: d.a_closed }));
+    }
+    renderList();
   };
   const open = async () => {
     root.innerHTML = '<div id="cards"></div><input class="DateInput_dateInput__x"><input class="DateInput_dateInput__x"><button title="Export to Excel">x</button><select><option>All</option><option>Work Families</option></select>'
@@ -133,8 +172,11 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
     state.rows = (await res.json()).data.requests;
     render();
   };
-  root.innerHTML = '<div role="button">Management Report <p>Overview of requests: top locations</p></div>';
-  (root.firstElementChild as HTMLElement).onclick = open;
+  root.innerHTML = '<div role="button">Management Report <p>Overview of requests: top locations</p></div><div role="button">Checklist/Inspection Report <p>Results of checklist inspections</p></div><div role="button">SLA Report <p>Service level performance: on-time</p></div>';
+  const [management, checklist, sla] = root.children as unknown as HTMLElement[];
+  management!.onclick = open;
+  checklist!.onclick = () => void openList('checklist');
+  sla!.onclick = () => void openList('sla');
   void fetch(`/index.php/logging?who=${encodeURIComponent(cfg.staff)}`, { method: 'POST', body: cfg.staff }).catch(() => undefined);
   void fetch('/index.php/api/v2/sections/12345678', { method: 'DELETE' }).catch(() => undefined);
   try { new WebSocket(`ws://${location.host}/socket`); } catch { /* บล็อกแล้ว */ }
@@ -160,7 +202,7 @@ export type SaraSite = { readonly url: string; readonly hits: string[]; close():
 export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
   const hits: string[] = [];
   let files = 0;
-  const cfg = { year: opts.year ?? 2026, firstDate: opts.firstDate ?? `${opts.year ?? 2026}-01-01`, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, noCards: opts.noCards === true, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
+  const cfg = { year: opts.year ?? 2026, firstDate: opts.firstDate ?? `${opts.year ?? 2026}-01-01`, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, noCards: opts.noCards === true, neverShowsRows: opts.neverShowsRows === true, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://x');
     hits.push(`${req.method} ${pathname}`);
@@ -181,8 +223,14 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
         : send(200, 'application/json', '{"result_code":100,"role":2}', { 'set-cookie': 'session=ok; Path=/' });
     }
     if (pathname === '/index.php/api/v2/dashboard/reportrequests') {
-      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', a_closed: r.open === true ? 'active' : '1', ...(opts.noWorkFamilyField === true ? {} : { wf_name: r.workFamily ?? null }), u_name: FAKE_STAFF }));
+      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', a_closed: r.open === true ? 'active' : '1', a_status: r.open === true ? '2' : '4', af_type: 'Request', pr_id: r.sla === true ? '7' : null, ...(opts.noSlaField === true ? {} : { sla: r.sla === true ? '30' : '0' }), ...(opts.noWorkFamilyField === true ? {} : { wf_name: r.workFamily ?? null }), u_name: FAKE_STAFF }));
       return void setTimeout(() => send(200, 'application/json', JSON.stringify({ success: true, data: { requests } })), opts.dataDelayMs ?? 400);
+    }
+    const list = (data: readonly unknown[], fails = false) => send(200, 'application/json', JSON.stringify(fails ? { success: false } : { success: true, data }));
+    if (pathname === '/index.php/api/v2/checklists') return list(opts.defects === undefined ? [] : [{ cl_id: '5', cl_name: 'Room check' }]);
+    if (pathname === '/index.php/checklist/tasks') return list(opts.defects === undefined || opts.noChecklistTasks === true ? [] : [{ task_id: '11', task_type: 'yes_no' }], opts.checklistFails === 'tasks');
+    if (pathname === '/index.php/faultytasks/509') {
+      return void setTimeout(() => list((opts.defects ?? []).map((d) => ({ task_id: '11', a_status: d.closed === undefined ? '2' : '4', a_closed: d.closed === undefined ? 'active' : String(Date.parse(`${d.closed}:00+07:00`) / 1000), u_name: FAKE_STAFF })), opts.checklistFails === 'defects'), opts.dataDelayMs ?? 400);
     }
     if (/^\/app\/login\/?$/.test(pathname)) {
       return send(200, 'text/html', `${SNEAKY}<form id="login-form"><input type="email"><input type="password"><button type="submit">LOGIN</button></form>${opts.captcha === true ? '<div class="g-recaptcha"></div>' : ''}

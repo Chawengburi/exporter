@@ -55,16 +55,16 @@ test('ช่วงของตารางสรุป = 1 ม.ค. ถึงว
   assert.deepEqual(at('2027-01-05T23:00:00+07:00'), ['2027-01-01', '2027-01-05']);
 });
 
-test('รอบ 23 ได้ครบ 7 ใบ ไฟล์เข้าคลังพร้อม manifest · รอบ 20 ได้แค่ List of Requests', { timeout: 90_000 }, async (t) => {
+test('รอบ 23 ได้ตารางสรุปครบ 6 ใบ ไฟล์เข้าคลังพร้อม manifest · รอบ 20 ไม่มีตารางสรุป', { timeout: 90_000 }, async (t) => {
   assert.deepEqual(SUMMARY_TABLES.map((s) => s.id), SUMMARY_IDS);
   const store = await newStore();
   const evening = await run(t, store, '2026-12-23T20:00:05+07:00', { round: '20' });
-  assert.deepEqual(Object.keys(evening.reports), ['list-of-requests@round-20'], evening.out);
+  assert.deepEqual(Object.keys(evening.reports), ['list-of-requests@round-20', 'checklist@round-20', 'sla@round-20'], evening.out);
 
   const night = await run(t, store, '2026-12-23T23:00:05+07:00', { round: '23' });
   assert.equal(night.code, 0, night.out);
   const rows = Object.fromEntries(Object.entries(night.reports).filter(([id]) => id.endsWith('@round-23')).map(([id, o]) => [id.split('@')[0], o.status === 'ok' ? o.rows : o.error]));
-  assert.deepEqual(rows, { 'list-of-requests': 3, 'request-families': 2, requestors: 1, owners: 1, locations: 1, 'request-titles': 3, 'work-families': 1 });
+  assert.deepEqual(rows, { 'list-of-requests': 3, checklist: 0, sla: 0, 'request-families': 2, requestors: 1, owners: 1, locations: 1, 'request-titles': 3, 'work-families': 1 });
   const entry = night.manifest.find((e) => e.report === 'owners')!;
   assert.deepEqual(
     [entry.file, entry.family, entry.neverUpload, entry.range, entry.actualRange, entry.sourceName, entry.rows],

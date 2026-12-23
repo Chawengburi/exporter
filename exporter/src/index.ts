@@ -63,7 +63,7 @@ program
       `                      foodstory: ${foodstoryReportIds().join(' | ')} | salebychannel | reservation-report | ${FOODSTORY_ALL_REPORTS}\n` +
       `                      ${ALL_REPORTS} for hoteltime: --daily runs every report, other modes skip the daily-only reports (ADR-0003)\n` +
       `                      ${FOODSTORY_ALL_REPORTS} for foodstory: every report above (reservation-report runs last)\n` +
-      '                      sara: list-of-requests | request-families | requestors | owners | locations | request-titles | work-families | all — needs --from and --to (created date), or all with --round; the files are never sent to the uploader',
+      '                      sara: list-of-requests | checklist | sla | request-families | requestors | owners | locations | request-titles | work-families | all — needs --from and --to (created date; checklist: closed date), or all with --round; the files are never sent to the uploader',
   )
   .option('--from <DD/MM/YYYY>', 'start date (default 01/01/2024) — cannot be combined with --last-days')
   .option('--to <DD/MM/YYYY>', 'end date (default today) — cannot be combined with --last-days')
@@ -76,7 +76,7 @@ program
   )
   .option(
     '--round <HH>',
-    'one extraction round (ADR-0014/0017) — 04, 08, 12, 16, 20 or 23 (Thai time) — sara: list-of-requests for the last 7 days; round 23 from 1 January or 60 days back, plus the six summary tables of this year · hoteltime, foodstory: snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
+    'one extraction round (ADR-0014/0017) — 04, 08, 12, 16, 20 or 23 (Thai time) — sara: list-of-requests, checklist and sla for the last 7 days; round 23 from 1 January or 60 days back, plus the six summary tables of this year · hoteltime, foodstory: snapshot set + today\'s per-day reports + (08/12) a re-take of yesterday + capped catch-up · needs --report all · a round outside its time window does nothing',
   )
   .option(
     '--date <YYYY-MM-DD>',

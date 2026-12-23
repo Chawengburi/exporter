@@ -440,6 +440,8 @@ export function discordMessages(report: StatusReport, opts: { readonly summary: 
   return [...appendFileGroups(first, groups, summaryKey, `### Exported files (continued)\n${subtext(at, undefined)}`), ...rest];
 }
 
+const roundFailedKey = (site: SiteId, round: string, day: string): string => `round-failed@${site}@${round}@${day}`;
+
 /**
  * Alert of an extraction round (ADR-0014/0017): sent only when **every** report of the round failed (login, password changed, browser broken) — a partly failed round is not an
  * alert (the earlier snapshots of the day are still the latest good state). null when the round is not wholly failed.
@@ -467,7 +469,16 @@ export function wholeRoundFailedAlert(input: {
     `• ${reason}`,
     `• ${names}${more}`,
   ].join('\n');
-  return { keys: [`round-failed@${site}@${input.round}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
+  return { keys: [roundFailedKey(site, input.round, input.day)], content, accentColor: DISCORD_COLOR.problem };
+}
+
+/** รายงานหลักของ Site ล้มแต่ใบอื่นของรอบผ่าน (exporter-sara ใบ 08) — ใช้กุญแจเดียวกับ {@link wholeRoundFailedAlert} รอบหนึ่งจึงแจ้งเรื่องล้มครั้งเดียว */
+export function mainReportFailedAlert(input: { readonly site: SiteId; readonly round: string; readonly at: string; readonly report: string; readonly error: string }): DiscordMessage {
+  return {
+    keys: [roundFailedKey(input.site, input.round, input.at.slice(0, 10))],
+    content: `### ${SITE_LABEL[input.site]} round ${input.round}:00: ${input.report} failed\n${subtext(input.at, undefined, ['other reports of this round were taken'])}\n• ${firstLine(input.error)}`,
+    accentColor: DISCORD_COLOR.problem,
+  };
 }
 
 /** คำขอที่ตัวกันบล็อกไว้ (exporter-sara ใบ 06) — หนึ่งครั้งต่อวันต่อ path · `requests` = `METHOD path` ที่ปิดเลข/อีเมล/ชื่อแล้ว */
@@ -492,6 +503,18 @@ export function shortenedRangeMessage(input: { readonly site: SiteId; readonly a
   return {
     keys: [`${YEARLY_KEY}short-range@${input.site}@${input.at.slice(0, 4)}`],
     content: `### ${label} no longer gives requests of last year\n${subtext(input.at, undefined, ['sent once a year'])}\n• Asked from ${input.askedFrom}, got from ${input.from}. The files are complete from that day; changes to older requests are no longer collected.`,
+    accentColor: DISCORD_COLOR.action,
+  };
+}
+
+/** กุญแจของเรื่องที่แจ้งครั้งเดียวตลอดไป — ไม่ถูกตัดออกจากบันทึก */
+const ONCE_KEY = 'once@';
+
+/** ไฟล์แรกของรายงานที่ยังไม่ยืนยันหัวตาราง (exporter-sara ใบ 08) — หนึ่งข้อความต่อรายงาน */
+export function unconfirmedHeaderMessage(input: { readonly site: SiteId; readonly at: string; readonly report: string }): DiscordMessage {
+  return {
+    keys: [`${ONCE_KEY}header@${input.site}@${input.report}`],
+    content: `### ${SITE_LABEL[input.site]}: first data in ${input.report}\n${subtext(input.at, undefined, ['sent once for this report'])}\n• The file is stored, but its columns have never been checked against a real file. Tell the administrator to confirm them.`,
     accentColor: DISCORD_COLOR.action,
   };
 }
@@ -791,7 +814,8 @@ export async function readNotifyLog(dataDir: string): Promise<NotifyLog> {
  */
 export async function writeNotifyLog(dataDir: string, update: { readonly sent: Readonly<Record<string, string>>; readonly failure?: NotifyLog['failures'][number] }, now: Date): Promise<void> {
   const current = await readNotifyLog(dataDir);
-  const cutoff = (key: string) => now.getTime() - (key.startsWith(YEARLY_KEY) ? KEEP_YEARLY_DAYS : KEEP_DAYS) * 86_400_000;
+  const keepDays = (key: string) => (key.startsWith(ONCE_KEY) ? Infinity : key.startsWith(YEARLY_KEY) ? KEEP_YEARLY_DAYS : KEEP_DAYS);
+  const cutoff = (key: string) => now.getTime() - keepDays(key) * 86_400_000;
   const kept: NotifyLog = {
     version: 1,
     sent: Object.fromEntries(Object.entries({ ...current.sent, ...update.sent }).filter(([key, at]) => Date.parse(at) >= cutoff(key))),

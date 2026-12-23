@@ -6,7 +6,9 @@ import {
   postDiscord,
   readNotifyLog,
   roundSummaryMessage,
+  mainReportFailedAlert,
   shortenedRangeMessage,
+  unconfirmedHeaderMessage,
   type ShortenedRange,
   wholeRoundFailedAlert,
   uploadDiscordMessages,
@@ -23,6 +25,7 @@ import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
 import { defaultEnvFile, statusSetup } from './status-setup.ts';
 import type { UploadRunResult } from './core/uploader.ts';
+import { LIST_OF_REQUESTS } from './sites/sara/reports/list-of-requests.ts';
 
 /**
  * แจ้งผลผ่าน Discord (ใบ 08) — ประกอบ status (ใบ 07) + ข้อความ (core/discord.ts) + บันทึกว่าส่งอะไรไปแล้ว (`data/_notify/discord.json`)
@@ -206,7 +209,7 @@ const SARA_SUMMARY_ROUND = '23';
 const unsent = (messages: readonly DiscordMessage[], alreadySent: ReadonlySet<string>): DiscordMessage[] => messages.filter((m) => !m.keys.every((k) => alreadySent.has(k)));
 
 /**
- * แจ้งผลหลังการรันของ SARA (exporter-sara ใบ 06): ล้มทุกใบ = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path (รวมการสั่งระบุช่วงเอง) ·
+ * แจ้งผลหลังการรันของ SARA (exporter-sara ใบ 06): ล้มทุกใบ หรือ List of Requests (รายงานหลัก) ล้ม = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path (รวมการสั่งระบุช่วงเอง) ·
  * สรุปที่รอบ 23 เท่านั้น · ตัดสินจากผลใน `_run.json` ไม่ใช่จากว่าการรันนี้มีงานไหม — ข้อความที่ส่งไม่สำเร็จครั้งก่อนจึงได้ส่งในการรันซ้ำ
  */
 export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
@@ -215,6 +218,8 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
   readonly blockedRequests: readonly string[];
   /** เว็บให้งานเริ่มช้ากว่าที่ขอ (ใบ 09) — แจ้งครั้งเดียวต่อปี เฉพาะเมื่อไม่ได้งานของปีก่อนเลย (สั่งย้อนไกลกว่าที่เว็บมีไม่นับ) */
   readonly shortened?: ShortenedRange | null;
+  /** id ของรายงานที่ได้ไฟล์แต่ยังไม่ยืนยันหัวตาราง (ใบ 08) — แจ้งครั้งเดียวต่อรายงาน */
+  readonly unconfirmedHeaders?: readonly string[];
   /** เวลาเริ่มรัน — ใช้หาวันของรอบ (รอบ 23 อาจจบหลังเที่ยงคืน) */
   readonly startedAt: Date;
   readonly durationMs?: number;
@@ -224,6 +229,7 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
     const notices = [
       ...blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent }),
       ...(opts.shortened == null || opts.shortened.from < `${at.slice(0, 4)}-01-01` ? [] : unsent([shortenedRangeMessage({ site: 'sara', at, ...opts.shortened })], alreadySent)),
+      ...unsent((opts.unconfirmedHeaders ?? []).map((report) => unconfirmedHeaderMessage({ site: 'sara', at, report })), alreadySent),
     ];
     if (round === undefined || !isRoundHour(round)) return notices; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
     const results = await roundResultsOfToday(dataDir, 'sara', now);
@@ -231,7 +237,10 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
     const summary = round === SARA_SUMMARY_ROUND && mine.some((r) => r.error === undefined)
       ? unsent([roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })], alreadySent)
       : [];
-    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...notices, ...summary];
+    // รอบ 23 ที่มีใบผ่าน สรุปบอกใบที่ล้มอยู่แล้ว
+    const main = round === SARA_SUMMARY_ROUND || mine.every((r) => r.error !== undefined) ? undefined : mine.find((r) => r.report === LIST_OF_REQUESTS.id);
+    const mainFailed = main?.error === undefined ? [] : unsent([mainReportFailedAlert({ site: 'sara', round, at, report: main.report, error: main.error })], alreadySent);
+    return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...mainFailed, ...notices, ...summary];
   });
 
 /**
