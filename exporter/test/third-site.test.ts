@@ -101,8 +101,6 @@ test('upload --folder ของคลัง SARA ถูกปฏิเสธก�
 test('คำสั่งของ sara ที่ยังไม่ทำ ปฏิเสธชัดเจน ไม่ตกไปเส้นทางของ HotelTime', () => {
   for (const [args, code] of [
     [['login', '--site', 'sara'], 1],
-    [['export', '--site', 'sara', '--report', 'all', '--round', '12'], 1],
-    [['export', '--site', 'sara', '--report', 'all', '--daily'], 1],
     [['sweep', '--site', 'sara'], 1],
     [['reports', '--site', 'sara'], 1],
     [['upload', '--site', 'sara'], 2],
@@ -111,5 +109,11 @@ test('คำสั่งของ sara ที่ยังไม่ทำ ปฏ�
     assert.equal(r.code, code, args.join(' '));
     assert.match(r.out, new RegExp(`SARA: \`exporter ${args[0]}\` is not available yet`), args.join(' '));
     assert.doesNotMatch(r.out, /HOTELTIME_|HotelTime/, args.join(' '));
+  }
+  // export แบบระบุช่วงทำได้แล้ว (ใบ 03) — โหมดอื่นปฏิเสธก่อน login (รายละเอียดใน sara-export.test.ts)
+  for (const flags of [['--round', '12'], ['--daily']]) {
+    const r = cli('export', '--site', 'sara', '--report', 'all', ...flags);
+    assert.equal(r.code, 1);
+    assert.match(r.out, new RegExp(`${flags[0]}.*sara.*--from DD/MM/YYYY`));
   }
 });

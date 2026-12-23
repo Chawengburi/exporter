@@ -14,7 +14,7 @@ import { reportIds as foodstoryReportIds } from './sites/foodstory/reports/index
 /**
  * `--site` เป็น flag แบบเส้นเดียวตรง ๆ ไม่ได้สร้าง multi-site dispatch abstraction (ADR-0004) — แค่ if/else ในแต่ละ command เพราะแต่ละ Site มี shape ของ
  * option ต่างกันจริง (FoodStory มีรายเดือน + `--daily` ตามโมเดลใหม่ แต่ไม่มี baseline/format/`--date` — ADR-0006, ใบ 06)
- * `sara` (exporter-sara ใบ 02) เลือกได้แล้วแต่ยังไม่มีคำสั่งไหนทำ — ทุกคำสั่งที่มี `--site` ต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
+ * `sara` (exporter-sara ใบ 03) มีแค่ `export` แบบระบุช่วง — คำสั่งอื่นที่มี `--site` ต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
  *
  * ใช้ Option.choices() ของ commander เอง เพื่อให้ error ของค่าที่ไม่รู้จักออกมาเป็นข้อความ CLI ปกติ (พร้อม exit code 1) ไม่ใช่ stack trace ดิบจาก throw เอง
  */
@@ -35,7 +35,7 @@ const program = new Command();
 // เดิมชื่อ 'pms-export' — rename เป็น 'exporter' 2026-09-28 ตาม ADR-0004 (ticket 13)
 program
   .name('exporter')
-  .description('Export reports from web-only systems with Playwright and save them to disk (hoteltime, foodstory)')
+  .description('Export reports from web-only systems with Playwright and save them to disk (hoteltime, foodstory, sara)')
   .version('0.1.0');
 
 program
@@ -61,7 +61,8 @@ program
     `reports to export — hoteltime: ${reportIds().join(' | ')} | ${ALL_REPORTS}\n` +
       `                      foodstory: ${foodstoryReportIds().join(' | ')} | salebychannel | reservation-report | ${FOODSTORY_ALL_REPORTS}\n` +
       `                      ${ALL_REPORTS} for hoteltime: --daily runs every report, other modes skip the daily-only reports (ADR-0003)\n` +
-      `                      ${FOODSTORY_ALL_REPORTS} for foodstory: every report above (reservation-report runs last)`,
+      `                      ${FOODSTORY_ALL_REPORTS} for foodstory: every report above (reservation-report runs last)\n` +
+      '                      sara: list-of-requests | all — needs --from and --to (created date); the files are never sent to the uploader',
   )
   .option('--from <DD/MM/YYYY>', 'start date (default 01/01/2024) — cannot be combined with --last-days')
   .option('--to <DD/MM/YYYY>', 'end date (default today) — cannot be combined with --last-days')
@@ -102,7 +103,6 @@ program
     daily: boolean; round?: string; date?: string; overlapDays?: string; retryFailed?: boolean; baseline: boolean; baselineIntervalDays?: string;
     format?: string; headful: boolean; slowMo?: string; json: boolean;
   }) => {
-    if (refusedForSara(opts.site, 'export')) return;
     if (opts.format !== undefined) {
       console.error(
         '--format is gone — the exporter keeps only the raw files as the Site gives them (.xlsx) with _manifest.json and no longer writes CSV (ADR-0007) · remove --format',
@@ -122,6 +122,12 @@ program
     if (slowMo !== undefined && (!Number.isFinite(slowMo) || slowMo < 0)) {
       console.error(`--slow-mo must be a number >= 0 — got ${JSON.stringify(opts.slowMo)}`);
       process.exitCode = 1;
+      return;
+    }
+
+    if (opts.site === 'sara') {
+      const { runSaraExport } = await import('./sites/sara/export.ts');
+      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo });
       return;
     }
 

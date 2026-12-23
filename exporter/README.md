@@ -7,7 +7,7 @@
 > are pulled one file per **data day** · **snapshot reports** are taken at the time of the run (ADR-0008) · missing days are back-filled automatically from the **go-live date** (ADR-0009) · results are reported on
 > Discord · all terminology is in [`CONTEXT.md`](../CONTEXT.md)
 
-Pulls reports from **HotelTime PMS** (the hotel system) and **FoodStory** (the restaurant system) with Playwright and stores the raw files on disk.
+Pulls reports from **HotelTime PMS** (the hotel system), **FoodStory** (the restaurant system) and **SARA** (guest and staff requests) with Playwright and stores the raw files on disk.
 
 Deterministic scripts — **there is no AI in the run loop**. AI is used only for the first exploration of the paths
 and for repairs when a website changes its pages. The origin of this architecture is in two artifacts:
@@ -111,6 +111,7 @@ exporter export --report all --date 2026-10-12                # re-pull a single
 exporter export --report all --baseline --from 01/10/2026 --to 13/10/2026   # baseline, one file per day (HotelTime)
 exporter export --report reservations-search --from 01/07/2026 --to 08/09/2026   # back-fill
 exporter export --site foodstory --report all --headful       # FoodStory monthly (previous month)
+exporter export --site sara --report list-of-requests --from 01/12/2026 --to 15/12/2026   # SARA requests created in that range (current year only; never sent to the uploader)
 exporter notify --dry-run --summary                           # see the Discord message that would be sent, without sending
 
 exporter export --report postings --date 2026-10-12 --headful --slow-mo 250   # watch it work live
@@ -211,6 +212,7 @@ src/
     reports/                  one file per report — 52 reports, each stating its family (per-day/snapshot) and period
   sites/foodstory/            FoodStory — config.ts (prefix FOODSTORY_*) · login solves the captcha with 2captcha (or a person if there is no key) · daily.ts daily run in a single login
                               reports/ 47 reports + salebychannel.ts + reservation-report.ts = 49 reports in --report all
+  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · verify.ts checks the CSV before it is stored
   notify.ts                   Discord notification after a daily run / exporter notify (assembles status + discord + a record of what was sent)
 recon/NOTES.md          notes on paths/filters/traps found during exploration — the source of every value in the code
 recon/menu-sweep.json   the latest sweep of the whole site (pure script, see ADR-0001)
