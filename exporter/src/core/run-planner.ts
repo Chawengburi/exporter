@@ -3,6 +3,7 @@ import { classifyFailure, isLoginFailureReason } from './failure-kind.ts';
 import type { ReportFamily } from './raw-manifest.ts';
 import type { RunRecord, SkippedReport } from './run-record.ts';
 import { thaiClock, thaiDateOf, thaiToday } from './thai-time.ts';
+import { SITE_IDS, SITE_LABEL, type SiteId } from './placement.ts';
 import ROUNDS_FILE from './rounds.json' with { type: 'json' };
 
 /**
@@ -111,9 +112,11 @@ export type RoundHour = '04' | '08' | '12' | '16' | '20' | '23';
 export const HOTELTIME_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.hoteltime as RoundHour[];
 /** รอบของ FoodStory (ADR-0017) — 04:00 เปิดเป็นรอบทดลองตั้งแต่ 2026-12-18 (เจ้าของสั่งเปิดทั้งสอง Site; ตั๋ว 11 ของ 4h-rounds ยังค้าง) ถ้าไม่ต้องการ ปิด schedule 04:00 ที่ Windmill UI */
 export const FOODSTORY_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.foodstory as RoundHour[];
+/** รอบของ SARA — ชั่วโมงเดียวกับ Site อื่น (exporter-sara) · ยังไม่มีงานบน Windmill */
+export const SARA_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.sara as RoundHour[];
 /** รอบทดลอง (`trial` ใน rounds.json) — รันจริงแต่ `exporter status` ยังไม่นับเป็นรอบที่ต้องมีผล (รอบทดลองล้ม ≠ ปัญหา) · ทดลองจบ = เอาออกจากรายการ */
 export const TRIAL_ROUNDS: readonly RoundHour[] = ROUNDS_FILE.trial as RoundHour[];
-/** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; FoodStory เป็นส่วนย่อย — ตรวจตอนโหลด) */
+/** ทุกชั่วโมงที่เป็นรอบได้ = ของ HotelTime (ชุดใหญ่สุด; Site อื่นเป็นส่วนย่อย — ตรวจตอนโหลด) */
 export const ROUND_HOURS: readonly RoundHour[] = HOTELTIME_ROUNDS;
 
 /** ชั่วโมงเวลาไทย [from, to) ที่รอบรันได้ — เผื่อ retry +30 นาที · รอบ 23 ต้องจบก่อนเที่ยงคืน (ไม่ข้ามไปโฟลเดอร์วันถัดไป) · หน้าต่างไม่ทับกัน */
@@ -126,18 +129,20 @@ export const ROUND_WINDOW: Readonly<Record<RoundHour, { readonly from: number; r
   '23': { from: 23, to: 24 },
 };
 /**
- * rounds.json is plain data: every hour in it must be a real round with a window, listed once, and FoodStory's rounds must be a subset of HotelTime's — a typo fails at load (here), not at 03:00 in production.
+ * rounds.json is plain data: every hour in it must be a real round with a window, listed once, and every other Site's rounds must be a subset of HotelTime's — a typo fails at load (here), not at 03:00 in production.
  * Exported so a test can feed it a broken file.
  */
-export function assertRoundsFile(file: { readonly hoteltime: readonly unknown[]; readonly foodstory: readonly unknown[]; readonly trial?: readonly unknown[] }): void {
-  for (const [site, hours] of [['hoteltime', file.hoteltime], ['foodstory', file.foodstory]] as const) {
+export function assertRoundsFile(file: Readonly<Record<SiteId, readonly unknown[]>> & { readonly trial?: readonly unknown[] }): void {
+  for (const site of SITE_IDS) {
+    const hours: unknown = file[site];
+    if (!Array.isArray(hours)) throw new Error(`rounds.json: ${site} has no list of round hours`);
     for (const h of hours) {
       if (typeof h !== 'string' || !/^(0\d|1\d|2[0-3])$/.test(h) || !(h in ROUND_WINDOW)) throw new Error(`rounds.json: ${site} has ${JSON.stringify(h)}, which is not a known round hour`);
     }
     if (new Set(hours).size !== hours.length) throw new Error(`rounds.json: ${site} lists an hour twice`);
+    for (const h of hours) if (!file.hoteltime.includes(h)) throw new Error(`rounds.json: ${SITE_LABEL[site]} round ${String(h)} is not a HotelTime round`);
   }
-  for (const h of file.foodstory) if (!file.hoteltime.includes(h)) throw new Error(`rounds.json: FoodStory round ${String(h)} is not a HotelTime round`);
-  for (const h of file.trial ?? []) if (!file.hoteltime.includes(h) && !file.foodstory.includes(h)) throw new Error(`rounds.json: trial round ${String(h)} is not a round of either Site`);
+  for (const h of file.trial ?? []) if (!SITE_IDS.some((site) => file[site].includes(h))) throw new Error(`rounds.json: trial round ${String(h)} is not a round of any Site`);
 }
 assertRoundsFile(ROUNDS_FILE);
 

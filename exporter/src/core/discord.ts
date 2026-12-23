@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { addDaysISO } from './order.ts';
-import { SITE_LABEL } from './placement.ts';
+import { SITE_IDS, SITE_LABEL, type SiteId } from './placement.ts';
 import { createRedactor, reasonLine } from './redact.ts';
 import { isLoginFailureReason, loginFailureDetail } from './run-record.ts';
 import { isInfraKind, kindOfFailure } from './failure-kind.ts';
@@ -152,6 +152,10 @@ function summarySiteBlock(site: SiteView, today: string): string {
 const FAILURE_SHOWN = 8;
 type FileGroup = { readonly title: string; readonly names: readonly string[] };
 
+/** ชื่อไฟล์ในคลังขึ้นต้นด้วย `<site>__<วันหรือเวลา>__` (core/placement.ts) */
+const SITE_FILE_PREFIX = new RegExp(`^(?:${SITE_IDS.join('|')})__[^_]+__`);
+const SITE_SNAPSHOT_FILE = new RegExp(`^(?:${SITE_IDS.join('|')})__\\d{8}T`);
+
 /**
  * ชื่อไฟล์ → ชื่อรายงานล้วน ๆ (เจ้าของระบบขอ 2026-10-21): ตัดชื่อ Site, วัน/เวลา และนามสกุลออก — วันของข้อมูลอยู่ที่หัวข้อแล้ว ·
  * ไฟล์ที่ชื่อเดียวกันหลายวัน (FoodStory กดเก็บตกหลายวัน) รวมเป็น `name ×N` · แยกตามรูปชื่อไฟล์: snapshot (ขึ้นต้นด้วยเวลา
@@ -162,12 +166,12 @@ function fileGroups(verb: 'Exported' | 'Uploaded', label: string, files: readonl
   const tally = (list: readonly string[]) => {
     const counts = new Map<string, number>();
     for (const raw of list) {
-      const name = raw.replace(/^(?:hoteltime|foodstory)__[^_]+__/, '').replace(/\.[A-Za-z0-9]+$/, '');
+      const name = raw.replace(SITE_FILE_PREFIX, '').replace(/\.[A-Za-z0-9]+$/, '');
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
   };
-  const isSnapshot = (f: string) => /^(?:hoteltime|foodstory)__\d{8}T/.test(f);
+  const isSnapshot = (f: string) => SITE_SNAPSHOT_FILE.test(f);
   const data = tally(files.filter((f) => !isSnapshot(f)));
   const snapshots = tally(files.filter(isSnapshot));
   return [
@@ -448,7 +452,7 @@ export function wholeRoundFailedAlert(input: {
   readonly total: number;
   readonly failed: readonly { readonly report: string; readonly error: string }[];
   /** ไม่ใส่ = HotelTime (key เดิมไม่เปลี่ยน) */
-  readonly site?: 'hoteltime' | 'foodstory';
+  readonly site?: SiteId;
 }): DiscordMessage | null {
   const site = input.site ?? 'hoteltime';
   if (input.total === 0 || input.failed.length !== input.total) return null;
@@ -457,7 +461,7 @@ export function wholeRoundFailedAlert(input: {
   const names = input.failed.slice(0, 3).map((f) => f.report).join(', ');
   const more = input.failed.length > 3 ? ` and ${input.failed.length - 3} more` : '';
   const content = [
-    `### ${site === 'foodstory' ? 'FoodStory' : 'HotelTime'} extraction round ${input.round}:00 failed`,
+    `### ${SITE_LABEL[site]} extraction round ${input.round}:00 failed`,
     subtext(input.at, undefined, [`all ${input.total} reports failed`]),
     `• ${reason}`,
     `• ${names}${more}`,

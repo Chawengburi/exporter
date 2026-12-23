@@ -1,6 +1,7 @@
 {
-  "_comment": "`trial` = rounds that run but are not yet counted by `exporter status` as a round that must have a result (a failed trial round is not a problem). THE round hours (Thai time) of each Site — the only place they are written (ADR-0014/0017). Read by exporter/src/core/run-planner.ts, windmill/plan.mjs and, through setup.mjs, the Windmill round scripts. 04 is a trial round on both Sites (HotelTime 2026-12-17, FoodStory 2026-12-18; owner's decision, night-audit question of ticket 11 still open).",
+  "_comment": "`trial` = rounds that run but are not yet counted by `exporter status` as a round that must have a result (a failed trial round is not a problem). THE round hours (Thai time) of each Site — the only place they are written (ADR-0014/0017). Read by exporter/src/core/run-planner.ts, windmill/plan.mjs and, through setup.mjs, the Windmill round scripts. 04 is a trial round on both Sites (HotelTime 2026-12-17, FoodStory 2026-12-18; owner's decision, night-audit question of ticket 11 still open). `sara` hours are read by the exporter only: no Windmill job is registered for it yet.",
   "hoteltime": ["04", "08", "12", "16", "20", "23"],
   "foodstory": ["04", "08", "12", "16", "20", "23"],
+  "sara": ["04", "08", "12", "16", "20", "23"],
   "trial": ["04"]
 }

@@ -10,9 +10,11 @@ import { thaiClock } from './thai-time.ts';
  * ทั้งสอง Site แม้ FoodStory จะดึงของเมื่อวานในวันที่ 7
  */
 
-export type SiteId = 'hoteltime' | 'foodstory';
+/** ทุก Site ที่ระบบรู้จัก — ที่เดียว · อยู่ในรายการนี้ไม่ได้แปลว่าทุกคำสั่งรองรับแล้ว (`sara` ดู `src/index.ts`) */
+export const SITE_IDS = ['hoteltime', 'foodstory', 'sara'] as const;
+export type SiteId = (typeof SITE_IDS)[number];
 /** ชื่อแสดงของ Site — ที่เดียวทั้ง status / Discord / บันทึกผล (code review ใบ 01 ของ exporter-foodstory-scheduled-daily: เคยซ้ำ 4 ชุด) */
-export const SITE_LABEL: Readonly<Record<SiteId, string>> = { hoteltime: 'HotelTime', foodstory: 'FoodStory' };
+export const SITE_LABEL: Readonly<Record<SiteId, string>> = { hoteltime: 'HotelTime', foodstory: 'FoodStory', sara: 'SARA' };
 
 /** ชื่อโฟลเดอร์ของชนิดรอบบนดิสก์ — `manual` (back-fill, `--from`/`--to`, `--last-days`) ใช้คำว่า backfill */
 const KIND_DIR: Readonly<Record<RunKind, string>> = { daily: 'daily', baseline: 'baseline', manual: 'backfill' };

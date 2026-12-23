@@ -12,7 +12,7 @@ import {
 } from './core/discord.ts';
 import { buildStatus, roundSettledMin, defaultDataDir, readStoreSnapshot, readWebhookUrl, type Folder } from './core/status.ts';
 import { formatISO } from './core/order.ts';
-import { dailyFolder } from './core/placement.ts';
+import { dailyFolder, type SiteId } from './core/placement.ts';
 import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, ROUND_WINDOW, isRoundHour, parseRefreshId, parseRoundId } from './core/run-planner.ts';
 import { readRunRecord } from './core/run-record.ts';
 import { thaiClock, thaiToday } from './core/thai-time.ts';
@@ -146,7 +146,7 @@ export async function notifyDiscord(opts: {
  */
 async function notifyWholeRoundFailed(opts: {
   /** which Site's `_run.json` to read (extraction rounds, ADR-0017) — default HotelTime */
-  readonly site?: 'hoteltime' | 'foodstory';
+  readonly site?: SiteId;
   readonly round: string;
   /** results of this round: id → base report */
   readonly baseOf: (id: string) => string | null;

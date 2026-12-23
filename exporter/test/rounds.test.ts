@@ -80,13 +80,13 @@ test('roundAlreadyStarted: มีผล @round-HH ของรอบนี้ = 
 });
 
 test('assertRoundsFile: ไฟล์ชั่วโมงรอบที่เพี้ยนล้มตอนโหลด — ชั่วโมงที่ไม่มีหน้าต่าง · พิมพ์ผิด · ซ้ำ · FoodStory มีรอบที่ HotelTime ไม่มี', () => {
-  const ok = { hoteltime: ['04', '08'], foodstory: ['08'] };
+  const ok = { hoteltime: ['04', '08'], foodstory: ['08'], sara: ['08'] };
   assert.doesNotThrow(() => assertRoundsFile(ok));
   assert.throws(() => assertRoundsFile({ ...ok, hoteltime: ['04', '09'] }), /not a known round hour/);
   assert.throws(() => assertRoundsFile({ ...ok, hoteltime: ['4', '08'] }), /not a known round hour/);
   assert.throws(() => assertRoundsFile({ ...ok, hoteltime: [4, '08'] }), /not a known round hour/);
   assert.throws(() => assertRoundsFile({ ...ok, foodstory: ['08', '08'] }), /twice/);
-  assert.throws(() => assertRoundsFile({ hoteltime: ['08'], foodstory: ['04'] }), /not a HotelTime round/);
+  assert.throws(() => assertRoundsFile({ ...ok, hoteltime: ['08'], foodstory: ['04'] }), /not a HotelTime round/);
   assert.throws(() => assertRoundsFile({ ...ok, trial: ['12'] }), /trial round 12/);
   assert.doesNotThrow(() => assertRoundsFile({ ...ok, trial: ['04'] }));
 });

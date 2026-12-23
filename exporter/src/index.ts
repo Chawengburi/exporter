@@ -4,6 +4,7 @@ import { ALL_REPORTS, runExport } from './sites/hoteltime/export.ts';
 import { runLoginCheck } from './sites/hoteltime/login.ts';
 import { runSweep } from './sites/hoteltime/sweep.ts';
 import { DEFAULT_BASELINE_INTERVAL_DAYS } from './core/order.ts';
+import { SITE_IDS, SITE_LABEL, type SiteId } from './core/placement.ts';
 import { shouldSendRoundSummary } from './core/run-planner.ts';
 import { reportIds } from './sites/hoteltime/reports/index.ts';
 import { ALL_REPORTS as FOODSTORY_ALL_REPORTS, runFoodStoryExport } from './sites/foodstory/export.ts';
@@ -15,13 +16,21 @@ import { reportIds as foodstoryReportIds } from './sites/foodstory/reports/index
  * registry) `--site` ยังเป็น flag แบบเส้นเดียวตรง ๆ ไม่ได้สร้าง multi-site dispatch abstraction
  * เต็มรูปแบบ (ADR-0004) — แค่ if/else ตาม `--site` ในแต่ละ command เพราะ 2 site ยังมี shape ของ
  * option ต่างกันจริง (FoodStory มีรายเดือน + `--daily` ตามโมเดลใหม่ แต่ไม่มี baseline/format/`--date` — ADR-0006, ใบ 06)
+ * `sara` (exporter-sara ใบ 02) เลือกได้แล้วแต่ยังไม่มีคำสั่งไหนทำ — ทุกคำสั่งต้องผ่าน `refusedForSara` ก่อน ไม่งั้นจะตกไปเส้นทาง HotelTime
  */
-const KNOWN_SITES = ['hoteltime', 'foodstory'] as const;
 
 /** ใช้ Option.choices() ของ commander เอง เพื่อให้ error ของค่าที่ไม่รู้จักออกมาเป็นข้อความ
  * CLI ปกติ (พร้อม exit code 1) ไม่ใช่ stack trace ดิบจาก throw เอง */
 function siteOption(description: string): Option {
-  return new Option('--site <id>', description).choices(KNOWN_SITES).default('hoteltime');
+  return new Option('--site <id>', description).choices(SITE_IDS).default('hoteltime');
+}
+
+/** true = ปฏิเสธแล้ว (พิมพ์เหตุผลและตั้ง exit code) ผู้เรียก return ทันที · เอาออกทีละคำสั่งเมื่อทำของ SARA เสร็จ */
+function refusedForSara(site: string | undefined, command: string, exitCode = 1): boolean {
+  if (site !== 'sara') return false;
+  console.error(`${SITE_LABEL.sara}: \`exporter ${command}\` is not available yet — nothing was done (no login)`);
+  process.exitCode = exitCode;
+  return true;
 }
 
 const program = new Command();
@@ -40,6 +49,7 @@ program
   .option('--headful', 'show the browser window instead of running headless', false)
   .option('--json', 'print the result as JSON', false)
   .action(async (opts: { site: string; headful: boolean; json: boolean }) => {
+    if (refusedForSara(opts.site, 'login')) return;
     process.exitCode = opts.site === 'foodstory'
       ? await runFoodStoryLoginCheck({ headful: opts.headful, json: opts.json })
       : await runLoginCheck({ headful: opts.headful, json: opts.json });
@@ -95,6 +105,7 @@ program
     daily: boolean; round?: string; date?: string; overlapDays?: string; retryFailed?: boolean; baseline: boolean; baselineIntervalDays?: string;
     format?: string; headful: boolean; slowMo?: string; json: boolean;
   }) => {
+    if (refusedForSara(opts.site, 'export')) return;
     if (opts.format !== undefined) {
       console.error(
         '--format is gone — the exporter keeps only the raw files as the Site gives them (.xlsx) with _manifest.json and no longer writes CSV (ADR-0007) · remove --format',
@@ -241,6 +252,7 @@ program
   .option('--json', 'print the summary as JSON', false)
   .option('--out <path>', 'path of the result file (default recon/menu-sweep.json)')
   .action(async (opts: { site: string; headful: boolean; json: boolean; out?: string }) => {
+    if (refusedForSara(opts.site, 'sweep')) return;
     process.exitCode = await runSweep({ headful: opts.headful, json: opts.json, out: opts.out });
   });
 
@@ -332,7 +344,7 @@ program
       'give --folder for one folder, or --site for every folder of that site that is still pending (the way Windmill calls it)',
   )
   .option('--folder <path>', 'the folder of one round that holds _manifest.json/_run.json, e.g. data/hoteltime/daily/2026-10/2026-10-15 — cannot be combined with --site')
-  .addOption(new Option('--site <id>', 'send every pending folder of this site (ticket 07) — cannot be combined with --folder').choices(KNOWN_SITES))
+  .addOption(new Option('--site <id>', 'send every pending folder of this site (ticket 07) — cannot be combined with --folder').choices(SITE_IDS))
   .option('--data <dir>', 'data store folder (default exporter/data) — the as_of / empty-report state is kept here')
   .option('--json', 'print the result as JSON', false)
   .action(async (opts: { folder?: string; site?: string; data?: string; json: boolean }) => {
@@ -340,6 +352,7 @@ program
       console.error(message);
       process.exitCode = 2; // แยกจาก 1 (= มีไฟล์ค้าง/ปฏิเสธ) ให้รู้ว่าเป็นแค่สั่งผิด เหมือนคำสั่ง status
     };
+    if (refusedForSara(opts.site, 'upload', 2)) return;
     if (opts.folder !== undefined && opts.site !== undefined) return usage('give either --folder or --site, not both');
     if (opts.folder === undefined && opts.site === undefined) return usage('give --folder <path> or --site <hoteltime|foodstory>');
     const { describeUploadResult, uploadFolder, uploadSite } = await import('./upload.ts');
@@ -347,7 +360,7 @@ program
     try {
       const result = opts.folder !== undefined
         ? await uploadFolder({ folder: opts.folder, ...(opts.data ? { dataDir: opts.data } : {}) })
-        : await uploadSite({ site: opts.site as 'hoteltime' | 'foodstory', ...(opts.data ? { dataDir: opts.data } : {}) });
+        : await uploadSite({ site: opts.site as SiteId, ...(opts.data ? { dataDir: opts.data } : {}) });
       process.stdout.write(opts.json ? `${JSON.stringify(result, null, 2)}\n` : describeUploadResult(result));
       const { loadUploaderSetup } = await import('./uploader-config.ts');
       const notified = await notifyUpload({ result, durationMs: Math.round(performance.now()), sendEmpty: loadUploaderSetup().config.sendEmpty, ...(opts.data ? { dataDir: opts.data } : {}) });
@@ -364,6 +377,7 @@ program
   .description('list every supported report')
   .addOption(siteOption('site to list'))
   .action(async (opts: { site: string }) => {
+    if (refusedForSara(opts.site, 'reports')) return;
     if (opts.site === 'foodstory') {
       const { REPORTS } = await import('./sites/foodstory/reports/index.ts');
       for (const r of REPORTS) {
