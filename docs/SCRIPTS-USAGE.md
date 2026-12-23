@@ -172,6 +172,8 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 | Folder | `data/sara/daily/<YYYY-MM>/<today>/`; every round adds its own file |
 | Upload | Never (staff names) |
 | Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |
+| `status` | A SARA section with the latest result of each report. While `saraScheduled` in `src/core/rounds.json` is `false`, a round that did not run is not a problem and a failed report is something to do. When it is `true`, a round without a result (yesterday or today) is a problem, and so is a report that failed twice in a row or in round `23`; round `04` is a trial and is not counted |
+| Discord (export channel) | All reports of a round failed: one alert per round per day. A write request was blocked: one alert per path per day. Daily summary: round `23` only, with the reports that failed during the day. Some reports failed: no alert at once. SARA never appears in the HotelTime / FoodStory messages |
 | Schedule | None yet: no Windmill job is registered, rounds are run by hand |
 
 #### Look-ahead arrival report (`arrival-ahead`)

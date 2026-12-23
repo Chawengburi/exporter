@@ -9,9 +9,10 @@ import { latestPointer, pictureFileName, runFolder } from '../../core/placement.
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
 import { publishRawFiles, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
 import { createRedactor, reasonLine, redactError, type Redactor } from '../../core/redact.ts';
-import { admitRound, planRound, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
+import { admitRound, planRound, roundAlreadyStarted, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
+import type { SaraRoundDone } from '../../notify.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
 import { isoRange } from './dates.ts';
 import { exportListOfRequests, openManagementReport, readPageTotal, setDateRange } from './report-page.ts';
@@ -36,6 +37,8 @@ export type SaraExportOptions = {
   readonly lastDays?: string;
   readonly baseline?: boolean;
   readonly baselineIntervalDays?: string;
+  /** เรียกหลังรอบที่มีงานจริง (ไม่เรียกเมื่อนอกหน้าต่างเวลาหรือไม่มีงานเหลือ) — ใช้ตัดสินข้อความ Discord */
+  readonly onRoundDone?: (r: SaraRoundDone) => void;
 };
 /** สิ่งที่เทสต์สลับได้: เวลา เว็บปลายทาง คลัง และบัญชี */
 export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeoutMs'>> & {
@@ -82,6 +85,8 @@ type Work = {
   readonly range: DateRange;
   readonly outDir: string;
   readonly round?: FetchJob['round'];
+  /** ครั้งแรกของรอบนี้ (ไม่ใช่การรันซ้ำที่ :30) */
+  readonly firstRun?: boolean;
 };
 /** ไม่มีอะไรต้องทำ (นอกหน้าต่างเวลา, ครบแล้ว, …) — จบด้วย 0 โดยไม่แตะเว็บ */
 type Idle = { readonly idle: { readonly code: string; readonly text: string } };
@@ -120,7 +125,7 @@ async function planSaraRound(opts: SaraExportOptions, cfg: Config, reports: read
   const plan = planRound({ now: at, round, enabled: SARA_ROUNDS, reports: planned, state: storeStateFrom(record === null ? [] : [{ day: today, record }], planned) });
   const items = roundItems(plan, round).map((i) => ({ report: reports.find((r) => r.id === i.report)!, recordId: i.recordId }));
   if (items.length === 0) return { idle: { code: 'nothing_to_do', text: `round ${round} of ${today}: nothing left to take — every report of this round is done; no login needed` } };
-  return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today } };
+  return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today }, firstRun: !roundAlreadyStarted(record?.reports, round) };
 }
 
 async function fetchListOfRequests({ session, cfg, range, outDir, now, round }: FetchJob): Promise<RawFileEntry | null> {
@@ -176,19 +181,19 @@ const okOutcome = (report: string, range: DateRange, entry: RawFileEntry | null)
 });
 
 /** ทำทุกงานใน login เดียว · login ไม่ผ่านหรือเข้าเว็บไม่ได้ = ทุกใบล้มด้วยเหตุผลเดียว · ใบหนึ่งล้มไม่หยุดใบอื่น · ไม่ลองซ้ำที่นี่ (รอบมี :30, การสั่งเองคนสั่งใหม่ได้) */
-async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: Credentials, redact: Redactor, now: () => Date): Promise<{ outcomes: ReportOutcome[]; warnings: string[] }> {
+async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: Credentials, redact: Redactor, now: () => Date): Promise<{ outcomes: ReportOutcome[]; blockedRequests: string[] }> {
   // บรรทัดแรกเท่านั้น — call log ของ Playwright แนบ HTML ของหน้ามาได้ ซึ่งมีชื่อพนักงาน
   const reason = (err: unknown): string => reasonLine(redactError(err, redact));
   const allFailed = (error: string, attempts: number) => work.items.map((i): ReportOutcome => ({ report: i.recordId, status: 'failed', error, attempts }));
   if (work.round !== undefined && preflightEnabled()) {
     const probe = await checkReachable({ name: 'SARA', url: `${cfg.baseUrl}/` });
-    if (!probe.ok) return { outcomes: allFailed(loginFailureReason(redact(probe.detail)), 0), warnings: [] };
+    if (!probe.ok) return { outcomes: allFailed(loginFailureReason(redact(probe.detail)), 0), blockedRequests: [] };
   }
   let session: Session;
   try {
     session = await openSession(cfg, opts);
   } catch (err) {
-    return { outcomes: allFailed(reason(err), 1), warnings: [] }; // เบราว์เซอร์เปิดไม่ได้ ยังไม่ได้ login — การรันซ้ำลองใหม่ได้
+    return { outcomes: allFailed(reason(err), 1), blockedRequests: [] }; // เบราว์เซอร์เปิดไม่ได้ ยังไม่ได้ login — การรันซ้ำลองใหม่ได้
   }
   const outcomes: ReportOutcome[] = [];
   try {
@@ -206,7 +211,7 @@ async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: 
         outcomes.push({ report: recordId, status: 'failed', error: reason(err), attempts: 1 });
       }
     }
-    return { outcomes, warnings: session.guard.unexpected().map((r) => redact(`blocked a request that SARA does not normally make: ${r}`)) };
+    return { outcomes, blockedRequests: session.guard.unexpected().map(redact) };
   } finally {
     await session.close().catch(() => undefined);
   }
@@ -261,11 +266,13 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
     return 1;
   }
 
-  const { outcomes, warnings } = await runWork(work, opts, cfg, creds, redact, now);
+  const { outcomes, blockedRequests } = await runWork(work, opts, cfg, creds, redact, now);
+  const warnings = blockedRequests.map((r) => `blocked a request that SARA does not normally make: ${r}`);
   await recordRun(work.outDir, {
     site: 'sara', kind: work.kind, dataThrough: formatISO(work.range.to), startedAt, finishedAt: now(), outcomes, warnings,
     ...(work.kind === 'daily' && outcomes.some((o) => o.status === 'ok' && o.files.length > 0) ? { latest: latestPointer(cfg.dataDir, 'sara', 'daily') } : {}),
   });
   print(opts.json, work, outcomes, warnings);
+  if (work.round !== undefined) opts.onRoundDone?.({ firstRun: work.firstRun === true, total: outcomes.length, failed: outcomes.filter((o) => o.status === 'failed').length, blockedRequests });
   return exitCodeFor(outcomes);
 }

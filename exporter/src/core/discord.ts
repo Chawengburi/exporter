@@ -470,6 +470,40 @@ export function wholeRoundFailedAlert(input: {
   return { keys: [`round-failed@${site}@${input.round}@${input.day}`], content, accentColor: DISCORD_COLOR.problem };
 }
 
+/** คำขอที่ตัวกันบล็อกไว้ (exporter-sara ใบ 06) — หนึ่งครั้งต่อวันต่อ path · `requests` = `METHOD path` ที่ปิดเลข/อีเมล/ชื่อแล้ว */
+export function blockedRequestMessages(input: { readonly site: SiteId; readonly at: string; readonly requests: readonly string[]; readonly alreadySent: ReadonlySet<string> }): DiscordMessage[] {
+  const day = input.at.slice(0, 10);
+  const alerts = [...new Set(input.requests)]
+    .map((r) => ({ key: `blocked@${input.site}@${r}@${day}`, line: `\`${r}\`` }))
+    .filter((a) => !input.alreadySent.has(a.key));
+  const header = `### ${SITE_LABEL[input.site]}: blocked a request the site does not normally make\n${subtext(input.at, undefined, ['nothing was sent to the site; the web page may have changed'])}`;
+  return pack({ first: header, rest: header }, alerts, DISCORD_COLOR.action);
+}
+
+/** สรุปรายวันของ Site ที่มีแต่ผลรายรอบ (SARA) — ผลของรอบนี้ + ใบที่ล้มในรอบก่อนหน้าของวันเดียวกัน (ล้มบางใบไม่แจ้งทันที จึงต้องเห็นที่นี่) */
+export function roundSummaryMessage(input: {
+  readonly site: SiteId;
+  readonly round: string;
+  readonly at: string;
+  readonly durationMs?: number;
+  readonly results: readonly { readonly round: string; readonly report: string; readonly rows?: number; readonly error?: string }[];
+}): DiscordMessage {
+  const label = SITE_LABEL[input.site];
+  const mine = input.results.filter((r) => r.round === input.round);
+  const taken = mine.filter((r) => r.error === undefined);
+  const failed = input.results.filter((r) => r.error !== undefined);
+  const nowFailing = taken.length < mine.length;
+  const content = [
+    [
+      `### ${label} export ${nowFailing ? 'finished with problems' : 'done'} · ${clockParts(input.at).time}`,
+      subtext(input.at, { label: `${label} round ${input.round}:00`, ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}) }),
+    ].join('\n'),
+    [`**${label}** · ${taken.length} of ${plural(mine.length, 'report')} taken`, ...taken.map((r) => `• ${r.report}: ${r.rows === 0 ? 'empty' : plural(r.rows ?? 0, 'row')}`)].join('\n'),
+    ...(failed.length > 0 ? [failuresBlock(failed.map((r) => ({ label: `${r.report} (round ${r.round})`, reason: firstLine(loginFailureDetail(r.error!) ?? r.error!) })))] : []),
+  ].join(SECTION_BREAK);
+  return { keys: [`summary@${input.site}@${input.at}`], content, accentColor: nowFailing ? DISCORD_COLOR.problem : DISCORD_COLOR.ok };
+}
+
 // ── ticket 05 ของ exporter-upload-to-uploader: ข้อความ Discord ของขาอัปโหลด ──
 //
 // มิเรอร์รูปของสรุป/แจ้งเตือนข้างบน: สรุปท้ายรอบอัปโหลดหนึ่งข้อความเสมอ (อัปโหลดรันได้หลายครั้งต่อวัน แต่ละครั้งมีของตัวเอง

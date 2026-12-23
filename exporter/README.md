@@ -213,7 +213,7 @@ src/
     reports/                  one file per report — 52 reports, each stating its family (per-day/snapshot) and period
   sites/foodstory/            FoodStory — config.ts (prefix FOODSTORY_*) · login solves the captcha with 2captcha (or a person if there is no key) · daily.ts daily run in a single login
                               reports/ 47 reports + salebychannel.ts + reservation-report.ts = 49 reports in --report all
-  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · verify.ts checks the CSV before it is stored
+  sites/sara/                 SARA (hotelservices.online) — config.ts (prefix SARA_*) · request-guard.ts blocks every write · report-page.ts the controls it may touch · verify.ts checks the CSV before it is stored · status.ts the SARA section of `exporter status`
   notify.ts                   Discord notification after a daily run / exporter notify (assembles status + discord + a record of what was sent)
 recon/NOTES.md          notes on paths/filters/traps found during exploration — the source of every value in the code
 recon/menu-sweep.json   the latest sweep of the whole site (pure script, see ADR-0001)
