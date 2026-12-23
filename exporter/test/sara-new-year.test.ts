@@ -72,6 +72,9 @@ test('รายการว่างทั้งชุด: 1–3 ม.ค. = ว�
   const site = { requests: [], year: 2027 };
   const first = await run(t, '2027-01-01T08:00:05+07:00', site, { round: '08' });
   assert.deepEqual([first.code, first.o.status === 'ok' ? [first.o.rows, first.o.range.from] : first.o], [0, [0, '2027-01-01']], first.out);
+  // ช่องวันที่ยังรับปีเก่า = รายการต้องมีงานปีเก่า ว่างทั้งชุดจึงผิดปกติ
+  assert.match((await run(t, '2027-01-01T08:00:05+07:00', { ...site, firstDate: '2026-01-01' }, { round: '08' })).error, /no requests at all/);
+  assert.match((await run(t, '2027-01-01T08:00:05+07:00', { ...site, noCards: true }, { round: '08' })).error, /total cards of the Report page were not found/);
   assert.match((await run(t, '2027-01-04T08:00:05+07:00', site, { round: '08' })).error, /no requests at all/);
   assert.match((await run(t, '2027-01-01T08:00:05+07:00', { ...site, cardOffset: 7 }, { round: '08' })).error, /the page shows 7 requests/);
 });
@@ -86,6 +89,14 @@ test('วันที่ไม่ตรงแบบอื่นยังล้�
   assert.match(lateStart.error, /the "from" date was not accepted/);
 });
 
+test('ขอย้อนไกลกว่าวันแรกของเว็บ: ได้ปีก่อนเท่าที่มี หรือเริ่ม 1 ม.ค. ถ้ารายการไม่มีงานปีก่อน', { timeout: 60_000 }, async (t) => {
+  const opts = { from: '01/12/2025', to: '05/01/2027' };
+  const some = await run(t, FIFTH, { requests: [...OLD, ...NEW], year: 2027, firstDate: '2026-01-01' }, opts);
+  assert.deepEqual([some.file!.range.from, some.file!.rows], ['2026-01-01', 4], some.out);
+  const none = await run(t, FIFTH, { requests: NEW, year: 2027, firstDate: '2026-01-01' }, opts);
+  assert.deepEqual([none.file!.range.from, none.file!.requestedRange!.from], ['2027-01-01', '2025-12-01'], none.out);
+});
+
 test('Discord: แจ้งช่วงที่สั้นลงครั้งเดียวต่อปี แม้บันทึกการส่งถูกตัดของเก่า', async (t) => {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'sara-new-year-'));
   const sent: string[] = [];
@@ -93,6 +104,9 @@ test('Discord: แจ้งช่วงที่สั้นลงครั้�
   const envFile = path.join(dataDir, 'on.env');
   await writeFile(envFile, 'DISCORD_WEBHOOK_URL_EXPORT=https://discord.com/api/webhooks/1/abc\n');
   const send = (at: string) => notifySara({ round: undefined, blockedRequests: [], shortened: { askedFrom: '2026-12-27', from: `${at.slice(0, 4)}-01-01` }, startedAt: new Date(at), dataDir, envFile });
+  // สั่งเองย้อนไกลกว่าที่เว็บมี แต่ยังได้งานปีก่อน: ไม่แจ้ง และไม่กินโควตาของปี
+  await notifySara({ round: undefined, blockedRequests: [], shortened: { askedFrom: '2025-12-01', from: '2026-01-01' }, startedAt: new Date('2027-01-01T07:00:00+07:00'), dataDir, envFile });
+  assert.equal(sent.length, 0);
   await send('2027-01-01T08:00:00+07:00');
   await send('2027-01-01T12:00:00+07:00');
   await writeNotifyLog(dataDir, { sent: { other: '2027-06-01T00:00:00Z' } }, new Date('2027-06-01T00:00:00Z'));

@@ -128,12 +128,11 @@ program
 
     if (opts.site === 'sara') {
       const { runSaraExport } = await import('./sites/sara/export.ts');
-      let notices: SaraNotices = { blockedRequests: [], shortened: null };
-      let noticed = false;
-      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onNotices: (n) => { notices = n; noticed = true; } });
-      if (opts.round !== undefined || noticed) {
+      let notices: SaraNotices | null = null;
+      process.exitCode = await runSaraExport({ ...opts, reportId: opts.report, slowMoMs: slowMo, onNotices: (n) => { notices = n; } });
+      if (opts.round !== undefined || notices !== null) {
         const { describeNotify, notifySara } = await import('./notify.ts');
-        const line = describeNotify(await notifySara({ round: opts.round, ...notices, startedAt: new Date(performance.timeOrigin), durationMs: Math.round(performance.now()) }));
+        const line = describeNotify(await notifySara({ round: opts.round, ...((notices as SaraNotices | null) ?? { blockedRequests: [] }), startedAt: new Date(performance.timeOrigin), durationMs: Math.round(performance.now()) }));
         if (opts.json) console.error(line);
         else console.log(line);
       }

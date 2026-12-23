@@ -51,8 +51,8 @@ export async function openManagementReport(page: Page, cfg: Config, today: Date)
   const list = body?.data?.requests;
   if (!res.ok() || body?.success === false || !Array.isArray(list)) throw new ReportPageError(`the request list did not load (HTTP ${res.status()})`);
   // รายการนี้คือทั้งปี ไม่ใช่เฉพาะช่วงที่เลือก — ว่างทั้งชุดแยกไม่ออกจากเว็บตอบผิด จึงล้ม ไม่บันทึกว่า "ช่วงว่าง" ยกเว้นวันแรก ๆ ของปี
-  const newYear = today.getUTCMonth() === 0 && today.getUTCDate() <= NEW_YEAR_QUIET_DAYS;
-  if (list.length === 0 && !newYear) throw new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
+  const quietNewYear = today.getUTCMonth() === 0 && today.getUTCDate() <= NEW_YEAR_QUIET_DAYS;
+  if (list.length === 0 && !quietNewYear) throw noRequestsAtAll();
   return list.map((r: { a_date?: unknown; af_name?: unknown; a_closed?: unknown; wf_name?: unknown }) => {
     const seconds = Number(r.a_date);
     const createdOn = Number.isFinite(seconds) && seconds > 0 ? thaiDateOf(new Date(seconds * 1000).toISOString()) : null;
@@ -72,27 +72,33 @@ async function enterDate(page: Page, name: 'from' | 'to', value: string): Promis
   return field.inputValue();
 }
 
+const noRequestsAtAll = () => new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
+
 /**
- * ตั้ง from ก่อน to (to ที่อยู่ก่อน from ถูกเว็บทิ้ง) แล้วอ่านกลับทั้งสองช่อง ไม่ตรง = ล้ม · คืนช่วงที่ตั้งได้จริง
- *
- * ข้อยกเว้นเดียว (ใบ 09): from อยู่ในปีก่อน แต่เว็บไม่รับ หรือรับแต่ไม่ได้ให้งานของปีก่อนมาเลย → เริ่มวันแรกที่เว็บให้ (ไม่เกิน 1 ม.ค. ปีนี้)
+ * วันเริ่มที่เว็บให้ได้จริง (ใบ 09) — ต่างจากที่ขอเฉพาะเมื่อ from อยู่ในปีก่อน และเว็บไม่รับ หรือรับแต่รายการไม่มีงานของปีก่อนเลย
+ * `firstDate` = วันแรกที่ช่องวันที่รับ
  */
+function obtainableFrom(range: DateRange, accepted: boolean, firstDate: Date | null, loaded: readonly LoadedRequest[], newYear: Date): Date {
+  if (range.from >= newYear) return range.from;
+  const lowest = accepted ? range.from : firstDate;
+  if (lowest === null || lowest < range.from || lowest > newYear) return range.from; // ไม่ใช่กรณีข้ามปี — การอ่านกลับจะล้มเอง
+  const from = loaded.some((r) => r.createdOn < formatISO(newYear)) ? lowest : newYear;
+  if (from > range.to) throw new ReportPageError(`the site only gives requests from ${formatISO(from)}, nothing in ${isoRange(range).from} to ${isoRange(range).to}`);
+  return from;
+}
+
+/** ตั้ง from ก่อน to (to ที่อยู่ก่อน from ถูกเว็บทิ้ง) แล้วอ่านกลับทั้งสองช่อง ไม่ตรง = ล้ม · คืนช่วงที่ตั้งได้จริง */
 export async function setDateRange(page: Page, range: DateRange, loaded: readonly LoadedRequest[], today: Date): Promise<DateRange> {
   const newYear = utcDate(today.getUTCFullYear(), 1, 1);
   const firstDate = parseSaraDate(await CONTROLS.from(page).inputValue()); // หน้าที่เพิ่งโหลดเริ่มที่วันแรกที่เว็บรับ
-  let from = range.from;
-  const accepted = (await enterDate(page, 'from', formatSaraDate(from))) === formatSaraDate(from);
-  if (from < newYear && !(accepted && loaded.some((r) => r.createdOn < formatISO(newYear)))) {
-    const first = accepted ? newYear : firstDate;
-    if (first !== null && first > from && first <= newYear) {
-      if (first > range.to) throw new ReportPageError(`the site only gives requests from ${formatISO(first)}, nothing in ${isoRange(range).from} to ${isoRange(range).to}`);
-      from = first;
-      await enterDate(page, 'from', formatSaraDate(from));
-    }
-  }
-  const fields = [['from', formatSaraDate(from)], ['to', formatSaraDate(range.to)]] as const;
-  await enterDate(page, 'to', fields[1][1]);
-  for (const [name, value] of fields) {
+  // เว็บที่ให้ปีเก่าได้ต้องมีงานของปีเก่าในรายการ — ว่างทั้งชุดจึงยังแยกไม่ออกจากเว็บตอบผิด
+  if (loaded.length === 0 && (firstDate === null || firstDate < newYear)) throw noRequestsAtAll();
+  const accepted = (await enterDate(page, 'from', formatSaraDate(range.from))) === formatSaraDate(range.from);
+  const from = obtainableFrom(range, accepted, firstDate, loaded, newYear);
+  if (from !== range.from) await enterDate(page, 'from', formatSaraDate(from));
+  const to = formatSaraDate(range.to);
+  await enterDate(page, 'to', to);
+  for (const [name, value] of [['from', formatSaraDate(from)], ['to', to]] as const) {
     const shown = await CONTROLS[name](page).inputValue();
     if (shown !== value) throw new ReportPageError(`the "${name}" date was not accepted: asked for ${value}, the page shows ${shown === '' ? 'nothing' : shown}`);
   }
@@ -104,6 +110,7 @@ async function cardsTotal(page: Page, families: readonly string[]): Promise<numb
   const lines = (await page.locator('body').innerText()).split('\n').map((l) => l.trim()).filter((l) => l !== '');
   const cards = lines.flatMap((name, k) => (/^[\d,]+$/.test(lines[k - 1] ?? '') && /^[\d.]+%$/.test(lines[k + 1] ?? '') ? [{ name, count: Number(lines[k - 1]!.replaceAll(',', '')) }] : []));
   const picked = families.length === 0 ? cards : families.map((f) => cards.find((c) => c.name === f));
+  if (picked.length === 0) return null; // หน้าจริงแสดงการ์ดยอด 0 แม้รายการว่าง (วัด 2026-12-23)
   return picked.reduce<number | null>((sum, c) => (sum === null || c === undefined ? null : sum + c.count), 0);
 }
 

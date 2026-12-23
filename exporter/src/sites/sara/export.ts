@@ -10,6 +10,7 @@ import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunReco
 import { thaiToday } from '../../core/thai-time.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
 import { isoRange } from './dates.ts';
+import type { ShortenedRange } from '../../core/discord.ts';
 import { isShortened, REPORTS, type Fetched, type FetchJob, type SaraReport } from './fetch-report.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { rangeForRound } from './round-range.ts';
@@ -38,7 +39,7 @@ export type SaraNotices = {
   /** คำขอที่ตัวกันบล็อก (`METHOD path` ที่ปิดเลข/ชื่อแล้ว) */
   readonly blockedRequests: readonly string[];
   /** เว็บไม่ให้งานของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ */
-  readonly shortened: { readonly askedFrom: string; readonly from: string } | null;
+  readonly shortened: ShortenedRange | null;
 };
 /** สิ่งที่เทสต์สลับได้: เวลา เว็บปลายทาง คลัง และบัญชี */
 export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeoutMs'>> & {

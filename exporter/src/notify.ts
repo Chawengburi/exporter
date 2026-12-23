@@ -7,6 +7,7 @@ import {
   readNotifyLog,
   roundSummaryMessage,
   shortenedRangeMessage,
+  type ShortenedRange,
   wholeRoundFailedAlert,
   uploadDiscordMessages,
   webhookRedactor,
@@ -202,6 +203,8 @@ async function postToExportChannel(
 
 const SARA_SUMMARY_ROUND = '23';
 
+const unsent = (messages: readonly DiscordMessage[], alreadySent: ReadonlySet<string>): DiscordMessage[] => messages.filter((m) => !m.keys.every((k) => alreadySent.has(k)));
+
 /**
  * แจ้งผลหลังการรันของ SARA (exporter-sara ใบ 06): ล้มทุกใบ = เตือนหนึ่งครั้งต่อรอบต่อวัน · คำขอที่ถูกบล็อก = หนึ่งครั้งต่อวันต่อ path (รวมการสั่งระบุช่วงเอง) ·
  * สรุปที่รอบ 23 เท่านั้น · ตัดสินจากผลใน `_run.json` ไม่ใช่จากว่าการรันนี้มีงานไหม — ข้อความที่ส่งไม่สำเร็จครั้งก่อนจึงได้ส่งในการรันซ้ำ
@@ -210,8 +213,8 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
   /** ไม่มี = สั่งระบุช่วงเอง */
   readonly round?: string | undefined;
   readonly blockedRequests: readonly string[];
-  /** เว็บไม่ให้งานของปีก่อน (ใบ 09) — แจ้งครั้งเดียวต่อปี */
-  readonly shortened?: { readonly askedFrom: string; readonly from: string } | null;
+  /** เว็บให้งานเริ่มช้ากว่าที่ขอ (ใบ 09) — แจ้งครั้งเดียวต่อปี เฉพาะเมื่อไม่ได้งานของปีก่อนเลย (สั่งย้อนไกลกว่าที่เว็บมีไม่นับ) */
+  readonly shortened?: ShortenedRange | null;
   /** เวลาเริ่มรัน — ใช้หาวันของรอบ (รอบ 23 อาจจบหลังเที่ยงคืน) */
   readonly startedAt: Date;
   readonly durationMs?: number;
@@ -220,13 +223,13 @@ export const notifySara = async (opts: Omit<RoundNotifyOptions, 'now'> & {
     const { round, durationMs } = opts;
     const notices = [
       ...blockedRequestMessages({ site: 'sara', at, requests: opts.blockedRequests, alreadySent }),
-      ...(opts.shortened == null ? [] : [shortenedRangeMessage({ site: 'sara', at, ...opts.shortened })].filter((m) => !m.keys.every((k) => alreadySent.has(k)))),
+      ...(opts.shortened == null || opts.shortened.from < `${at.slice(0, 4)}-01-01` ? [] : unsent([shortenedRangeMessage({ site: 'sara', at, ...opts.shortened })], alreadySent)),
     ];
     if (round === undefined || !isRoundHour(round)) return notices; // ชั่วโมงผิดถูกปฏิเสธใน export แล้ว
     const results = await roundResultsOfToday(dataDir, 'sara', now);
     const mine = results.filter((r) => r.round === round);
     const summary = round === SARA_SUMMARY_ROUND && mine.some((r) => r.error === undefined)
-      ? [roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })].filter((m) => !m.keys.every((k) => alreadySent.has(k)))
+      ? unsent([roundSummaryMessage({ site: 'sara', round, at, results, ...(durationMs !== undefined ? { durationMs } : {}) })], alreadySent)
       : [];
     return [...wholeRoundFailedIfNew({ site: 'sara', round, at, results: mine, alreadySent }), ...notices, ...summary];
   });

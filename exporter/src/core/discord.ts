@@ -483,8 +483,11 @@ export function blockedRequestMessages(input: { readonly site: SiteId; readonly 
 /** กุญแจของเรื่องที่แจ้งครั้งเดียวต่อปี — อยู่ในบันทึกนานกว่ากุญแจอื่น ({@link KEEP_YEARLY_DAYS}) */
 const YEARLY_KEY = 'yearly@';
 
+/** เว็บให้ข้อมูลเริ่มช้ากว่าที่ขอ */
+export type ShortenedRange = { readonly askedFrom: string; readonly from: string };
+
 /** เว็บไม่ให้ข้อมูลของปีก่อน ช่วงจึงเริ่มช้ากว่าที่ขอ (exporter-sara ใบ 09) */
-export function shortenedRangeMessage(input: { readonly site: SiteId; readonly at: string; readonly askedFrom: string; readonly from: string }): DiscordMessage {
+export function shortenedRangeMessage(input: { readonly site: SiteId; readonly at: string } & ShortenedRange): DiscordMessage {
   const label = SITE_LABEL[input.site];
   return {
     keys: [`${YEARLY_KEY}short-range@${input.site}@${input.at.slice(0, 4)}`],

@@ -37,11 +37,13 @@ export type SaraSiteOptions = {
   /** ตารางสรุปที่ให้ไฟล์ผิด: แถวหาย, หัวตารางเปลี่ยน, หรือตัวสลับกดแล้วไม่เปลี่ยน */
   /** รายการคำขอไม่มีช่อง `wf_name` แล้ว */
   readonly noWorkFamilyField?: boolean;
+  /** หน้าไม่มีการ์ดยอดรวมเลย */
+  readonly noCards?: boolean;
   readonly summaryFault?: 'missing-row' | 'other-header' | 'switch-stuck';
 };
 
 /** ทำงานในหน้าเว็บจำลอง — ส่งเป็นข้อความ จึงห้ามอ้างตัวแปรข้างนอก */
-function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean; cardOffset: number; header: string[]; staff: string; summaryFault: string | null }): void {
+function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean; cardOffset: number; noCards: boolean; header: string[]; staff: string; summaryFault: string | null }): void {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   type Row = { a_id: string; a_date: string; af_name: string; a_closed: string; wf_name: string | null };
   const state = { rows: [] as Row[], from: cfg.firstDate, to: '' };
@@ -54,7 +56,7 @@ function reportPage(cfg: { year: number; firstDate: string; dropLastRow: boolean
   const render = () => {
     const rows = picked();
     const cards = ['Engineering', 'Housekeeping', 'IT'].map((f, i) => `<div><div>${(rows.filter((r) => r.af_name === f).length + (i === 0 ? cfg.cardOffset : 0)).toLocaleString('en-US')}</div><div>${f}</div><div>0%</div></div>`);
-    (root.querySelector('#cards') as HTMLElement).innerHTML = cards.join('');
+    (root.querySelector('#cards') as HTMLElement).innerHTML = cfg.noCards ? '' : cards.join('');
   };
   const exportCsv = () => {
     const rows = picked();
@@ -153,7 +155,7 @@ export type SaraSite = { readonly url: string; readonly hits: string[]; close():
 export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
   const hits: string[] = [];
   let files = 0;
-  const cfg = { year: opts.year ?? 2026, firstDate: opts.firstDate ?? `${opts.year ?? 2026}-01-01`, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
+  const cfg = { year: opts.year ?? 2026, firstDate: opts.firstDate ?? `${opts.year ?? 2026}-01-01`, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, noCards: opts.noCards === true, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://x');
     hits.push(`${req.method} ${pathname}`);
