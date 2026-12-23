@@ -66,7 +66,7 @@ node src/index.ts login --check
 node src/index.ts export --report reservations-search --from 01/01/2026 --to 31/01/2026
 
 # รอบรายวัน (ทั้ง 52 รายงาน) — รายงานตามวันของเมื่อวานไฟล์ละวัน + รายงาน snapshot ของวันนี้ + วันที่ขาดตั้งแต่วันเริ่มใช้งาน (ครั้งละ 3 วัน)
-# ทำเฉพาะที่ยังไม่สำเร็จ ไม่มีงาน = จบทันที — คำสั่งเดียวกับที่ Windmill รันทั้ง 12:00 / 15:00 / 18:00
+# ทำเฉพาะที่ยังไม่สำเร็จ ไม่มีงาน = จบทันที — สำหรับรันมือ (Windmill รันเป็นรอบดึงด้วย --round แทน ดูส่วนที่ 2)
 node src/index.ts export --report all --daily --json
 
 # ดึงวันของข้อมูลวันเดียวใหม่ (เช่น หลังมีปัญหา) — รายงานตามวันทั้ง 23 ตัวของวันนั้น ฉบับเก่าย้ายไป _superseded/
@@ -102,7 +102,7 @@ sha256) และ `_summary.txt` สรุปผลภาษาไทย:
 
 ## ส่วนที่ 2 — ใช้งานผ่าน Windmill
 
-ปกติไม่ต้องพิมพ์คำสั่งเองแล้ว เพราะ Windmill ตั้งให้รันวันละครั้งอัตโนมัติอยู่แล้ว (ดู
+ปกติไม่ต้องพิมพ์คำสั่งเองแล้ว เพราะ Windmill ตั้งให้รันอัตโนมัติวันละ 6 รอบอยู่แล้ว (04:00 / 08:00 / 12:00 / 16:00 / 20:00 / 23:00) (ดู
 [`windmill/INSTALL.md`](../windmill/INSTALL.md) ถ้าต้องติดตั้งใหม่) ส่วนนี้อธิบายว่าถ้าอยาก
 **ดูว่ามันทำงานสำเร็จไหม** หรือ **เพิ่ม/แก้สคริปต์เอง** ต้องทำยังไง
 
@@ -118,22 +118,22 @@ sha256) และ `_summary.txt` สรุปผลภาษาไทย:
 4. กด **Test** ก่อนเพื่อดูว่ารันผ่านจริง แล้วค่อยกด **Deploy** เพื่อให้มี path ถาวรที่ schedule
    (ด้านล่าง) ชี้ไปหาได้ — กด Test อย่างเดียวไม่พอ ตั้ง schedule ไม่ได้จนกว่าจะ Deploy
 
-ตัวอย่างจริงที่ใช้งานอยู่ (script `u/admin/pms_export_daily`):
+ตัวอย่างแบบย่อของ script ที่ใช้งานอยู่ (`u/admin/pms_export_round` — ฉบับเต็ม: `windmill/scripts/pms_export_round.sh` ซึ่งหาเลขรอบจากเวลาไทยเอง):
 
 ```bash
 #!/bin/bash
 set -euo pipefail
 cd /workspace/exporter
-node src/index.ts export --report all --daily --json
+node src/index.ts export --report all --round 12 --json
 ```
 
-สคริปต์รอบเก็บตก (`pms_export_daily_catchup`, 15:00/18:00) **เนื้อหาเดียวกันทุกตัวอักษร** — ตัววางแผนตัดสินเองว่ารอบนี้เหลืออะไรต้องทำ ·
+script เดียวใช้ทุกรอบ และรันซ้ำอีก 30 นาทีหลังแต่ละรอบ — ตัววางแผนตัดสินเองว่ารอบนี้เหลืออะไรต้องทำ · `pms_export_daily` / `pms_export_daily_catchup` เลิกใช้แล้ว (ADR-0017) ·
 ห้ามใส่ `--retry-failed` (เลิกใช้แล้ว ใส่มา = job ล้มทันที) · บนเครื่องที่ตั้งด้วย `node windmill/setup.mjs` สคริปต์มาจาก `windmill/scripts/*.sh`
 เอง (รันซ้ำ = deploy เวอร์ชันใหม่) · ตั้งเองในหน้าเว็บ = ต้องแก้เองให้ตรงกับไฟล์ใน repo
 
 ผลลงโฟลเดอร์ของวันของข้อมูลใน `exporter/data/hoteltime/daily/` เอง · exit code `0` = ผ่านหมด (หรือไม่มีงาน), `2` = ผ่านบางใบ,
 `1` = ไม่ได้อะไรเลย — 2 กับ 1 ทำให้ job ขึ้น "Failed" เพื่อให้มีคนเห็น — ดูรายละเอียดที่ `windmill/INSTALL.md` § 5 · จบรอบแล้วส่ง Discord เอง
-(สรุปทุกรอบรายวัน + แจ้งเตือน) ถ้ามี `DISCORD_WEBHOOK_URL_EXPORT` ใน `exporter/.env` (ขาอัปโหลดใช้ `DISCORD_WEBHOOK_URL_UPLOAD` คนละ channel)
+(สรุปเฉพาะรอบ 12:00 และ 23:00 + แจ้งเตือน) ถ้ามี `DISCORD_WEBHOOK_URL_EXPORT` ใน `exporter/.env` (ขาอัปโหลดใช้ `DISCORD_WEBHOOK_URL_UPLOAD` คนละ channel)
 
 ### วิธีดู log / ผลลัพธ์
 

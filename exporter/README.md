@@ -46,9 +46,9 @@ Requires **Node >= 22.18** because `.ts` is run directly with native type stripp
 After `npm link`, `exporter` can be called from any folder · output files are always under `exporter/data/` wherever it is run from · all times are
 **Thai time** ("today", folder names, file names) regardless of the machine's TZ (`src/core/thai-time.ts`)
 
-### Extraction round `--round HH` (HotelTime — ADR-0014)
+### Extraction round `--round HH` (both Sites — ADR-0014/0017)
 
-`exporter export --report all --round 12` runs one of six rounds (04, 08, 12, 16, 20, 23 Thai time): all snapshot reports + today's per-day reports (an incomplete version, re-fetched every round) + capped catch-up of missing days; rounds 08 and 12 also re-take **yesterday's** per-day reports. One browser session and one login per round (a lost session logs in again once; a transient failure retries on a fresh browser). Results are recorded under `<report>@round-<HH>` (`@redo-<HH>` for yesterday's re-take). The round hours of both Sites are fixed in the code (`src/core/rounds.json`; there is no `.env` switch — pause a round by disabling its schedule in the Windmill UI); a round that is not a round of that Site or is outside its time window exits at once without logging in. Files carry an `upload` flag in `_manifest.json`: only the 23:00 snapshot and per-day files of finished days are sent by `exporter upload` (the 12:00 round runs it). Not used by Windmill until the new schedule is deployed — see `docs/UBUNTU-UPDATE-2026-11-18.md`.
+`exporter export --report all --round 12` runs one of six rounds (04, 08, 12, 16, 20, 23 Thai time): all snapshot reports + today's per-day reports (an incomplete version, re-fetched every round) + capped catch-up of missing days; rounds 08 and 12 also re-take **yesterday's** per-day reports. One browser session and one login per round (a lost session logs in again once; a transient failure retries on a fresh browser). Results are recorded under `<report>@round-<HH>` (`@redo-<HH>` for yesterday's re-take). The round hours of both Sites are fixed in the code (`src/core/rounds.json`; there is no `.env` switch — pause a round by disabling its schedule in the Windmill UI); a round that is not a round of that Site or is outside its time window exits at once without logging in. Files carry an `upload` flag in `_manifest.json`: only the 23:00 snapshot and per-day files of finished days are sent by `exporter upload` (the 12:00 round runs it). Windmill runs every round of both Sites, and again 30 minutes later as the retry.
 
 ### Look-ahead arrival report `arrival-ahead` (HotelTime — ADR-0015)
 
@@ -64,8 +64,8 @@ A snapshot report of the arrival page for **today..+N days**, taken once in ever
 - **Period-close snapshots**: in the first 7 days of a month/year, the running totals of the period that just ended are taken, named `<period start>--<period end>__<id>.xlsx`, in the folder of the period's last day
 - **Automatic back-fill of missing days**: every run re-pulls the (report, data day) pairs that have not succeeded since the **go-live date** (`EXPORTER_GO_LIVE` in `.env`), newest first,
   at most 3 days per run (a cap from Windmill's 15-minute timeout) · no go-live date = only yesterday is pulled · **empty** (the site has no rows) counts as success ·
-  nothing to do = finishes immediately without opening a browser — so Windmill's 15:00/18:00 catch-up runs are the same command as the noon run
-- FoodStory: logs in once (solves the captcha itself with 2captcha if a key exists, otherwise a person does) and then sets the date range one day at a time within the same run · Windmill runs it every day at 12:00 (+ catch-up 15:00/18:00) · the Desktop icon is a fallback
+  nothing to do = finishes immediately without opening a browser — so it is safe to run again by hand (Windmill uses `--round`, above, not `--daily`)
+- FoodStory: logs in once (solves the captcha itself with 2captcha if a key exists, otherwise a person does) and then sets the date range one day at a time within the same run · on Windmill FoodStory runs in the extraction rounds above (`--round`) · the Desktop icon runs `--daily` as a fallback
   (`exporter/launchers/foodstory-daily.command` — place it with `bash exporter/launchers/install-desktop-launcher.sh`) guide:
   [`docs/FOODSTORY-DAILY-STAFF-GUIDE.md`](../docs/FOODSTORY-DAILY-STAFF-GUIDE.md)
 - After every daily run a Discord message is sent (below) · `data/<site>/daily/latest` points to today's folder
