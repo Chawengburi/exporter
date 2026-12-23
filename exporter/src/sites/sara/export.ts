@@ -10,11 +10,12 @@ import { createRedactor, reasonLine, redactError, type Redactor } from '../../co
 import { exitCodeFor, recordRun, type ReportOutcome } from '../../core/run-record.ts';
 import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
-import { exportListOfRequests, openManagementReport, readPageTotal, REPORT_PATH, setDateRange } from './report-page.ts';
+import { isoRange } from './dates.ts';
+import { exportListOfRequests, openManagementReport, readPageTotal, setDateRange } from './report-page.ts';
+import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { login, openSession, type Session } from './session.ts';
-import { FILTER_COLUMN, verifyListOfRequests } from './verify.ts';
+import { verifyListOfRequests } from './verify.ts';
 
-export const LIST_OF_REQUESTS = { id: 'list-of-requests', label: 'List of Requests' } as const;
 export const ALL_REPORTS = 'all';
 
 export type SaraExportOptions = {
@@ -76,18 +77,18 @@ async function fetchListOfRequests(session: Session, cfg: Config, range: DateRan
     const verified = verifyListOfRequests(bytes.toString('utf8'), { range, pageTotal });
     const entry: RawFileEntry = {
       file, site: 'sara', report: LIST_OF_REQUESTS.id, label: LIST_OF_REQUESTS.label, family: 'picture', runKind: 'manual',
-      range: { from: formatISO(range.from), to: formatISO(range.to) },
+      range: isoRange(range),
       actualRange: verified.actualRange,
       takenAt: thaiIsoString(takenAt),
       rows: verified.rows,
       sheets: [],
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
-      source: `${cfg.baseUrl}${REPORT_PATH}`,
+      source: `${cfg.baseUrl}${LIST_OF_REQUESTS.path}`,
       sourceName: download.suggestedFilename(),
-      filterColumn: FILTER_COLUMN,
-      filterNote: 'filtered by the created date (Thai time, both ends included)',
-      neverUpload: true, // ไฟล์มีชื่อพนักงาน — ไม่ส่ง uploader จนกว่าเจ้าของตัดสินใจ (spec)
+      filterColumn: LIST_OF_REQUESTS.filterColumn,
+      filterNote: LIST_OF_REQUESTS.filterNote,
+      neverUpload: LIST_OF_REQUESTS.neverUpload,
     };
     const moved = await publishRawFiles(outDir, [{ staged, entry }], takenAt);
     await recordPublished(outDir, [entry], moved, new Set(await readdir(outDir)), thaiIsoString(takenAt));
@@ -102,7 +103,7 @@ function okOutcome(range: DateRange, entry: RawFileEntry | null): ReportOutcome 
     report: LIST_OF_REQUESTS.id,
     status: 'ok',
     rows: entry?.rows ?? 0,
-    range: { from: formatISO(range.from), to: formatISO(range.to) },
+    range: isoRange(range),
     actualRange: entry?.actualRange ?? null,
     files: entry === null ? [] : [{ file: entry.file, rows: entry.rows!, sha256: entry.sha256 }],
     attempts: 1,
@@ -130,6 +131,7 @@ function print(opts: SaraExportOptions, outcome: ReportOutcome, outDir: string, 
 /** `export --site sara` แบบระบุช่วง — ลง `data/sara/backfill/<เวลา>/` · login ครั้งเดียว ไม่ลองซ้ำ (คนสั่งเห็นผลและสั่งใหม่ได้) · 0 = สำเร็จหรือช่วงว่าง, 1 = ล้ม */
 export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDeps = {}): Promise<number> {
   const now = deps.now ?? (() => new Date());
+  let redact: Redactor = createRedactor([]);
   let cfg: Config;
   let creds: Credentials;
   let range: DateRange;
@@ -138,14 +140,14 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
     const base = loadConfig();
     cfg = { ...base, baseUrl: deps.baseUrl ?? base.baseUrl, dataDir: deps.dataDir ?? base.dataDir, timeoutMs: deps.timeoutMs ?? base.timeoutMs };
     creds = deps.credentials ?? loadCredentials();
+    redact = createRedactor([creds.password, creds.username]);
   } catch (err) {
     if (!(err instanceof ConfigError || err instanceof OrderError)) throw err;
-    if (opts.json) console.log(JSON.stringify({ ok: false, code: 'config', text: err.message }, null, 2));
-    else console.error(`${chalk.red('✘ failed')}\n${err.message}`);
+    if (opts.json) console.log(JSON.stringify({ ok: false, code: 'config', text: redact(err.message) }, null, 2));
+    else console.error(`${chalk.red('✘ failed')}\n${redact(err.message)}`);
     return 1;
   }
 
-  const redact: Redactor = createRedactor([creds.password, creds.username]);
   const startedAt = now();
   const outDir = runFolder(cfg.dataDir, 'sara', 'manual', range, startedAt);
   let session: Session | undefined;
@@ -158,7 +160,7 @@ export async function runSaraExport(opts: SaraExportOptions, deps: SaraExportDep
     // บรรทัดแรกเท่านั้น — call log ของ Playwright แนบ HTML ของหน้ามาได้ ซึ่งมีชื่อพนักงาน
     outcome = { report: LIST_OF_REQUESTS.id, status: 'failed', error: reasonLine(redactError(err, redact)), attempts: 1 };
   }
-  const warnings = (session?.guard.unexpected() ?? []).map((r) => `blocked a request that SARA does not normally make: ${r}`);
+  const warnings = (session?.guard.unexpected() ?? []).map((r) => redact(`blocked a request that SARA does not normally make: ${r}`));
   await session?.close().catch(() => undefined);
   await recordRun(outDir, { site: 'sara', kind: 'manual', dataThrough: formatISO(range.to), startedAt, finishedAt: now(), outcomes: [outcome], warnings });
   print(opts, outcome, outDir, warnings);

@@ -26,6 +26,8 @@ export type SaraSiteOptions = {
   /** หน้า Report ส่งต่อไป Dashboard จาก server */
   readonly reportRedirect?: string;
   readonly captcha?: boolean;
+  /** คำตอบของรายการคำขอเป็นชุดว่าง แต่การ์ดยังแสดงยอด (`cardOffset`) */
+  readonly emptyList?: boolean;
 };
 
 /** ทำงานในหน้าเว็บจำลอง — ส่งเป็นข้อความ จึงห้ามอ้างตัวแปรข้างนอก */
@@ -87,6 +89,20 @@ function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: numbe
   try { new WebSocket(`ws://${location.host}/socket`); } catch { /* บล็อกแล้ว */ }
 }
 
+/** สิ่งที่ `context.route` มองไม่เห็น: คำขอตอนหน้ากำลังปิด, GET ที่ถูกส่งต่อไป logout, Dashboard ใน iframe/fetch, WebSocket ใน worker */
+const SNEAKY = `<script>
+addEventListener('pagehide', () => {
+  navigator.sendBeacon('/index.php/beacon', 'x');
+  fetch('/index.php/keepalive', { method: 'POST', body: 'x', keepalive: true }).catch(() => {});
+  fetch(new Request('/index.php/request-object', { method: 'PUT', body: 'x', keepalive: true })).catch(() => {});
+  const x = new XMLHttpRequest(); x.open('POST', '/index.php/xhr'); x.send('x');
+});
+new Image().src = '/index.php/go-out';
+fetch('/app').catch(() => {});
+document.addEventListener('DOMContentLoaded', () => { const f = document.createElement('iframe'); f.src = '/app'; f.style.display = 'none'; document.body.append(f); });
+try { new Worker(URL.createObjectURL(new Blob(["new WebSocket('ws://" + location.host + "/worker-socket')"]))); } catch {}
+</script>`;
+
 export type SaraSite = { readonly url: string; readonly hits: string[]; close(): Promise<void> };
 
 export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
@@ -97,6 +113,7 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
     hits.push(`${req.method} ${pathname}`);
     const loggedIn = /session=ok/.test(req.headers.cookie ?? '');
     const send = (status: number, type: string, body: string, headers: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': type, ...headers }); res.end(body); };
+    if (pathname === '/index.php/go-out') return send(302, 'text/plain', '', { location: '/index.php/admin/logout' });
     if (pathname === '/index.php/admin/login_new') {
       const fail = opts.login;
       return fail !== undefined
@@ -104,17 +121,17 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
         : send(200, 'application/json', '{"result_code":100,"role":2}', { 'set-cookie': 'session=ok; Path=/' });
     }
     if (pathname === '/index.php/api/v2/dashboard/reportrequests') {
-      const requests = opts.requests.map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', u_name: FAKE_STAFF }));
+      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', u_name: FAKE_STAFF }));
       return void setTimeout(() => send(200, 'application/json', JSON.stringify({ success: true, data: { requests } })), opts.dataDelayMs ?? 400);
     }
     if (/^\/app\/login\/?$/.test(pathname)) {
-      return send(200, 'text/html', `<form id="login-form"><input type="email"><input type="password"><button type="submit">LOGIN</button></form>${opts.captcha === true ? '<div class="g-recaptcha"></div>' : ''}
+      return send(200, 'text/html', `${SNEAKY}<form id="login-form"><input type="email"><input type="password"><button type="submit">LOGIN</button></form>${opts.captcha === true ? '<div class="g-recaptcha"></div>' : ''}
         <script>document.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const r = await fetch('/index.php/admin/login_new', { method: 'POST', body: new FormData(e.target) }); const j = await r.json(); if (r.ok) location.href = '/app'; };</script>`);
     }
     if (/^\/app\/report\/?$/.test(pathname)) {
       if (opts.reportRedirect !== undefined) return send(307, 'text/plain', '', { location: opts.reportRedirect });
       if (!loggedIn) return send(307, 'text/plain', '', { location: '/app/login' });
-      return send(200, 'text/html', `<div id="report"></div><script>(${reportPage.toString()})(${JSON.stringify(cfg)})</script>`);
+      return send(200, 'text/html', `${SNEAKY}<div id="report"></div><script>(${reportPage.toString()})(${JSON.stringify(cfg)})</script>`);
     }
     return send(200, 'text/html', 'DASHBOARD');
   });

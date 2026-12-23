@@ -1,41 +1,29 @@
 import { parseCsv } from '../../core/csv.ts';
-import { formatISO, parseISODate, type DateRange } from '../../core/order.ts';
+import type { DateRange } from '../../core/order.ts';
+import { dayOfSaraTimestamp, isoRange, type IsoRange } from './dates.ts';
+import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 
 /** ไฟล์ที่ไม่ผ่านการตรวจ — ข้อความบอกตำแหน่ง วันที่ และ Request ID เท่านั้น ไม่มีค่าช่องอื่น (มีชื่อพนักงาน) */
 export class SaraFileError extends Error {
   override readonly name = 'SaraFileError';
 }
 
-/** หัวตารางของ List of Requests (recon 2026-12-22) — ทั้งชื่อและลำดับ */
-const LIST_OF_REQUESTS_HEADER = [
-  'Request Family', 'Department', 'Created On', 'Location', 'Title', 'Description', 'Closed On', 'Resolution Time', 'Due Time',
-  'Requestor', 'Owner Name', 'Status', 'Request ID', 'Closing/Onhold Comment',
-] as const;
-export const FILTER_COLUMN = 'Created On';
-const CREATED_ON = LIST_OF_REQUESTS_HEADER.indexOf(FILTER_COLUMN);
-const REQUEST_ID = LIST_OF_REQUESTS_HEADER.indexOf('Request ID');
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const HEADER: readonly string[] = LIST_OF_REQUESTS.header;
+const CREATED_ON = HEADER.indexOf(LIST_OF_REQUESTS.filterColumn);
+const REQUEST_ID = HEADER.indexOf(LIST_OF_REQUESTS.idColumn);
 
-/** `13-Dec-26 12:25 AM` → `2026-12-13` · อ่านไม่ได้หรือไม่มีวันนั้นจริง = null */
-function createdDay(text: string): string | null {
-  const m = /^(\d{2})-([A-Z][a-z]{2})-(\d{2}) \d{2}:\d{2} [AP]M$/.exec(text.trim());
-  if (m === null) return null;
-  const day = parseISODate(`20${m[3]}-${String(MONTHS.indexOf(m[2]!) + 1).padStart(2, '0')}-${m[1]}`);
-  return day === null ? null : formatISO(day);
-}
-
-export type VerifiedFile = { readonly rows: number; readonly actualRange: { readonly from: string; readonly to: string } | null };
+export type VerifiedFile = { readonly rows: number; readonly actualRange: IsoRange | null };
 
 export function verifyListOfRequests(text: string, expected: { readonly range: DateRange; readonly pageTotal: number }): VerifiedFile {
   const [header = [], ...rows] = parseCsv(text);
-  if (header.length !== LIST_OF_REQUESTS_HEADER.length) {
-    throw new SaraFileError(`the header has ${header.length} columns, expected ${LIST_OF_REQUESTS_HEADER.length} — the site may have changed`);
+  if (header.length !== HEADER.length) {
+    throw new SaraFileError(`the header has ${header.length} columns, expected ${HEADER.length} — the site may have changed`);
   }
-  LIST_OF_REQUESTS_HEADER.forEach((name, i) => {
+  HEADER.forEach((name, i) => {
     if (header[i] !== name) throw new SaraFileError(`column ${i + 1} is ${JSON.stringify(header[i])}, expected ${JSON.stringify(name)} — the site may have changed`);
   });
 
-  const [from, to] = [formatISO(expected.range.from), formatISO(expected.range.to)];
+  const { from, to } = isoRange(expected.range);
   const ids = new Set<string>();
   const days: string[] = [];
   rows.forEach((row, i) => {
@@ -45,8 +33,8 @@ export function verifyListOfRequests(text: string, expected: { readonly range: D
     if (!/^\d+$/.test(id)) throw new SaraFileError(`${line}: "Request ID" is not a number`);
     if (ids.has(id)) throw new SaraFileError(`Request ID ${id} appears more than once`);
     ids.add(id);
-    const day = createdDay(row[CREATED_ON]!);
-    if (day === null) throw new SaraFileError(`${line}: "${FILTER_COLUMN}" cannot be read as a date`);
+    const day = dayOfSaraTimestamp(row[CREATED_ON]!);
+    if (day === null) throw new SaraFileError(`${line}: "${LIST_OF_REQUESTS.filterColumn}" cannot be read as a date`);
     if (day < from || day > to) throw new SaraFileError(`Request ID ${id} was created on ${day}, outside ${from} to ${to}`);
     days.push(day);
   });

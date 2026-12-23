@@ -18,12 +18,19 @@ export type Config = {
 };
 export type Credentials = { readonly username: string; readonly password: string };
 
+/** รับค่าแบบเดียวกับ Site อื่น */
+function envBool(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const v = env[name]?.trim().toLowerCase() ?? '';
+  if (v === '') return fallback;
+  if (['true', '1', 'yes'].includes(v)) return true;
+  if (['false', '0', 'no'].includes(v)) return false;
+  throw new ConfigError(`${name} must be true/false — got ${JSON.stringify(env[name])}`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const headless = env.SARA_HEADLESS?.trim().toLowerCase() || 'true';
-  if (headless !== 'true' && headless !== 'false') throw new ConfigError(`SARA_HEADLESS must be true/false — got ${JSON.stringify(env.SARA_HEADLESS)}`);
   return {
     baseUrl: new URL(env.SARA_BASE_URL?.trim() || 'https://hotelservices.online').origin,
-    headless: headless === 'true',
+    headless: envBool(env, 'SARA_HEADLESS', true),
     timeoutMs: 45_000,
     dataDir: path.join(PROJECT_ROOT, 'data'),
   };

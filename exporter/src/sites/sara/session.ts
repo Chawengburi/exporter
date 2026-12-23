@@ -17,6 +17,12 @@ const LOGIN_REFUSED: Readonly<Record<string, string>> = {
   104: 'the account is archived',
   105: 'the account has no access to the web pages',
 };
+/** control ที่แตะได้ในหน้า login (allowlist) — ของหน้า Report อยู่ใน report-page.ts */
+const CONTROLS = {
+  email: (page: Page) => page.locator('#login-form input[type="email"]'),
+  password: (page: Page) => page.locator('#login-form input[type="password"]'),
+  submit: (page: Page) => page.locator('#login-form button[type="submit"]'),
+} as const;
 const CAPTCHA = 'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, input[autocomplete="one-time-code"]';
 
 export async function openSession(cfg: Config, opts: { readonly headful: boolean; readonly slowMoMs?: number }): Promise<Session> {
@@ -56,14 +62,13 @@ export async function login(session: Session, cfg: Config, creds: Credentials): 
   await page.goto(`${cfg.baseUrl}/app/login`, { waitUntil: 'load' });
   await page.waitForLoadState('networkidle'); // ก่อน hydrate เสร็จ ปุ่มจะ submit ฟอร์มแบบ HTML ธรรมดา
   if ((await page.locator(CAPTCHA).count()) > 0) throw new LoginError('SARA asks for a captcha or a one-time code — stopped without logging in');
-  const form = page.locator('#login-form');
-  await form.locator('input[type="email"]').fill(creds.username);
-  await form.locator('input[type="password"]').fill(creds.password);
+  await CONTROLS.email(page).fill(creds.username);
+  await CONTROLS.password(page).fill(creds.password);
   // login ผ่านแล้วเว็บพาไป Dashboard เอง (ถูกบล็อก) — รอจนหน้า error ของการนำทางนั้นขึ้นแล้ว ไม่งั้นมันมาขัดการเปิดหน้า Report
   const leaving = page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame(), timeout: 5_000 }).catch(() => undefined);
   const [res] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === LOGIN_API),
-    form.locator('button[type="submit"]').click(),
+    CONTROLS.submit(page).click(),
   ]);
   if (!res.ok()) {
     const code = String(((await jsonOrNull(res, 5_000)) as { result_code?: unknown } | null)?.result_code ?? '');

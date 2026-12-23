@@ -1,7 +1,9 @@
 import type { Download, Locator, Page } from 'playwright';
-import { formatISO, type DateRange } from '../../core/order.ts';
+import type { DateRange } from '../../core/order.ts';
 import { thaiDateOf } from '../../core/thai-time.ts';
 import type { Config } from './config.ts';
+import { formatSaraDate, isoRange } from './dates.ts';
+import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { jsonOrNull } from './session.ts';
 
 export class ReportPageError extends Error {
@@ -12,7 +14,6 @@ export class SessionLostError extends Error {
 }
 
 const REQUESTS_API = '/index.php/api/v2/dashboard/reportrequests';
-export const REPORT_PATH = '/app/report/';
 
 /** ทุก control ที่แตะได้ในหน้า Report (allowlist) — โมดูลนี้หา element เพื่อกดหรือพิมพ์จากที่นี่ที่เดียว */
 const CONTROLS = {
@@ -28,14 +29,17 @@ export type LoadedRequest = { readonly createdOn: string; readonly family: strin
 
 /** เปิดหน้า Report ใหม่และเลือก Management Report · คืนคำขอทั้งหมดที่หน้าโหลดมา (หน้ากรองวันที่จากชุดนี้ในเบราว์เซอร์) */
 export async function openManagementReport(page: Page, cfg: Config): Promise<readonly LoadedRequest[]> {
-  await page.goto(`${cfg.baseUrl}${REPORT_PATH}`, { waitUntil: 'load' });
+  await page.goto(`${cfg.baseUrl}${LIST_OF_REQUESTS.path}`, { waitUntil: 'load' });
   const card = CONTROLS.managementReport(page);
   const onLoginPage = page.waitForURL(/\/app\/login\/?$/, { waitUntil: 'commit' }).then(() => true, () => false);
   if (await Promise.race([onLoginPage, card.waitFor().then(() => false)])) throw new SessionLostError('SARA sent the Report page back to the login page');
   const [res] = await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === REQUESTS_API), card.click()]);
   if (res.status() === 401) throw new SessionLostError('SARA says the session is no longer logged in');
-  const list = ((await jsonOrNull(res, cfg.timeoutMs)) as { data?: { requests?: unknown } } | null)?.data?.requests;
-  if (!res.ok() || !Array.isArray(list)) throw new ReportPageError(`the request list did not load (HTTP ${res.status()})`);
+  const body = (await jsonOrNull(res, cfg.timeoutMs)) as { success?: unknown; data?: { requests?: unknown } } | null;
+  const list = body?.data?.requests;
+  if (!res.ok() || body?.success === false || !Array.isArray(list)) throw new ReportPageError(`the request list did not load (HTTP ${res.status()})`);
+  // รายการนี้คือทั้งปี ไม่ใช่เฉพาะช่วงที่เลือก — ว่างทั้งชุดแยกไม่ออกจากเว็บตอบผิด จึงล้ม ไม่บันทึกว่า "ช่วงว่าง"
+  if (list.length === 0) throw new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
   return list.map((r: { a_date?: unknown; af_name?: unknown }) => {
     const seconds = Number(r.a_date);
     const createdOn = Number.isFinite(seconds) && seconds > 0 ? thaiDateOf(new Date(seconds * 1000).toISOString()) : null;
@@ -44,13 +48,9 @@ export async function openManagementReport(page: Page, cfg: Config): Promise<rea
   });
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-/** `DD-MMM-YY` — รูปแบบของช่องวันที่ในหน้า */
-export const pageDate = (d: Date): string => `${String(d.getUTCDate()).padStart(2, '0')}-${MONTHS[d.getUTCMonth()]}-${String(d.getUTCFullYear()).slice(2)}`;
-
 /** ตั้ง from ก่อน to (to ที่อยู่ก่อน from ถูกเว็บทิ้ง) แล้วอ่านกลับทั้งสองช่อง — เว็บทิ้งวันที่ที่ไม่รับโดยไม่บอก จึงไม่ตรง = ล้ม */
 export async function setDateRange(page: Page, range: DateRange): Promise<void> {
-  const fields = [['from', pageDate(range.from)], ['to', pageDate(range.to)]] as const;
+  const fields = [['from', formatSaraDate(range.from)], ['to', formatSaraDate(range.to)]] as const;
   for (const [name, value] of fields) {
     await CONTROLS[name](page).fill(value);
     await CONTROLS[name](page).press('Escape'); // ปิดปฏิทินที่เด้งขึ้นมาบังปุ่ม
@@ -78,7 +78,7 @@ async function cardsTotal(page: Page, families: readonly string[]): Promise<numb
  * และตัดสิน "ว่าง" ได้โดยไม่ต้องรอดาวน์โหลด (วัดกับเว็บจริง 2026-12-23 ห้าช่วง ตรงทุกช่วงรวมช่วงว่าง) · ไม่เท่ากันจนหมดเวลา = ล้ม
  */
 export async function readPageTotal(page: Page, loaded: readonly LoadedRequest[], range: DateRange, timeoutMs: number): Promise<number> {
-  const [from, to] = [formatISO(range.from), formatISO(range.to)];
+  const { from, to } = isoRange(range);
   const expected = loaded.filter((r) => r.createdOn >= from && r.createdOn <= to).length;
   const families = [...new Set(loaded.map((r) => r.family))];
   const deadline = Date.now() + timeoutMs;

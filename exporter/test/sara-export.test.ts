@@ -72,10 +72,13 @@ test('ดึงช่วงที่ระบุ: ไฟล์ดิบลงค
 
   assert.equal(r.hits.filter((h) => h === 'POST /index.php/admin/login_new').length, 1);
   assert.deepEqual(r.hits.filter((h) => !h.startsWith('GET ') && !h.endsWith('/login_new')), []);
-  assert.ok(!r.hits.includes('GET /app'), 'Dashboard must not be opened');
+  for (const never of ['GET /app', 'GET /index.php/admin/logout', 'GET /socket', 'GET /worker-socket']) assert.ok(!r.hits.includes(never), never);
   const warnings = r.run!.runs[0]!.warnings ?? [];
   assert.ok(warnings.some((w) => w.includes('POST /index.php/logging')), warnings.join('\n'));
   assert.ok(warnings.some((w) => w.includes('DELETE /index.php/api/v2/sections/:n')), warnings.join('\n'));
+  for (const p of ['POST /index.php/beacon', 'POST /index.php/keepalive', 'PUT /index.php/request-object', 'POST /index.php/xhr', 'GET /index.php/admin/logout']) {
+    assert.ok(warnings.some((w) => w.includes(p)), `${p} not in:\n${warnings.join('\n')}`);
+  }
   assert.ok(!warnings.some((w) => w.includes('/app')), 'the Dashboard redirect happens every run and is not a warning');
 
   const everything = `${r.out}${JSON.stringify(r.run)}${JSON.stringify(r.manifest)}`;
@@ -112,6 +115,12 @@ test('ไฟล์แถวไม่ครบ หรือยอดบนหน�
   assert.equal(cards.code, 1);
   assert.match(errorOf(cards), /the page shows 4 requests, the data it loaded has 3/);
   assert.deepEqual(await csvFiles(cards), []);
+});
+
+test('รายการคำขอว่างทั้งชุดขณะที่การ์ดมียอด = ล้ม ไม่ใช่ "ช่วงว่าง"', { timeout: 60_000 }, async (t) => {
+  const r = await run(t, { emptyList: true, cardOffset: 5 });
+  assert.equal(r.code, 1, r.out);
+  assert.match(errorOf(r), /the site returned no requests at all/);
 });
 
 test('login ไม่ผ่าน / พบ captcha: หยุด ไม่ลองซ้ำ บันทึกเป็นชนิด login', { timeout: 60_000 }, async (t) => {

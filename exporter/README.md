@@ -192,7 +192,7 @@ and **our own Excel-serial rounding bug**, which would have shifted the dates of
 
 ```
 src/
-  index.ts                    commander wiring · --site hoteltime | foodstory (ADR-0004)
+  index.ts                    commander wiring · --site hoteltime | foodstory | sara (ADR-0004)
   core/                       only things proven not to be tied to any site
     order.ts                  the order · splitting into monthly chunks · halving on hitting the cap · back-fill/baseline ranges
     run-planner.ts            the run planner (pure functions): which days/reports to pull · back-fill missing days · period-close snapshots · baseline
@@ -222,6 +222,7 @@ data/                   the output store (ADR-0005) — every run folder has the
   hoteltime/backfill/<YYYY-MM-DD_HHMMSS>/   back-fill / --from/--to / --last-days, one folder per run
   foodstory/daily/<YYYY-MM>/<YYYY-MM-DD>/   FoodStory --daily: the folder = the data day + daily/latest
   foodstory/monthly/<YYYY-MM>[__<YYYY-MM-DD>]/  FoodStory monthly (re-pulls get a folder with the pull date) — xlsx + _manifest.json instead of CSV/_raw/
+  sara/backfill/<YYYY-MM-DD_HHMMSS>/        SARA --from/--to: the CSV as downloaded, one folder per run (an empty range has no file, only _run.json)
   foodstory/_downloads/                     staging for files during download (the final file is moved into the run folder)
   _notify/discord.json                      what has been sent to Discord / could not be sent (prevents repeats)
 downloads*/             legacy from before the new store — moved into data/ (ticket 05), awaiting deletion by the system owner (gitignored)
