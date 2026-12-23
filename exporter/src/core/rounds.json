@@ -3,6 +3,6 @@
   "hoteltime": ["04", "08", "12", "16", "20", "23"],
   "foodstory": ["04", "08", "12", "16", "20", "23"],
   "sara": ["04", "08", "12", "16", "20", "23"],
-  "saraScheduledFrom": null,
+  "saraScheduledFrom": "2026-12-24",
   "trial": ["04"]
 }
