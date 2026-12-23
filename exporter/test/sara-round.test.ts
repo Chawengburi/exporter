@@ -8,7 +8,8 @@ import type { RawManifest } from '../src/core/raw-manifest.ts';
 import type { RunRecord } from '../src/core/run-record.ts';
 import type { RoundHour } from '../src/core/run-planner.ts';
 import { thaiToday } from '../src/core/thai-time.ts';
-import { REPORTS, runSaraExport, type SaraExportDeps, type SaraExportOptions } from '../src/sites/sara/export.ts';
+import { REPORTS as ALL } from '../src/sites/sara/fetch-report.ts';
+import { runSaraExport, type SaraExportDeps, type SaraExportOptions } from '../src/sites/sara/export.ts';
 import { rangeForRound } from '../src/sites/sara/round-range.ts';
 import { startSaraSite, type FakeRequest, type SaraSiteOptions } from './_sara-site.ts';
 
@@ -40,6 +41,7 @@ const REQUESTS: readonly FakeRequest[] = [
   { id: 10000004, created: '2026-12-23T09:00', family: 'IT' },
 ];
 const LOGIN = 'POST /index.php/admin/login_new';
+const REPORTS = ALL.slice(0, 1); // List of Requests — ตารางสรุปอยู่ใน sara-summary.test.ts
 const newStore = () => mkdtemp(path.join(tmpdir(), 'sara-round-'));
 
 type Ran = { code: number; out: string; hits: string[]; folder: string; run: RunRecord | null; manifest: RawManifest | null; csv: string[] };
@@ -54,7 +56,7 @@ async function round(
   try {
     code = await runSaraExport(
       { reportId: 'all', round: hour, headful: false, json: false, ...extra.opts },
-      { now: () => new Date(at), baseUrl: server.url, dataDir, credentials: { username: 'robot@example.com', password: 'secret-pass-123' }, timeoutMs: 6_000, ...extra.deps },
+      { now: () => new Date(at), baseUrl: server.url, dataDir, credentials: { username: 'robot@example.com', password: 'secret-pass-123' }, timeoutMs: 6_000, reports: REPORTS, ...extra.deps },
     );
   } finally {
     for (const s of spies) s.mock.restore();

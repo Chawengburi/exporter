@@ -1,24 +1,20 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import chalk from 'chalk';
-import { saveDownload } from '../../core/download.ts';
 import { loginFailureReason } from '../../core/failure-kind.ts';
 import { formatDMY, formatISO, OrderError, parseDMY, type DateRange } from '../../core/order.ts';
-import { latestPointer, pictureFileName, runFolder } from '../../core/placement.ts';
+import { latestPointer, runFolder } from '../../core/placement.ts';
 import { checkReachable, preflightEnabled } from '../../core/preflight.ts';
-import { publishRawFiles, recordPublished, stampUploadPolicy, type RawFileEntry } from '../../core/raw-manifest.ts';
+import type { RawFileEntry } from '../../core/raw-manifest.ts';
 import { createRedactor, reasonLine, redactError, type Redactor } from '../../core/redact.ts';
 import { admitRound, planRound, roundItems, roundLoginRetryBlocked, SARA_ROUNDS, storeStateFrom, type RoundHour } from '../../core/run-planner.ts';
 import { exitCodeFor, readRunRecord, recordRun, type ReportOutcome, type RunRecord } from '../../core/run-record.ts';
-import { thaiIsoString, thaiToday } from '../../core/thai-time.ts';
+import { thaiToday } from '../../core/thai-time.ts';
 import { ConfigError, loadConfig, loadCredentials, type Config, type Credentials } from './config.ts';
 import { isoRange } from './dates.ts';
-import { exportListOfRequests, openManagementReport, readPageTotal, setDateRange } from './report-page.ts';
+import { REPORTS, type FetchJob, type SaraReport } from './fetch-report.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
 import { rangeForRound } from './round-range.ts';
 import { login, LoginError, openSession, type Session } from './session.ts';
-import { verifyListOfRequests } from './verify.ts';
 
 export const ALL_REPORTS = 'all';
 
@@ -46,18 +42,6 @@ export type SaraExportDeps = Partial<Pick<Config, 'baseUrl' | 'dataDir' | 'timeo
   readonly reports?: readonly SaraReport[];
 };
 
-/** การดึงหนึ่งใบ: ช่วงที่ขอ โฟลเดอร์ปลายทาง และรอบ (ไม่มี = สั่งระบุช่วงเอง) */
-type FetchJob = {
-  readonly session: Session;
-  readonly cfg: Config;
-  readonly range: DateRange;
-  readonly outDir: string;
-  readonly now: () => Date;
-  readonly round?: { readonly hour: RoundHour; readonly today: string };
-};
-/** รายงานหนึ่งใบของ SARA — `fetch` วางไฟล์ลงคลังเมื่อผ่านทุกการตรวจ · `null` = ช่วงนี้ว่าง */
-export type SaraReport = { readonly id: string; readonly fetch: (job: FetchJob) => Promise<RawFileEntry | null> };
-
 const INSTEAD = `use --site sara --report ${LIST_OF_REQUESTS.id} --from DD/MM/YYYY --to DD/MM/YYYY`;
 
 /** โหมดของ Site อื่นที่ไม่มีความหมายกับ SARA — ปฏิเสธก่อนแตะเว็บ พร้อมบอกคำสั่งที่ใช้แทน */
@@ -77,10 +61,10 @@ function resolveRange(opts: SaraExportOptions, today: Date): DateRange {
   return range;
 }
 
-/** งานของการรันหนึ่งครั้ง: รายงานพร้อม id ที่ใช้บันทึกผล ทุกใบใช้ช่วงและโฟลเดอร์เดียวกัน */
+/** งานของการรันหนึ่งครั้ง: รายงานพร้อม id ที่ใช้บันทึกผลและช่วงของตัวเอง ทุกใบลงโฟลเดอร์เดียวกัน · `range` = ช่วงที่กว้างที่สุดของการรัน */
 type Work = {
   readonly kind: 'daily' | 'manual';
-  readonly items: readonly { readonly report: SaraReport; readonly recordId: string }[];
+  readonly items: readonly { readonly report: SaraReport; readonly recordId: string; readonly range: DateRange }[];
   readonly range: DateRange;
   readonly outDir: string;
   readonly round?: FetchJob['round'];
@@ -92,7 +76,7 @@ function planBackfill(opts: SaraExportOptions, cfg: Config, reports: readonly Sa
   const chosen = opts.reportId === ALL_REPORTS ? reports : reports.filter((r) => r.id === opts.reportId);
   if (chosen.length === 0) throw new ConfigError(`unknown report "${opts.reportId}"\n  available: ${[...reports.map((r) => r.id), ALL_REPORTS].join(', ')}`);
   const range = resolveRange(opts, thaiToday(at));
-  return { kind: 'manual', items: chosen.map((report) => ({ report, recordId: report.id })), range, outDir: runFolder(cfg.dataDir, 'sara', 'manual', range, at) };
+  return { kind: 'manual', items: chosen.map((report) => ({ report, recordId: report.id, range })), range, outDir: runFolder(cfg.dataDir, 'sara', 'manual', range, at) };
 }
 
 /** รอบดึง (ADR-0014) — ทุกใบเป็นรายงาน snapshot ในโฟลเดอร์ของวันนี้ ผลใต้ `<report>@round-HH` · ใบที่สำเร็จแล้วในรอบนี้ไม่ดึงซ้ำ */
@@ -118,54 +102,15 @@ async function planSaraRound(opts: SaraExportOptions, cfg: Config, reports: read
   if (roundLoginRetryBlocked(record?.reports ?? {}, round)) {
     return { idle: { code: 'login_not_retried', text: `round ${round}: login already failed in this round for a reason a second try cannot fix — the next round tries again` } };
   }
-  const planned = reports.map((r) => ({ id: r.id, family: 'picture' as const }));
+  const planned = reports.map((r) => ({ id: r.id, family: 'picture' as const, ...(r.rounds !== undefined ? { rounds: r.rounds } : {}) }));
   const plan = planRound({ now: at, round, enabled: SARA_ROUNDS, reports: planned, state: storeStateFrom(record === null ? [] : [{ day: today, record }], planned) });
-  const items = roundItems(plan, round).map((i) => ({ report: reports.find((r) => r.id === i.report)!, recordId: i.recordId }));
+  const items = roundItems(plan, round).map((i) => {
+    const report = reports.find((r) => r.id === i.report)!;
+    return { report, recordId: i.recordId, range: rangeForRound(date, round, report.rangeRule) };
+  });
   if (items.length === 0) return { idle: { code: 'nothing_to_do', text: `round ${round} of ${today}: nothing left to take — every report of this round is done; no login needed` } };
   return { kind: 'daily', items, range: rangeForRound(date, round), outDir, round: { hour: round, today } };
 }
-
-async function fetchListOfRequests({ session, cfg, range, outDir, now, round }: FetchJob): Promise<RawFileEntry | null> {
-  const { page } = session;
-  const loaded = await openManagementReport(page, cfg);
-  await setDateRange(page, range);
-  const pageTotal = await readPageTotal(page, loaded, range, cfg.timeoutMs);
-  if (pageTotal === 0) return null; // เว็บไม่สร้างไฟล์ของช่วงว่าง
-
-  // พักไฟล์นอกโฟลเดอร์รอบ — ไฟล์ที่ไม่ผ่านจึงไม่เคยอยู่ในคลัง · ใต้ data/ เดียวกันเพราะ publishRawFiles ใช้ rename
-  const staging = path.join(cfg.dataDir, 'sara', `_downloads-${process.pid}`);
-  try {
-    const download = await exportListOfRequests(page);
-    const takenAt = now();
-    const file = pictureFileName('sara', takenAt, LIST_OF_REQUESTS.id, 'csv');
-    const staged = await saveDownload(download, staging, file);
-    const bytes = await readFile(staged);
-    const verified = verifyListOfRequests(bytes.toString('utf8'), { range, pageTotal });
-    const measured: RawFileEntry = {
-      file, site: 'sara', report: LIST_OF_REQUESTS.id, label: LIST_OF_REQUESTS.label, family: 'picture', runKind: round === undefined ? 'manual' : 'daily',
-      range: isoRange(range),
-      actualRange: verified.actualRange,
-      takenAt: thaiIsoString(takenAt),
-      rows: verified.rows,
-      sheets: [],
-      bytes: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      source: `${cfg.baseUrl}${LIST_OF_REQUESTS.path}`,
-      sourceName: download.suggestedFilename(),
-      filterColumn: LIST_OF_REQUESTS.filterColumn,
-      filterNote: LIST_OF_REQUESTS.filterNote,
-      neverUpload: LIST_OF_REQUESTS.neverUpload,
-    };
-    const entry = round === undefined ? measured : stampUploadPolicy(measured, round.today, round.hour);
-    const moved = await publishRawFiles(outDir, [{ staged, entry }], takenAt);
-    await recordPublished(outDir, [entry], moved, new Set(await readdir(outDir)), thaiIsoString(takenAt));
-    return entry;
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
-}
-
-export const REPORTS: readonly SaraReport[] = [{ id: LIST_OF_REQUESTS.id, fetch: fetchListOfRequests }];
 
 const okOutcome = (report: string, range: DateRange, entry: RawFileEntry | null): ReportOutcome => ({
   report,
@@ -200,10 +145,10 @@ async function runWork(work: Work, opts: SaraExportOptions, cfg: Config, creds: 
       // ตัวบอก "login ล้มทั้งรอบ" ห้ามการรันซ้ำที่ :30 (roundLoginRetryBlocked) — ใส่เฉพาะเมื่อเว็บปฏิเสธจริง · เน็ตสะดุดหรือเว็บล่มระหว่าง login ต้องลองใหม่ได้
       outcomes.push(...allFailed(err instanceof LoginError ? loginFailureReason(reason(err)) : reason(err), 1));
     }
-    for (const { report, recordId } of outcomes.length > 0 ? [] : work.items) {
+    for (const { report, recordId, range } of outcomes.length > 0 ? [] : work.items) {
       try {
-        const entry = await report.fetch({ session, cfg, range: work.range, outDir: work.outDir, now, ...(work.round !== undefined ? { round: work.round } : {}) });
-        outcomes.push(okOutcome(recordId, work.range, entry));
+        const entry = await report.fetch({ session, cfg, range, outDir: work.outDir, now, ...(work.round !== undefined ? { round: work.round } : {}) });
+        outcomes.push(okOutcome(recordId, range, entry));
       } catch (err) {
         outcomes.push({ report: recordId, status: 'failed', error: reason(err), attempts: 1 });
       }
@@ -221,11 +166,10 @@ function print(json: boolean, work: Work, outcomes: readonly ReportOutcome[], wa
     console.log(JSON.stringify({ ok: !failed, code: failed ? 'export_failed' : 'exported', runKind: work.kind, range: isoRange(work.range), totalRows, reports: outcomes, warnings, outDir: work.outDir }, null, 2));
     return;
   }
-  const { from, to } = isoRange(work.range);
   for (const o of outcomes) {
     if (o.status === 'failed') console.error(`${chalk.red('✘')} ${o.report}  failed\n${o.error}`);
-    else if (o.files.length === 0) console.log(`${chalk.green('✔')} ${o.report}  empty — no request was created in ${from}--${to}`);
-    else for (const f of o.files) console.log(`${chalk.green('✔')} ${f.file}  ${f.rows} rows  ${chalk.dim(`(${from}--${to})`)}`);
+    else if (o.files.length === 0) console.log(`${chalk.green('✔')} ${o.report}  empty — nothing in ${o.range.from}--${o.range.to}`);
+    else for (const f of o.files) console.log(`${chalk.green('✔')} ${f.file}  ${f.rows} rows  ${chalk.dim(`(${o.range.from}--${o.range.to})`)}`);
   }
   console.log(`${chalk.dim('files in')}  ${work.outDir}/  ${chalk.dim('(summary in _summary.txt)')}`);
   for (const w of warnings) console.log(chalk.yellow(`⚠ ${w}`));

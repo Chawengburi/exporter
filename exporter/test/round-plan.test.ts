@@ -208,3 +208,10 @@ test('period-close: at most PERIOD_CLOSE_CAP_PER_ROUND per round (Windmill timeo
   const next = planRound({ now: thai('12:05', '2026-12-01'), round: '12', enabled: ROUND_HOURS, reports: many, state: store(...p.periodCloses.map((c) => [`${c.report}@period-close@${c.day}`, 'data'] as [string, 'data'])), goLive: null });
   assert.deepEqual(days(next.periodCloses), ['c@2026-11-30', 'd@2026-11-30']);
 });
+
+test('รายงานที่อยู่เฉพาะบางรอบ (`rounds`): รอบอื่นไม่ดึง · ไม่ระบุ = ทุกรอบ', () => {
+  const reports: readonly PlannedReport[] = [{ id: 'every', family: 'picture' }, { id: 'night', family: 'picture', rounds: ['23'] }];
+  const taken = (round: RoundHour) => planRound({ now: thai(`${round}:05`), round, enabled: ROUND_HOURS, reports, state: new Map() }).pictures.map((i) => i.report);
+  for (const r of ['04', '08', '12', '16', '20'] as const) assert.deepEqual(taken(r), ['every'], r);
+  assert.deepEqual(taken('23'), ['every', 'night']);
+});

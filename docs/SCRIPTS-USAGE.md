@@ -168,7 +168,8 @@ From 2026-11-18 HotelTime is pulled in up to six **extraction rounds** a day (AD
 
 | Item | SARA |
 |---|---|
-| What is taken | Every report as a snapshot, by created date: the last 7 days (today − 7 to today); round `23` from 1 January, or from today − 60 if that is earlier |
+| What is taken | By created date, as snapshots. List of Requests: the last 7 days (today − 7 to today); round `23` from 1 January, or from today − 60 if that is earlier |
+| Summary tables | Round `23` only, always 1 January to today: `request-families`, `requestors`, `owners`, `locations`, `request-titles`, `work-families` (xlsx). Each file is accepted only when its header matches and its counts add up to the requests on the page. `owners` counts closed requests only; `work-families` counts only requests that have a work family. By hand: `--report <id> --from … --to …` |
 | Folder | `data/sara/daily/<YYYY-MM>/<today>/`; every round adds its own file |
 | Upload | Never (staff names) |
 | Refused login | Not tried again in the same round, the next round tries again. A network fault or an HTTP 5xx during login does not block the `:30` re-run |

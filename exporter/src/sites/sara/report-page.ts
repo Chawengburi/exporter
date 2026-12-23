@@ -4,6 +4,7 @@ import { thaiDateOf } from '../../core/thai-time.ts';
 import type { Config } from './config.ts';
 import { formatSaraDate, isoRange } from './dates.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
+import type { SummaryTable } from './reports/summary-tables.ts';
 import { jsonOrNull } from './session.ts';
 
 export class ReportPageError extends Error {
@@ -15,6 +16,12 @@ export class SessionLostError extends Error {
 
 const REQUESTS_API = '/index.php/api/v2/dashboard/reportrequests';
 
+/** หัวของตารางสรุปที่สลับสองใบ — หาจากตัวเลือกในตัวสลับ (หน้ามี select อื่นที่ชื่อคล้ายกัน) */
+const SWITCH = 'Top 10 Work Families';
+/** หัวของตารางสรุป: กล่องที่มีทั้งชื่อตารางนี้และปุ่ม export เป็นลูกตรง */
+const summaryBox = (page: Page, title: string): Locator =>
+  page.locator('div:has(> div[title="Export to Excel"])').filter({ has: page.locator('div, option').filter({ hasText: new RegExp(`^\\s*${title}\\s*$`) }) });
+
 /** ทุก control ที่แตะได้ในหน้า Report (allowlist) — โมดูลนี้หา element เพื่อกดหรือพิมพ์จากที่นี่ที่เดียว */
 const CONTROLS = {
   managementReport: (page: Page) => page.getByRole('button').filter({ hasText: 'Overview of requests' }),
@@ -22,10 +29,12 @@ const CONTROLS = {
   to: (page: Page) => page.locator('input[class*=DateInput]').nth(1),
   // ปุ่มของ List of Requests เป็น <button> ส่วนของตารางสรุปเป็น <div> — ต้องมีตัวเดียว (locator แบบ strict ล้มเองถ้าเจอมากกว่า)
   exportListOfRequests: (page: Page) => page.locator('button[title="Export to Excel"]'),
-} as const satisfies Record<string, (page: Page) => Locator>;
+  tableSwitch: (page: Page) => summaryBox(page, SWITCH).locator('select'),
+  exportSummary: (page: Page, table: SummaryTable) => summaryBox(page, table.switched === true ? SWITCH : table.title).locator('> div[title="Export to Excel"]'),
+} as const satisfies Record<string, (page: Page, table: SummaryTable) => Locator>;
 
 /** คำขอที่หน้าโหลดมา เหลือแค่สิ่งที่ใช้ตรวจยอด — ไม่เก็บชื่อคนหรือเนื้อหาใบงาน */
-export type LoadedRequest = { readonly createdOn: string; readonly family: string };
+export type LoadedRequest = { readonly createdOn: string; readonly family: string; readonly closed: boolean; readonly withWorkFamily: boolean };
 
 /** เปิดหน้า Report ใหม่และเลือก Management Report · คืนคำขอทั้งหมดที่หน้าโหลดมา (หน้ากรองวันที่จากชุดนี้ในเบราว์เซอร์) */
 export async function openManagementReport(page: Page, cfg: Config): Promise<readonly LoadedRequest[]> {
@@ -40,11 +49,11 @@ export async function openManagementReport(page: Page, cfg: Config): Promise<rea
   if (!res.ok() || body?.success === false || !Array.isArray(list)) throw new ReportPageError(`the request list did not load (HTTP ${res.status()})`);
   // รายการนี้คือทั้งปี ไม่ใช่เฉพาะช่วงที่เลือก — ว่างทั้งชุดแยกไม่ออกจากเว็บตอบผิด จึงล้ม ไม่บันทึกว่า "ช่วงว่าง"
   if (list.length === 0) throw new ReportPageError('the site returned no requests at all (not only for this range) — cannot tell this from a fault');
-  return list.map((r: { a_date?: unknown; af_name?: unknown }) => {
+  return list.map((r: { a_date?: unknown; af_name?: unknown; a_closed?: unknown; wf_name?: unknown }) => {
     const seconds = Number(r.a_date);
     const createdOn = Number.isFinite(seconds) && seconds > 0 ? thaiDateOf(new Date(seconds * 1000).toISOString()) : null;
     if (createdOn === null || typeof r.af_name !== 'string') throw new ReportPageError('the request list has an entry without a creation time or a request family — the site may have changed');
-    return { createdOn, family: r.af_name };
+    return { createdOn, family: r.af_name, closed: r.a_closed !== 'active', withWorkFamily: typeof r.wf_name === 'string' && r.wf_name !== '' };
   });
 }
 
@@ -73,13 +82,18 @@ async function cardsTotal(page: Page, families: readonly string[]): Promise<numb
   return total;
 }
 
+/** คำขอในช่วงที่เลือก นับจากข้อมูลที่หน้าโหลดมา (หน้ากรองจากชุดเดียวกัน) */
+export function requestsInRange(loaded: readonly LoadedRequest[], range: DateRange): readonly LoadedRequest[] {
+  const { from, to } = isoRange(range);
+  return loaded.filter((r) => r.createdOn >= from && r.createdOn <= to);
+}
+
 /**
  * ยอดบนหน้าของช่วงที่เลือก — รอจนยอดการ์ดเท่ากับจำนวนที่นับจากข้อมูลที่หน้าโหลดมา จึงไม่อ่าน 0 ก่อนโหลดเสร็จหรือยอดของช่วงก่อนหน้า
  * และตัดสิน "ว่าง" ได้โดยไม่ต้องรอดาวน์โหลด (วัดกับเว็บจริง 2026-12-23 ห้าช่วง ตรงทุกช่วงรวมช่วงว่าง) · ไม่เท่ากันจนหมดเวลา = ล้ม
  */
 export async function readPageTotal(page: Page, loaded: readonly LoadedRequest[], range: DateRange, timeoutMs: number): Promise<number> {
-  const { from, to } = isoRange(range);
-  const expected = loaded.filter((r) => r.createdOn >= from && r.createdOn <= to).length;
+  const expected = requestsInRange(loaded, range).length;
   const families = [...new Set(loaded.map((r) => r.family))];
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -96,5 +110,12 @@ export async function readPageTotal(page: Page, loaded: readonly LoadedRequest[]
 
 export async function exportListOfRequests(page: Page): Promise<Download> {
   const [download] = await Promise.all([page.waitForEvent('download'), CONTROLS.exportListOfRequests(page).click()]);
+  return download;
+}
+
+/** สลับไปตารางที่ขอ (ถ้าใช้ตารางร่วมกัน) แล้วกดปุ่ม export ของตารางนั้น · ผู้เรียกตรวจจากไฟล์ว่าได้ใบที่ขอ */
+export async function exportSummaryTable(page: Page, table: SummaryTable): Promise<Download> {
+  if (table.switched === true) await CONTROLS.tableSwitch(page).selectOption({ label: table.title });
+  const [download] = await Promise.all([page.waitForEvent('download'), CONTROLS.exportSummary(page, table).click()]);
   return download;
 }

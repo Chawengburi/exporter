@@ -164,7 +164,7 @@ test('คำสั่งที่ใช้กับ SARA ไม่ได้ถ�
 });
 
 test('--json: ผลเป็น JSON ก้อนเดียว', { timeout: 60_000 }, async (t) => {
-  const r = await run(t, {}, { json: true, reportId: 'all' });
+  const r = await run(t, {}, { json: true });
   const payload = JSON.parse(r.out) as Record<string, unknown>;
   assert.deepEqual([payload.ok, payload.code, payload.totalRows, payload.outDir], [true, 'exported', 3, r.folder]);
 });

@@ -1,7 +1,9 @@
 import { parseCsv } from '../../core/csv.ts';
 import type { DateRange } from '../../core/order.ts';
+import { readWorkbook } from '../../core/xlsx.ts';
 import { dayOfSaraTimestamp, isoRange, type IsoRange } from './dates.ts';
 import { LIST_OF_REQUESTS } from './reports/list-of-requests.ts';
+import type { SummaryTable } from './reports/summary-tables.ts';
 
 /** ไฟล์ที่ไม่ผ่านการตรวจ — ข้อความบอกตำแหน่ง วันที่ และ Request ID เท่านั้น ไม่มีค่าช่องอื่น (มีชื่อพนักงาน) */
 export class SaraFileError extends Error {
@@ -41,4 +43,22 @@ export function verifyListOfRequests(text: string, expected: { readonly range: D
   if (rows.length !== expected.pageTotal) throw new SaraFileError(`the file has ${rows.length} rows, the page shows ${expected.pageTotal}`);
   days.sort();
   return { rows: rows.length, actualRange: days.length === 0 ? null : { from: days[0]!, to: days.at(-1)! } };
+}
+
+/** ตารางสรุป: เป็นใบที่ขอ (ชื่อไฟล์และหัวตาราง) และผลรวมเท่ากับ `expected` · ข้อความไม่แสดงค่าในไฟล์ (คอลัมน์แรกมีชื่อพนักงาน) */
+export function verifySummaryTable(file: string, table: SummaryTable, sourceName: string, expected: number): { readonly rows: number; readonly sheets: readonly string[] } {
+  if (sourceName !== table.sourceName) throw new SaraFileError(`the site gave ${sourceName}, expected ${table.sourceName} — not the table that was asked for`);
+  const sheets = readWorkbook(file);
+  const [header = [], ...rows] = sheets[0]?.rows ?? [];
+  if (header.length !== table.header.length) throw new SaraFileError(`the header has ${header.length} columns, expected ${table.header.length} — the site may have changed`);
+  table.header.forEach((name, i) => {
+    if (header[i] !== name) throw new SaraFileError(`column ${i + 1} of the header is not ${JSON.stringify(name)} — the site may have changed`);
+  });
+  const column = table.header.indexOf(table.count.column);
+  const sum = rows.reduce((n, row, i) => {
+    if (!/^\d+$/.test(row[column] ?? '')) throw new SaraFileError(`line ${i + 1}: "${table.count.column}" is not a whole number`);
+    return n + Number(row[column]);
+  }, 0);
+  if (sum !== expected) throw new SaraFileError(`"${table.count.column}" adds up to ${sum}, the page has ${expected}`);
+  return { rows: rows.length, sheets: sheets.map((s) => s.name) };
 }

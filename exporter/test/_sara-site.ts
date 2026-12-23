@@ -1,5 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { makeXlsx, sheetXml } from './_xlsx-fixture.ts';
 
 /**
  * เว็บ SARA จำลอง (exporter-sara ใบ 03) — เลียนแบบกับดักของเว็บจริงที่วัดไว้ใน recon ไม่ใช่หน้าตา:
@@ -12,7 +14,7 @@ export const SARA_HEADER = [
 ];
 export const FAKE_STAFF = 'Somchai Testname';
 
-export type FakeRequest = { readonly id: number; /** เวลาไทย `YYYY-MM-DDTHH:MM` */ readonly created: string; readonly family?: string };
+export type FakeRequest = { readonly id: number; /** เวลาไทย `YYYY-MM-DDTHH:MM` */ readonly created: string; readonly family?: string; readonly open?: true; readonly workFamily?: string };
 export type SaraSiteOptions = {
   readonly requests: readonly FakeRequest[];
   /** ปีเดียวที่ช่องวันที่รับ */
@@ -30,12 +32,14 @@ export type SaraSiteOptions = {
   readonly captcha?: boolean;
   /** คำตอบของรายการคำขอเป็นชุดว่าง แต่การ์ดยังแสดงยอด (`cardOffset`) */
   readonly emptyList?: boolean;
+  /** ตารางสรุปที่ให้ไฟล์ผิด: แถวหาย, หัวตารางเปลี่ยน, หรือตัวสลับกดแล้วไม่เปลี่ยน */
+  readonly summaryFault?: 'missing-row' | 'other-header' | 'switch-stuck';
 };
 
 /** ทำงานในหน้าเว็บจำลอง — ส่งเป็นข้อความ จึงห้ามอ้างตัวแปรข้างนอก */
-function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: number; header: string[]; staff: string }): void {
+function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: number; header: string[]; staff: string; summaryFault: string | null }): void {
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  type Row = { a_id: string; a_date: string; af_name: string };
+  type Row = { a_id: string; a_date: string; af_name: string; a_closed: string; wf_name: string | null };
   const state = { rows: [] as Row[], from: `${cfg.year}-01-01`, to: '' };
   const p2 = (n: number) => String(n).padStart(2, '0');
   const local = (r: Row) => new Date(Number(r.a_date) * 1000); // เขตเวลาของเบราว์เซอร์ เหมือนเว็บจริง
@@ -62,6 +66,34 @@ function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: numbe
     a.download = 'SARA_EXPORT_REPORT.csv';
     a.click();
   };
+  /** ตารางสรุป: แถว = [กลุ่ม, นับ…] · ไฟล์ของตารางว่างไม่มีแม้แต่หัวตาราง เหมือนเว็บจริง */
+  const FULL = ['Total', 'Closed', 'Resolution\ntime', 'Resolution\nrate'];
+  const TABLES: Record<string, { file: string; header: string[]; key: (r: Row) => string | null; closedOnly?: boolean }> = {
+    'Request Families': { file: 'Request_Families', header: ['Request Family', ...FULL], key: (r) => r.af_name },
+    'Top 10 Requestors': { file: 'Top_Requestors', header: ['Requestor\nName', 'Total'], key: () => cfg.staff },
+    'Top 10 Owners': { file: 'Top_Owners', header: ['Owner\nName', 'Closed', 'Resolution\ntime'], key: () => cfg.staff, closedOnly: true },
+    'Top 100 Locations': { file: 'Top_Locations', header: ['Request\nLocation', ...FULL], key: () => 'Room 1' },
+    'Top 100 Requests': { file: 'Top_Request_Titles', header: ['Request\nTitles', ...FULL], key: (r) => `Title ${r.a_id}` },
+    'Top 10 Work Families': { file: 'Top_Work_Families', header: ['Work\nFamily', ...FULL], key: (r) => r.wf_name },
+  };
+  const exportTable = async (name: string) => {
+    const table = TABLES[name]!;
+    const groups = new Map<string, Row[]>();
+    for (const r of picked()) {
+      const k = table.key(r);
+      if (k !== null && !(table.closedOnly && r.a_closed === 'active')) groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    const value = (column: string, rows: Row[]) => (column === 'Total' ? rows.length : column === 'Closed' ? rows.filter((r) => r.a_closed !== 'active').length : '5m');
+    let rows = [...groups].map(([k, rs]) => [k, ...table.header.slice(1).map((c) => String(value(c, rs)))]);
+    if (cfg.summaryFault === 'missing-row') rows = rows.slice(1);
+    const header = cfg.summaryFault === 'other-header' ? ['Name', ...table.header.slice(1)] : table.header;
+    const res = await fetch(`/index.php/fake-xlsx?rows=${encodeURIComponent(JSON.stringify(rows.length === 0 ? [] : [header, ...rows]))}`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `${table.file}.xlsx`;
+    a.click();
+  };
+  const summary = (heading: string) => `<div><div><div class="heading">${heading}</div></div><div class="table-export" title="Export to Excel">x</div></div>`;
   const bind = (sel: string, key: 'from' | 'to') => {
     const el = root.querySelector(sel) as HTMLInputElement;
     el.value = show(state[key]);
@@ -75,7 +107,13 @@ function reportPage(cfg: { year: number; dropLastRow: boolean; cardOffset: numbe
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') el.value = show(state[key]); });
   };
   const open = async () => {
-    root.innerHTML = '<div id="cards"></div><input class="DateInput_dateInput__x"><input class="DateInput_dateInput__x"><div title="Export to Excel">top</div><button title="Export to Excel">x</button>';
+    root.innerHTML = '<div id="cards"></div><input class="DateInput_dateInput__x"><input class="DateInput_dateInput__x"><button title="Export to Excel">x</button><select><option>All</option><option>Work Families</option></select>'
+      + ['Request Families', 'Top 10 Requestors', 'Top 10 Owners', 'Top 100 Locations'].map(summary).join('')
+      + summary('<select class="switch"><option>Top 100 Requests</option><option>Top 10 Work Families</option></select>');
+    for (const el of root.querySelectorAll<HTMLElement>('.table-export')) {
+      const pick = el.parentElement!.querySelector<HTMLSelectElement>('.switch');
+      el.onclick = () => void exportTable(pick === null ? el.parentElement!.querySelector('.heading')!.textContent! : cfg.summaryFault === 'switch-stuck' ? 'Top 100 Requests' : pick.value);
+    }
     bind('input:nth-of-type(1)', 'from');
     bind('input:nth-of-type(2)', 'to');
     (root.querySelector('button') as HTMLElement).onclick = exportCsv;
@@ -110,13 +148,19 @@ export type SaraSite = { readonly url: string; readonly hits: string[]; close():
 
 export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
   const hits: string[] = [];
-  const cfg = { year: opts.year ?? 2026, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, header: SARA_HEADER, staff: FAKE_STAFF };
+  let files = 0;
+  const cfg = { year: opts.year ?? 2026, dropLastRow: opts.dropLastRow === true, cardOffset: opts.cardOffset ?? 0, header: SARA_HEADER, staff: FAKE_STAFF, summaryFault: opts.summaryFault ?? null };
   const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url ?? '/', 'http://x');
+    const { pathname, searchParams } = new URL(req.url ?? '/', 'http://x');
     hits.push(`${req.method} ${pathname}`);
     const loggedIn = /session=ok/.test(req.headers.cookie ?? '');
     const send = (status: number, type: string, body: string, headers: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': type, ...headers }); res.end(body); };
     if (pathname === '/index.php/go-elsewhere') return send(302, 'text/plain', '', { location: `http://localhost:${req.socket.localPort}/other-origin` }); // origin อื่น เซิร์ฟเวอร์เดิม
+    if (pathname === '/index.php/fake-xlsx') {
+      const file = makeXlsx(`fake-${++files}.xlsx`, sheetXml(JSON.parse(searchParams.get('rows')!) as string[][]));
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
+      return void res.end(readFileSync(file));
+    }
     if (pathname === '/index.php/go-out') return send(302, 'text/plain', '', { location: '/index.php/admin/logout' });
     if (pathname === '/index.php/admin/login_new') {
       if (opts.loginHangs === true) return;
@@ -126,7 +170,7 @@ export async function startSaraSite(opts: SaraSiteOptions): Promise<SaraSite> {
         : send(200, 'application/json', '{"result_code":100,"role":2}', { 'set-cookie': 'session=ok; Path=/' });
     }
     if (pathname === '/index.php/api/v2/dashboard/reportrequests') {
-      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', u_name: FAKE_STAFF }));
+      const requests = (opts.emptyList === true ? [] : opts.requests).map((r) => ({ a_id: String(r.id), a_date: String(Date.parse(`${r.created}:00+07:00`) / 1000), af_name: r.family ?? 'Engineering', a_closed: r.open === true ? 'active' : '1', wf_name: r.workFamily ?? null, u_name: FAKE_STAFF }));
       return void setTimeout(() => send(200, 'application/json', JSON.stringify({ success: true, data: { requests } })), opts.dataDelayMs ?? 400);
     }
     if (/^\/app\/login\/?$/.test(pathname)) {

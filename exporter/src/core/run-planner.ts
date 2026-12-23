@@ -32,6 +32,8 @@ export type PlannedReport = {
    * ผู้วางแผนอื่น (รอบรายวันเดิม, snapshot slot, baseline, `exporter status` ในส่วน snapshot N/N) ไม่รับรายงานนี้
    */
   readonly lookahead?: true;
+  /** รอบดึงที่ทำรายงานนี้ (ผู้วางแผนรอบเท่านั้น) — ไม่ใส่ = ทุกรอบ */
+  readonly rounds?: readonly RoundHour[];
 };
 
 export const LOOKAHEAD_DAYS_ENV = 'HOTELTIME_LOOKAHEAD_DAYS';
@@ -590,7 +592,8 @@ export function planRound(input: {
   const today = formatISO(thaiToday(input.now));
   const yesterday = addDaysISO(today, -1);
   const ownPending = (r: PlannedReport, day: string) => !isDone(input.state.get(stateKey(roundId(r.id, input.round), day)));
-  const perDay = input.reports.filter((r) => r.family === 'per-day');
+  const reports = input.reports.filter((r) => r.rounds === undefined || r.rounds.includes(input.round));
+  const perDay = reports.filter((r) => r.family === 'per-day');
 
   const last = lastDueDay(input.now, input.dueHour);
   const first = input.goLive ?? yesterday;
@@ -611,10 +614,10 @@ export function planRound(input: {
     run: true,
     reason: null,
     today: perDay.filter((r) => ownPending(r, today)).map((r) => ({ report: r.id, day: today })),
-    pictures: input.reports.filter((r) => r.family === 'picture' && ownPending(r, today)).map((r) => ({ report: r.id, day: today })),
+    pictures: reports.filter((r) => r.family === 'picture' && ownPending(r, today)).map((r) => ({ report: r.id, day: today })),
     redoYesterday: redo,
     catchUp,
-    ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : capCloses(planPeriodCloses(input.reports, input.state, today, input.goLive ?? null))),
+    ...(input.round === '04' ? { periodCloses: [], failingCloses: [] } : capCloses(planPeriodCloses(reports, input.state, today, input.goLive ?? null))),
     backlogDays: missing.length - taken.length,
   };
 }
