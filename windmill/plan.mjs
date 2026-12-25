@@ -4,7 +4,7 @@
  * Since ADR-0017 there is ONE regime and no switch in `.env`: HotelTime and FoodStory run the six extraction rounds (04–23; 04 is a trial), each with a retry 30 minutes later, and each Site's
  * pipeline follows every round. The old schedules (HotelTime noon / 15:00 / 18:00 / the 06:00 and 23:00 snapshot slots and their pipeline schedules, FoodStory noon / 15:00 / 18:00) are **retired**:
  * they stay in the lists below only so `setup.mjs` switches off a copy that already exists on a machine (it never deletes), and they are never created or enabled. To pause a round, disable its schedule in the Windmill UI.
- * SARA (exporter-sara) runs the same six rounds, without a pipeline, but only once its one switch in rounds.json is on ({@link saraSwitch}).
+ * SARA (exporter-sara) runs the same six rounds, but only once its one switch in rounds.json is on ({@link saraSwitch}) · its pipeline follows them once its bundle is installed ({@link SARA_PIPELINE_JOBS}).
  */
 import { readFileSync } from 'node:fs';
 
@@ -39,7 +39,7 @@ export const HOTELTIME_TAG = 'chromium';
 export const FOODSTORY_TAG = 'chromium-foodstory';
 export const SARA_TAG = 'chromium-sara';
 // Time cap of a SARA round: 10 minutes. Measured on the real site 2026-12-23: 5 seconds for one report, 18-20 seconds for round 23's seven. One stuck step waits 45 seconds at most, so the cap leaves room
-// for a dozen of them, ends well before the :30 retry, and the 23:30 retry ends before midnight.
+// for a dozen of them, ends well before the :30 retry, and the 23:30 retry ends before midnight (unless a hung SARA pipeline run holds the worker: its cap is PIPELINE_TIMEOUT_S).
 export const SARA_TIMEOUT_S = 600;
 // Data pipeline (hoteltime-schema) timeout: 1 hour
 export const PIPELINE_TIMEOUT_S = 3600;
@@ -99,7 +99,7 @@ export const JOBS = [
 
 /**
  * SARA extraction rounds (exporter-sara): registered only when {@link SARA_SCHEDULED} — until then setup creates neither the script nor a schedule. Not "registered but disabled": setup would then switch off
- * a schedule that a person enabled in the UI. No upload and no pipeline.
+ * a schedule that a person enabled in the UI. No upload.
  */
 export const SARA_JOBS = [
   {
@@ -153,13 +153,30 @@ export const FS_PIPELINE_JOBS = [
 ];
 
 /**
+ * SARA data pipeline (repo sara-schema): registered only when its bundle is installed (sara-pipeline/.env exists) AND SARA's rounds are on — switching SARA off switches these schedules off too.
+ * 20 and 50 minutes after each SARA round, on the SARA worker, so it never reads a run folder that an export is still writing. No weekly check.
+ */
+export const SARA_PIPELINE_JOBS = [
+  {
+    name: 'sara_pipeline_daily',
+    summary: '[Pipeline] SARA (every round + 20 min) Bronze→Silver→Gold→D1',
+    timeout: PIPELINE_TIMEOUT_S,
+    tag: SARA_TAG,
+    schedules: SARA_ROUND_HOURS.flatMap((hh, i) => [
+      { ...(i === 0 ? {} : { suffix: `r${hh}` }), cron: cronAt(hh, 20), summary: `[Pipeline] SARA (${hh}.20) Bronze→Silver→Gold→D1, after the ${hh}.00 round` },
+      { suffix: `r${hh}b`, cron: cronAt(hh, 50), summary: `[Pipeline] SARA (${hh}.50) Bronze→Silver→Gold→D1, after the ${hh}.30 retry` },
+    ]),
+  },
+];
+
+/**
  * Every schedule Windmill should have, with whether it must be enabled · `create: false` = do not create it when it does not exist yet (a schedule that is off and was never registered)
- * No `.env` switch: the round hours come from rounds.json and a person pauses a schedule in the Windmill UI · `pipelineInstalled` / `fsPipelineInstalled` = the HotelTime / FoodStory pipeline bundle exists on this machine
- * · SARA switched off = its schedules are listed like retired ones: a copy left from when it was on is switched off, nothing is created
+ * No `.env` switch: the round hours come from rounds.json and a person pauses a schedule in the Windmill UI · `pipelineInstalled` / `fsPipelineInstalled` / `saraPipelineInstalled` = the HotelTime / FoodStory / SARA pipeline bundle exists on this machine
+ * · SARA switched off = its schedules (export and pipeline) are listed like retired ones: a copy left from when it was on is switched off, nothing is created
  */
 export function desiredSchedules(options) {
   const deployed = wantedJobs(options);
-  const switchedOff = SARA_JOBS.filter((job) => !deployed.includes(job));
+  const switchedOff = (options.saraScheduled ?? SARA_SCHEDULED) ? [] : [...SARA_JOBS, ...SARA_PIPELINE_JOBS];
   return [...deployed, ...switchedOff].flatMap((job) =>
     job.schedules.map((s) => {
       // retired, or a job that is switched off = switched off when it already exists, never created · everything else is on (no .env switch — pause in the Windmill UI)
@@ -169,5 +186,10 @@ export function desiredSchedules(options) {
 }
 
 /** Jobs to deploy, in order — setup.mjs deploys exactly these, so the scripts and the schedules cannot disagree */
-export const wantedJobs = ({ pipelineInstalled, fsPipelineInstalled = false, saraScheduled = SARA_SCHEDULED }) =>
-  [...JOBS, ...(saraScheduled ? SARA_JOBS : []), ...(pipelineInstalled ? PIPELINE_JOBS : []), ...(fsPipelineInstalled ? FS_PIPELINE_JOBS : [])];
+export const wantedJobs = ({ pipelineInstalled, fsPipelineInstalled = false, saraPipelineInstalled = false, saraScheduled = SARA_SCHEDULED }) => [
+  ...JOBS,
+  ...(saraScheduled ? SARA_JOBS : []),
+  ...(pipelineInstalled ? PIPELINE_JOBS : []),
+  ...(fsPipelineInstalled ? FS_PIPELINE_JOBS : []),
+  ...(saraScheduled && saraPipelineInstalled ? SARA_PIPELINE_JOBS : []),
+];

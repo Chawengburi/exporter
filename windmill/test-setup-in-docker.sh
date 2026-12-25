@@ -22,6 +22,8 @@ pass() { echo "✔ $*"; }
 mkdir -p "$WM" "$WORK/exporter/data" "$WORK/exporter/recon/captures"
 cp -R "$SRC/." "$WM/"
 mkdir -p "$WORK/exporter/src/core" && cp "$SRC/../exporter/src/core/rounds.json" "$WORK/exporter/src/core/"  # plan.mjs reads the round hours from here (relative to windmill/)
+# the parts below start from SARA off, whatever the repo's switch says today (the SARA section turns it on itself)
+node -e 'const fs = require("fs"); const f = process.argv[1]; const j = JSON.parse(fs.readFileSync(f)); j.saraScheduledFrom = null; fs.writeFileSync(f, JSON.stringify(j))' "$WORK/exporter/src/core/rounds.json"
 rm -f "$WM/.env"
 : >"$WM/.admin-password" # an empty file (e.g. someone created it but has not put the password in yet) must count as no password, not fail with an error
 PG="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
@@ -219,6 +221,29 @@ node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/sara-paused.out" >/dev/null || 
 sara_switch null
 node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "setup run after switching SARA off again exit $?"
 [ "$(sara_schedules)" = "12 0" ] && others | cmp -s - "$WORK/others-before" && pass "SARA off again: its schedules are switched off, the other Sites are untouched" || fail "switching SARA off again is wrong ($(sara_schedules))"
+
+echo "== SARA pipeline job: registered only when sara-pipeline/.env exists and SARA is on · +20/+50 after each round · on the SARA worker · switched off with SARA"
+sara_switch '"2026-12-28"'
+node "$WM/setup.mjs" --base "$BASE" --enable-all >/dev/null || fail "setup run with SARA on, before its pipeline exit $?"
+! schedule_exists sara_pipeline_daily && pass "no SARA pipeline job while sara-pipeline/.env is missing" || fail "sara_pipeline_daily exists without sara-pipeline/.env"
+mkdir -p "$WORK/sara-pipeline" && echo "SARA_D1_DATABASE=dummy" >"$WORK/sara-pipeline/.env"
+node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "setup run with sara-pipeline/.env exit $?"
+check_schedule "u/$WHO/sara_pipeline_daily" "0 20 4 * * *" "u/$WHO/sara_pipeline_daily" \
+  && check_schedule "u/$WHO/sara_pipeline_daily_r23b" "0 50 23 * * *" "u/$WHO/sara_pipeline_daily" \
+  && pass "sara_pipeline_daily: 20 and 50 minutes after each SARA round (04.20 keeps the script path, 23.50)" || fail "the sara_pipeline_daily schedule is wrong or missing"
+api GET "/w/admins/scripts/get/p/u/$WHO/sara_pipeline_daily" >"$WORK/sara_pipeline_daily.json"
+node -e '
+  const [file, json] = process.argv.slice(1); const fs = require("fs");
+  const s = JSON.parse(fs.readFileSync(json));
+  if (s.content !== fs.readFileSync(file, "utf8") || s.tag !== "chromium-sara" || s.timeout !== 3600) process.exit(1);
+' "$SRC/scripts/sara_pipeline_daily.sh" "$WORK/sara_pipeline_daily.json" \
+  && pass "script sara_pipeline_daily: content matches the repo, tag chromium-sara, 3600-second cap" || fail "script sara_pipeline_daily is wrong"
+node "$WM/setup.mjs" --base "$BASE" | tee "$WORK/sara-pipeline-second.out" >/dev/null || fail "second setup run with the SARA pipeline exit $?"
+grep -q "Nothing changed" "$WORK/sara-pipeline-second.out" && pass "the re-run with the SARA pipeline job reports that nothing changed" || fail "the re-run with the SARA pipeline job is not idempotent"
+sara_switch null
+node "$WM/setup.mjs" --base "$BASE" >/dev/null || fail "setup run switching SARA off with its pipeline exit $?"
+[ "$(sched_enabled sara_pipeline_daily)" = false ] && [ "$(sched_enabled sara_pipeline_daily_r23b)" = false ] \
+  && pass "SARA off: its pipeline schedules are switched off too" || fail "a SARA pipeline schedule is still on with SARA off"
 
 echo "== Names shown in the Windmill UI: every script and schedule is labelled '[Exporter] ...' or '[Pipeline] ...' and the list sorts by tool, system, then time"
 api GET "/w/admins/scripts/list?per_page=100" >"$WORK/scripts-list.json"

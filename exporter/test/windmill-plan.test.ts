@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 // @ts-ignore — plain ESM without types (windmill/plan.mjs is data for setup.mjs, tested here without a Windmill)
-import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, renderScript, HOTELTIME_ROUND_HOURS, SARA_JOBS, SARA_TAG, SARA_TIMEOUT_S, saraSwitch, wantedJobs } from '../../windmill/plan.mjs';
+import { desiredSchedules, FOODSTORY_ROUND_HOURS, FOODSTORY_TAG, FS_PIPELINE_JOBS, HOTELTIME_TAG, JOBS, PIPELINE_JOBS, renderScript, HOTELTIME_ROUND_HOURS, SARA_JOBS, SARA_PIPELINE_JOBS, SARA_TAG, SARA_TIMEOUT_S, saraSwitch, wantedJobs } from '../../windmill/plan.mjs';
 import { HOTELTIME_ROUNDS, FOODSTORY_ROUNDS, SARA_ROUNDS, SARA_SCHEDULED_FROM, ROUND_HOURS as EXPORTER_ROUND_HOURS } from '../src/core/run-planner.ts';
 
 /** exporter-hoteltime-4h-rounds ticket 10: what Windmill runs, as plain data */
@@ -139,7 +139,7 @@ test('SARA ปิดสวิตช์: ไม่มีสคริปต์ใ�
   assert.deepEqual(saraPlan(true).filter((x) => !isSara(x)), saraPlan(false).filter((x) => !isSara(x)));
 });
 
-test('SARA เปิดสวิตช์: 6 รอบ + retry :30 บน worker ของตัวเอง · ไม่มี pipeline · จบก่อนการรันถัดไปและก่อนเที่ยงคืน', () => {
+test('SARA เปิดสวิตช์: 6 รอบ + retry :30 บน worker ของตัวเอง · ยังไม่ติดตั้ง pipeline ก็ไม่มีงาน pipeline · จบก่อนการรันถัดไปและก่อนเที่ยงคืน', () => {
   const s = saraPlan(true).filter(isSara);
   assert.equal(s.length, 12);
   assert.ok(s.every((x) => x.enabled && x.create && x.job.name === 'sara_export_round' && /^\[Exporter\] SARA \(/.test(x.summary)));
@@ -188,4 +188,83 @@ test('สคริปต์รอบ SARA รันจริงกับ node/da
 test('worker ของ SARA ใน docker-compose ใช้ค่าร่วม (image, RAM 2 GiB, mount) ชุดเดียวกับตัวเดิม', async () => {
   const compose = await readFile(new URL('../../windmill/docker-compose.yml', import.meta.url), 'utf8');
   assert.match(compose, /\n {2}windmill_worker_custom_sara:\n {4}<<: \*custom-worker\n {4}environment:\n {6}<<: \*custom-env\n {6}WORKER_GROUP: "custom_sara"\n/);
+});
+
+/** sara-schema-deploy ใบ 03 */
+const withSaraPipeline = (saraPipelineInstalled: boolean, saraScheduled: boolean): Sched[] => desiredSchedules({ pipelineInstalled: true, fsPipelineInstalled: true, saraPipelineInstalled, saraScheduled });
+const isSaraPipeline = (x: Sched) => x.job.name === 'sara_pipeline_daily';
+
+test('SARA pipeline: เกิดเมื่อติดตั้งแล้ว (sara-pipeline/.env) และเปิดรอบ SARA · +20 และ +50 นาทีหลังทุกรอบ · worker ของ SARA · 1 ชั่วโมง', () => {
+  const s = withSaraPipeline(true, true).filter(isSaraPipeline) as (Sched & { job: { timeout: number; tag: string } })[];
+  assert.equal(s.length, SARA_ROUNDS.length * 2);
+  assert.ok(s.every((x) => x.enabled && x.create && x.job.tag === SARA_TAG && x.job.timeout === 3600 && /^\[Pipeline\] SARA \(/.test(x.summary)));
+  assert.equal(s.filter((x) => x.suffix === undefined).length, 1);
+  assert.equal(new Set(s.map((x) => x.suffix)).size, s.length);
+  assert.deepEqual(s.map((x) => x.cron).sort(), SARA_ROUNDS.flatMap((h) => [`0 20 ${Number(h)} * * *`, `0 50 ${Number(h)} * * *`]).sort());
+  assert.equal(SARA_PIPELINE_JOBS.length, 1);
+});
+
+test('SARA pipeline: ไม่ติดตั้ง = ไม่แตะอะไรของมัน · ปิดรอบ SARA = schedule ถูกปิด ไม่สร้าง · งานอื่นไม่เปลี่ยน', () => {
+  assert.deepEqual(withSaraPipeline(false, true).filter(isSaraPipeline), []);
+  for (const installed of [true, false]) {
+    const off = withSaraPipeline(installed, false).filter(isSaraPipeline);
+    assert.equal(off.length, SARA_ROUNDS.length * 2);
+    assert.ok(off.every((x) => !x.enabled && !x.create));
+  }
+  const jobs = (saraPipelineInstalled: boolean, saraScheduled: boolean) => (wantedJobs({ pipelineInstalled: true, fsPipelineInstalled: true, saraPipelineInstalled, saraScheduled }) as { name: string }[]).map((j) => j.name);
+  assert.ok(!jobs(true, false).includes('sara_pipeline_daily'));
+  assert.ok(!jobs(false, true).includes('sara_pipeline_daily'));
+  assert.deepEqual(jobs(true, true).filter((n) => n !== 'sara_pipeline_daily'), jobs(false, true));
+  assert.deepEqual(withSaraPipeline(true, true).filter((x) => !isSaraPipeline(x)), withSaraPipeline(false, true).filter((x) => !isSaraPipeline(x)));
+});
+
+test('สคริปต์ pipeline SARA รันจริงกับ python3 ปลอม: ไม่มีชื่อ D1 = ล้ม · exit 0/1 = สำเร็จ, 2 = ล้ม · last-run.json · เจอ lock ไม่จด · คืนเจ้าของ state', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'sara-pipeline-script-'));
+  const [bin, pipe, state, calls] = ['bin', 'sara-pipeline', 'sara-pipeline-state', 'calls'].map((n) => path.join(dir, n)) as [string, string, string, string];
+  await mkdir(bin);
+  await mkdir(pipe);
+  const fake = async (name: string, body: string) => { await writeFile(path.join(bin, name), `#!/bin/bash\n${body}\n`); await chmod(path.join(bin, name), 0o755); };
+  await fake('python3', `[ "$1" = -c ] && exit 0\necho "python3 $*" >>'${calls}'; echo "$FAKE_OUT"; exit "$FAKE_RC"`);
+  await fake('chown', `echo "chown $*" >>'${calls}'`);
+  const script = path.join(dir, 'job.sh');
+  await writeFile(script, (await readFile(new URL('../../windmill/scripts/sara_pipeline_daily.sh', import.meta.url), 'utf8')).replaceAll('/workspace', dir));
+  const run = async (env: string, rc = 0, out = 'push diff: 0 rows changed') => {
+    await writeFile(calls, '');
+    await writeFile(path.join(pipe, '.env'), env);
+    const code = await new Promise((done) => {
+      execFile('bash', [script], { env: { PATH: `${bin}:${process.env.PATH}`, FAKE_RC: String(rc), FAKE_OUT: out } }, (err) => done(err === null ? 0 : err.code));
+    });
+    return { code, lines: (await readFile(calls, 'utf8')).trim().split('\n') };
+  };
+  const lastRun = () => readFile(path.join(state, 'last-run.json'), 'utf8').then((t) => JSON.parse(t).exit, () => null);
+
+  const empty = await run('SARA_D1_DATABASE=\nCLOUDFLARE_API_TOKEN=x\n');
+  assert.equal(empty.code, 2);
+  assert.ok(!empty.lines.some((l) => l.startsWith('python3')), 'no run without a database name');
+  assert.equal(await lastRun(), null);
+
+  const busy = await run('SARA_D1_DATABASE=some-db\n', 0, 'another run is going on silver.sqlite: asked it to run once more');
+  assert.equal(busy.code, 0);
+  assert.equal(await lastRun(), null);
+
+  for (const [rc, code] of [[0, 0], [1, 0], [2, 2]] as const) {
+    const r = await run('SARA_D1_DATABASE=some-db\n', rc);
+    assert.equal(r.code, code, `run_daily exit ${rc}`);
+    assert.equal(r.lines[0], `python3 -I pipeline/run_daily.py --bronze ${dir}/exporter/data/sara --silver ${state}/silver.sqlite --database some-db --env ${pipe}/.env --notify`);
+    assert.ok(r.lines.some((l) => l === `chown -R --reference=${pipe} ${state}`));
+    assert.equal(await lastRun(), rc);
+  }
+
+  // a crash of run_daily.py also exits 1: it must not pass as "ok with warnings"
+  const crash = await run('SARA_D1_DATABASE=some-db\n', 1, 'Traceback (most recent call last):');
+  assert.equal(crash.code, 2);
+  assert.equal(await lastRun(), 2);
+});
+
+test('เครื่อง Ubuntu: worker mount โค้ด pipeline ของ SARA แบบอ่านอย่างเดียว state แบบเขียนได้ · สคริปต์ติดตั้งสร้างสองโฟลเดอร์ก่อน docker compose up', async () => {
+  const compose = await readFile(new URL('../../windmill/docker-compose.yml', import.meta.url), 'utf8');
+  assert.match(compose, /\n {6}- \.\.\/sara-pipeline:\/workspace\/sara-pipeline:ro\n/);
+  assert.match(compose, /\n {6}- \.\.\/sara-pipeline-state:\/workspace\/sara-pipeline-state:rw\n/);
+  const install = await readFile(new URL('../../deploy/ubuntu/install.sh', import.meta.url), 'utf8');
+  assert.match(install, /^mkdir -p .*"\$ROOT\/sara-pipeline" "\$ROOT\/sara-pipeline-state"/m);
 });

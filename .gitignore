@@ -1,6 +1,9 @@
 # Data pipeline (repo hoteltime-schema), installed by that bundle's install.py. Not part of this repo (holds a real .env and silver.sqlite).
 pipeline/
 pipeline-state/
+# the same for FoodStory and SARA, their backups (*.bak-*, which hold .env) included
+fs-pipeline*/
+sara-pipeline*/
 
 # macOS
 .DS_Store

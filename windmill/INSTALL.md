@@ -263,6 +263,19 @@ docker compose exec -T db psql -U postgres -d windmill -c \
 **หยุดชั่วคราว:** ปิด schedule ในหน้า `/schedules` (setup ไม่เปิดคืน) · **ปิดถาวร:** ตั้งสวิตช์กลับเป็น `null` แล้วรัน setup — schedule ของ SARA ถูกปิด ไม่ลบ ·
 เปิดใหม่หลังจากนั้นต้องเปิด schedule เองในหน้าเว็บ (หรือ `node setup.mjs --enable-all` ซึ่งเปิด**ทุก** schedule ที่ถูกปิดไว้ รวมของ Site อื่น)
 
+### pipeline ของ SARA (repo `sara-schema`)
+
+job `sara_pipeline_daily` รัน Bronze → Silver → Gold → D1 (`sara_gold_*`) ที่ :20 และ :50 หลังทุกรอบ SARA บน worker `windmill_worker_custom_sara` จึงไม่รันซ้อนกับการ export ·
+`setup.mjs` ลงทะเบียนเมื่อมี `sara-pipeline/.env` **และ**เปิดรอบ SARA อยู่ (ปิดสวิตช์ SARA แล้ว schedule ของ pipeline ถูกปิดตาม)
+
+1. ติดตั้งชุดของ pipeline ตาม `AGENT.md` ที่อยู่ในชุด (ติดตั้ง → ซ้อม → รันจริงครั้งแรก) · การขึ้น `chaweng-db` ต้องมีคำอนุมัติเป็นลายลักษณ์อักษรจาก system owner ก่อน
+   เพราะ Gold มีชื่อพนักงานและข้อความอิสระ
+2. `git pull && bash deploy/ubuntu/install.sh` (worker ได้ mount ใหม่และ `setup.mjs` ลงทะเบียน job) · `node setup.mjs` อย่างเดียวไม่พอเมื่อ mount เปลี่ยน
+3. ตรวจ: หน้า `/schedules` มี `sara_pipeline_daily` 12 ตัว
+
+`.env` ยังไม่ใส่ `SARA_D1_DATABASE` = job แดงทุกรอบโดยไม่แตะ D1 (ตั้งใจ) · ⚠️ job ที่ล้มก่อนถึง `run_daily.py` (ไม่มี `.env`, ชื่อ D1 ว่าง, Python เก่า, crash)
+**ไม่ส่ง Discord** เห็นได้ที่หน้า `/runs` เท่านั้น · pipeline ที่ค้างถือ worker ของ SARA ได้นานสุด 1 ชั่วโมง รอบ export :30 จะรอคิว · log ของรอบล่าสุดดูที่หน้า `/runs`, สถานะที่ `sara-pipeline-state/last-run.json`
+
 ## 7. ความปลอดภัยที่ตั้งใจไว้ (ตรวจซ้ำได้)
 
 - ไม่มี service ไหนของ Windmill เปิดออก LAN เลย — มีแค่ `caddy` ตัวเดียวที่ publish port สู่ host

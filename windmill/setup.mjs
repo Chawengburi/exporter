@@ -41,6 +41,7 @@ const TIMEZONE = 'Asia/Bangkok';
 // What to run (scripts, schedules, which are enabled) is plain data in plan.mjs — tested without Windmill
 const PIPELINE_ENV = path.join(HERE, '..', 'pipeline', '.env');
 const FS_PIPELINE_ENV = path.join(HERE, '..', 'fs-pipeline', '.env');
+const SARA_PIPELINE_ENV = path.join(HERE, '..', 'sara-pipeline', '.env');
 
 class SetupError extends Error {}
 
@@ -193,11 +194,13 @@ async function main() {
   if (!pipelineInstalled) console.log('   - skipping the data pipeline jobs (pipeline/.env not found: install the pipeline bundle, then run this command again)');
   const fsPipelineInstalled = existsSync(FS_PIPELINE_ENV);
   if (!fsPipelineInstalled) console.log('   - skipping the FoodStory pipeline job (fs-pipeline/.env not found: install the FoodStory pipeline bundle, then run this command again)');
-  const wanted = desiredSchedules({ pipelineInstalled, fsPipelineInstalled });
+  const saraPipelineInstalled = existsSync(SARA_PIPELINE_ENV);
+  if (SARA_SCHEDULED && !saraPipelineInstalled) console.log('   - skipping the SARA pipeline job (sara-pipeline/.env not found: install the SARA pipeline bundle, then run this command again)');
+  const wanted = desiredSchedules({ pipelineInstalled, fsPipelineInstalled, saraPipelineInstalled });
   const enableAll = process.argv.includes('--enable-all');
   const leftOff = [];
   if (!SARA_SCHEDULED) console.log('   - SARA is switched off (saraScheduledFrom in exporter/src/core/rounds.json is null): no SARA job is registered');
-  const deploy = wantedJobs({ pipelineInstalled, fsPipelineInstalled });
+  const deploy = wantedJobs({ pipelineInstalled, fsPipelineInstalled, saraPipelineInstalled });
   // a job with schedules but not in `deploy` is switched off (SARA): its script is not deployed, a schedule left from before is switched off
   for (const job of new Set([...deploy, ...wanted.map((d) => d.job)])) {
     const scriptPath = `u/${who}/${job.name}`;
