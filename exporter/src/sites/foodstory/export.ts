@@ -15,12 +15,13 @@ import {
   setDateRangeViaApi,
   setPeriodFilter,
   triggerExportAndCaptureDownload,
+  waitForAllRows,
   waitForReady,
   CONTROL_PERIOD_FILTER,
   InteractionError,
 } from './interactions.ts';
 import { verifyRowCount } from './verify.ts';
-import { readFoodStorySheet } from './xlsx.ts';
+import { readFoodStorySheet, type FoodStorySheet } from './xlsx.ts';
 import { XlsxError, readSheetNames } from '../../core/xlsx.ts';
 import { isTransientOnSamePage, withBrowserRetry, type Attempted } from '../../core/retry.ts';
 import { dailyFolder, latestPointer, foodstoryFileName, monthlyFolder, monthlyRoot } from '../../core/placement.ts';
@@ -304,7 +305,7 @@ async function fetchOneChunk(
 ): Promise<FetchOneResult<ChunkFile>> {
   await setDateRangeByTyping(page, range);
   await selectShowNRows(page, report.allowedControls, report.id);
-  const showing = await waitForReady(page);
+  const showing = await waitForAllRows(page, FOODSTORY_ROW_CAP);
   await assertSessionDateRange(page, range);
 
   // ชนเพดาน → fetchWithRowCapSplit จะผ่าต่อและไม่ใช้ไฟล์ของช่วงนี้เลย ไม่ต้อง export (เดิมดาวน์โหลด
@@ -345,7 +346,7 @@ async function exportAndVerifyRows(
     } catch (err) {
       if (attempt >= 2) throw err;
       await selectShowNRows(page, report.allowedControls, report.id);
-      expected = await waitForReady(page);
+      expected = await waitForAllRows(page, FOODSTORY_ROW_CAP);
     }
   }
 }
@@ -505,7 +506,7 @@ export async function exportOneReport(
 
   if (showing.total < FOODSTORY_ROW_CAP) {
     await selectShowNRows(page, report.allowedControls, report.id);
-    const shown = await waitForReady(page);
+    const shown = await waitForAllRows(page, FOODSTORY_ROW_CAP);
     const tmpFileName = `${report.id}__tmp.xlsx`;
     const { filePath: tmpPath, rows } = await exportAndVerifyRows(page, report, shown, cfg.downloadDir, tmpFileName);
     const finalPath = await finalizeFile(tmpPath, stagingDir, period, group, report.id);
@@ -535,16 +536,18 @@ export async function exportOneReport(
       dismissInterstitial(page, report.allowedControls, report.id));
     await waitForReady(page);
     await selectShowNRows(page, report.allowedControls, report.id);
-    await waitForReady(page);
+    await waitForAllRows(page, FOODSTORY_ROW_CAP);
     await assertSessionDateRange(page, mainRange);
     const tmpFileName = `${report.id}__tmp.xlsx`;
     const tmpPath = await triggerExportAndCaptureDownload(
       page, report.allowedControls, report.id, report.exportButtonText, cfg.downloadDir, tmpFileName,
     );
+    // นับจากไฟล์จริง ไม่ใช่เหมาว่าได้เต็มเพดาน — ทางนี้ไม่ผ่าน verifyRowCount (ไฟล์ไม่ครบอยู่แล้วโดยนิยาม)
+    const rowsExported = readFoodStorySheet(tmpPath, report).rows.length;
     const finalPath = await finalizeFile(tmpPath, stagingDir, period, group, report.id);
     return {
       id: report.id, label: report.label, group, path: report.path, status: 'truncated',
-      rowCountReported: showing.total, rowsExported: FOODSTORY_ROW_CAP, files: [finalPath],
+      rowCountReported: showing.total, rowsExported, files: [finalPath],
       note: `over the cap of ${FOODSTORY_ROW_CAP} rows (really ${showing.total}) but there is no date filter to split by ` +
         `(${err.message}) this file has only the part that was visible, not all of it — see ticket 09 §Comments`,
     };
@@ -678,29 +681,39 @@ export async function exportSaleByChannel(
  */
 const CROSS_CHECK_TOLERANCE_THB = 5_750;
 
-const NET_SALES_COLUMN = 'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี'; // site-text: the column header of the site's file
+/**
+ * หัวคอลัมน์และชื่อเดือนในไฟล์ตามภาษาของหน้า — หน้า `/en/` (ค่าตั้งต้นตั้งแต่ #25) เขียนอังกฤษ ไฟล์เดิมจากหน้า `/th/` เขียนไทย รับทั้งสองแบบ
+ * 🔴 พังจริง 2027-01-01: ตอนย้ายไปหน้าอังกฤษตรงนี้ยังหาแต่ชื่อไทย การเช็คไขว้จึงเทียบไม่ได้เลยและขึ้นเตือนทุกเดือน
+ */
+const NET_SALES_COLUMNS = [
+  'Total (Before Vat + VAT +  Rouding amount) -  Non-VAT amount',
+  'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี', // site-text: the column header of the site's Thai file
+];
+const MONTH_COLUMNS = ['Month', 'เดือน']; // site-text: the month column header of the site's file
 
-/** ยืนยันจริง 2026-09-26: คอลัมน์ "เดือน" ของ salebymonthsum เก็บชื่อเดือนเต็มภาษาไทย
- * ("สิงหาคม" ไม่ใช่ "08" หรือ "8") — ต้องแปลงเลขเดือนเป็นชื่อไทยก่อนหาแถวที่ตรงกัน */
-const THAI_MONTH_NAMES = [
-  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', // site-text-begin: Thai month names as the site's file writes them
-  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม', // site-text-end
+/** คอลัมน์เดือนของ salebymonthsum เก็บชื่อเดือนเต็ม ("August"/"สิงหาคม" ไม่ใช่ "08" หรือ "8") */
+const MONTH_NAMES: readonly (readonly string[])[] = [
+  ['January', 'มกราคม'], ['February', 'กุมภาพันธ์'], ['March', 'มีนาคม'], ['April', 'เมษายน'], // site-text-begin: month names as the site's file writes them
+  ['May', 'พฤษภาคม'], ['June', 'มิถุนายน'], ['July', 'กรกฎาคม'], ['August', 'สิงหาคม'],
+  ['September', 'กันยายน'], ['October', 'ตุลาคม'], ['November', 'พฤศจิกายน'], ['December', 'ธันวาคม'], // site-text-end
 ];
 
-function sumColumn(sheet: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] }, columnName: string): number {
-  const idx = sheet.header.indexOf(columnName);
+const columnIndex = (header: readonly string[], names: readonly string[]): number => header.findIndex((h) => names.includes(h));
+
+function sumColumn(sheet: FoodStorySheet, columnNames: readonly string[]): number {
+  const idx = columnIndex(sheet.header, columnNames);
   if (idx < 0) return NaN;
   return sheet.rows.reduce((n, row) => n + (Number((row[idx] ?? '0').replaceAll(',', '')) || 0), 0);
 }
 
 /** หาแถวของเดือนเป้าหมายใน salebymonthsum แล้วอ่านค่ายอดขายสุทธิของแถวนั้นเดียว (ไม่ใช่รวมทั้งไฟล์
  * — ไฟล์นี้มีหนึ่งแถวต่อเดือน ครอบทั้งปีถึงเดือนปัจจุบัน ไม่ใช่แค่เดือนที่รันรอบนี้) */
-function monthTotal(sheet: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] }, monthIndex0: number): number {
-  const monthColIdx = sheet.header.indexOf('เดือน'); // site-text: the month column header of the site's file
-  const totalColIdx = sheet.header.indexOf(NET_SALES_COLUMN);
+function monthTotal(sheet: FoodStorySheet, monthIndex0: number): number {
+  const monthColIdx = columnIndex(sheet.header, MONTH_COLUMNS);
+  const totalColIdx = columnIndex(sheet.header, NET_SALES_COLUMNS);
   if (monthColIdx < 0 || totalColIdx < 0) return NaN;
-  const monthName = THAI_MONTH_NAMES[monthIndex0];
-  const row = sheet.rows.find((r) => r[monthColIdx] === monthName);
+  const monthNames = MONTH_NAMES[monthIndex0] ?? [];
+  const row = sheet.rows.find((r) => monthNames.includes(r[monthColIdx] ?? ''));
   if (!row) return NaN;
   return Number((row[totalColIdx] ?? '0').replaceAll(',', '')) || 0;
 }
@@ -711,7 +724,7 @@ export function crossCheckSales(
   salebymonthsumSheet: ReturnType<typeof readFoodStorySheet> | null,
 ): { readonly ok: boolean; readonly note: string } | null {
   if (!salebysumdateSheet || !salebymonthsumSheet) return null;
-  const sumdateTotal = sumColumn(salebysumdateSheet, NET_SALES_COLUMN);
+  const sumdateTotal = sumColumn(salebysumdateSheet, NET_SALES_COLUMNS);
   const monthsumTotal = monthTotal(salebymonthsumSheet, mainRange.from.getUTCMonth());
   if (Number.isNaN(sumdateTotal) || Number.isNaN(monthsumTotal)) {
     return { ok: false, note: 'could not find the matching month column/row in one of the files — check by hand' };
