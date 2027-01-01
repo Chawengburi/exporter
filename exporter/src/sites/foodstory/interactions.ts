@@ -92,13 +92,33 @@ export function parseShowingText(bodyText: string): ShowingInfo | null {
  * ความซับซ้อนแลกกับเวลาที่ประหยัดได้ไม่คุ้ม)
  */
 export async function waitForReady(page: Page): Promise<ShowingInfo> {
+  return pollShowing(page, READY_TIMEOUT_MS, () => true);
+}
+
+/**
+ * เหมือน {@link waitForReady} แต่ใช้หลัง `selectShowNRows`: รอจนตารางแสดงครบทุกแถว (หรือเต็ม `rowCap`) ก่อน export
+ *
+ * 🔴 พังจริง 2027-01-01 (`salebybilldetail` เดือน ธ.ค. 2026): ตารางใหญ่โหลดนานกว่า 500ms โดยข้อความ "Showing 1 to 25 of 3,121" ค้างนิ่ง
+ * การอ่านซ้ำสองครั้งจึงเชื่อค่าเก่า แล้ว export ได้ 25 แถว · ครบเวลาแล้วยังไม่ครบ = คืนค่าที่อ่านได้ เตือน ไม่โยน: ผู้เรียกนับแถวจากไฟล์จริงเองหลัง export
+ * และ `InteractionError` ตรงนี้จะถูกผู้เรียกตีความผิดเป็น "หน้าไม่มีตัวกรองวันที่"
+ */
+export async function waitForAllRows(page: Page, rowCap: number, timeoutMs: number = READY_TIMEOUT_MS): Promise<ShowingInfo> {
+  const complete = (s: ShowingInfo): boolean => s.to >= Math.min(s.total, rowCap);
+  const showing = await pollShowing(page, timeoutMs, complete);
+  if (!complete(showing)) console.warn(`⚠ the table still shows ${showing.to} of ${showing.total} rows after ${timeoutMs / 1000} seconds (${page.url()})`);
+  return showing;
+}
+
+/** อ่านข้อความ "Showing …" จนนิ่งและผ่าน `accept` · หมดเวลา: คืนค่าที่นิ่งแล้วแต่ไม่ผ่าน `accept` ถ้ามี ไม่งั้นโยน */
+async function pollShowing(page: Page, timeoutMs: number, accept: (s: ShowingInfo) => boolean): Promise<ShowingInfo> {
   await page
     .locator(PROCESSING_OVERLAY_SELECTOR)
     .waitFor({ state: 'hidden' })
     .catch(() => undefined);
 
-  const deadlineAt = Date.now() + READY_TIMEOUT_MS;
+  const deadlineAt = Date.now() + timeoutMs;
   let lastReading: ShowingInfo | null = null;
+  let settled: ShowingInfo | null = null;
   for (;;) {
     // 🔴 พังจริง 2026-09-26 (ticket 12, batch run รอบแรก): `page.evaluate()` โยน "Execution
     // context was destroyed, most likely because of a navigation" ถ้าเรียกชนจังหวะที่หน้ากำลัง
@@ -118,13 +138,15 @@ export async function waitForReady(page: Page): Promise<ShowingInfo> {
         lastReading.to === showing.to &&
         lastReading.total === showing.total
       ) {
-        return showing;
+        if (accept(showing)) return showing;
+        settled = showing;
       }
       lastReading = showing;
     }
     if (Date.now() >= deadlineAt) {
+      if (settled) return settled;
       throw new InteractionError(
-        `the text "Showing X to Y of Z entries" did not settle within ${READY_TIMEOUT_MS / 1000} seconds (${page.url()})`,
+        `the text "Showing X to Y of Z entries" did not settle within ${timeoutMs / 1000} seconds (${page.url()})`,
       );
     }
     await page.waitForTimeout(500);

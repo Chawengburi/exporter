@@ -103,6 +103,22 @@ test('🔴 crossCheckSales: หาแถวของเดือนเป้า�
   assert.equal(result?.ok, true);
 });
 
+test('🔴 crossCheckSales: ไฟล์จากหน้าอังกฤษ (/en/ — ค่าตั้งต้น) เทียบได้ทุกเดือน ไม่ใช่ขึ้น "could not find"', () => {
+  const net = 'Total (Before Vat + VAT +  Rouding amount) -  Non-VAT amount';
+  // หัวตารางต้องเป็นตัวเดียวกับที่รายงานประกาศไว้ — ถ้าเว็บเปลี่ยนหัวแล้วแก้แค่รายงาน เทสต์นี้ต้องล้ม
+  for (const id of ['salebysumdate', 'salebymonthsum']) assert.ok(REPORTS.find((r) => r.id === id)!.expectedColumns.includes(net));
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const salebymonthsum = sheet(['Month', net], months.map((m, i) => [m, `${i + 1},000,000`]));
+  months.forEach((_, i) => {
+    const range = { from: utcDate(2026, i + 1, 1), to: utcDate(2026, i + 1, 28) };
+    const day = (total: string) => sheet(['Date', net], [['01', total]]);
+    assert.equal(crossCheckSales(range, day(`${i + 1},000,000`), salebymonthsum)?.ok, true);
+    const off = crossCheckSales(range, day(`${i + 1},010,000`), salebymonthsum);
+    assert.equal(off?.ok, false);
+    assert.match(off!.note, /difference=10000\.00/);
+  });
+});
+
 test('crossCheckSales: ส่วนต่างเกินเพดานที่ยอมรับ (฿5,750) ต้อง flag ว่าน่าสงสัย', () => {
   const salebysumdate = sheet(
     ['วันที่', 'รวมสุทธิ (ยอดก่อนภาษี + ภาษี +  ยอดปัดเศษ) -  ยอดขายสินค้าไม่มีภาษี'],
